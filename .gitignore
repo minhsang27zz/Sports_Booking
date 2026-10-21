@@ -1,0 +1,101 @@
+# ==========================================
+# 1. BIẾN MÔI TRƯỜNG & KHÓA BẢO MẬT (SENSITIVE / SECRETS)
+# ==========================================
+.env
+.env.*
+!.env.example
+*.env
+*.pem
+*.key
+*.cert
+*.crt
+*.pfx
+*.p12
+id_rsa
+id_rsa.pub
+id_ed25519
+id_ed25519.pub
+credentials.json
+client_secret*.json
+service-account*.json
+token.json
+
+# ==========================================
+# 2. THƯ VIỆN & PHỤ THUỘC (DEPENDENCIES)
+# ==========================================
+node_modules/
+**/node_modules/
+.pnp
+.pnp.js
+.yarn/cache
+.yarn/unplugged
+
+# ==========================================
+# 3. KẾT QUẢ BUILD & COMPILE (BUILD ARTIFACTS)
+# ==========================================
+dist/
+**/dist/
+build/
+**/build/
+out/
+.output/
+*.tsbuildinfo
+
+# ==========================================
+# 4. NHẬT KÝ & LOGS
+# ==========================================
+logs/
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
+
+# ==========================================
+# 5. CƠ SỞ DỮ LIỆU & FILE SAO LƯU (DATABASE & BACKUPS)
+# ==========================================
+*.sqlite
+*.sqlite3
+*.db
+*.db-journal
+*.bak
+*.backup
+*.dump
+*.sql.gz
+
+# ==========================================
+# 6. FILE TẠM & CACHE
+# ==========================================
+.cache/
+.parcel-cache/
+.eslintcache
+tmp/
+temp/
+*.tmp
+
+# ==========================================
+# 7. CẤU HÌNH IDE & TRÌNH SOẠN THẢO (IDEs & EDITORS)
+# ==========================================
+.vscode/
+.idea/
+*.sublime-project
+*.sublime-workspace
+*.suo
+*.ntvs*
+*.njsproj
+*.sln.docstates
+
+# ==========================================
+# 8. HỆ ĐIỀU HÀNH (OPERATING SYSTEM)
+# ==========================================
+.DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+ehthumbs.db
+Thumbs.db
+[Dd]esktop.ini
+$RECYCLE.BIN/
+
