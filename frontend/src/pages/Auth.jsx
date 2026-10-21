@@ -1,0 +1,163 @@
+import React, { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import axios from 'axios';
+
+const Auth = () => {
+  const [isLogin, setIsLogin] = useState(true);
+  const [identifier, setIdentifier] = useState('');
+  const [password, setPassword] = useState('');
+  const [phone, setPhone] = useState('');
+  const [error, setError] = useState('');
+  const [loading, setLoading] = useState(false);
+  
+  const navigate = useNavigate();
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    setError('');
+    
+    if (isLogin) {
+      setLoading(true);
+      try {
+        const res = await axios.post('http://localhost:5000/api/auth/login', {
+          identifier,
+          password
+        });
+        
+        if (res.data.success) {
+          localStorage.setItem('user', JSON.stringify(res.data.user));
+          localStorage.setItem('token', res.data.token);
+          
+          if (res.data.user.role_id === 1 || res.data.user.role_id === 2) {
+            navigate('/dashboard');
+          } else {
+            navigate('/');
+          }
+        }
+      } catch (err) {
+        setError(err.response?.data?.message || 'Lỗi kết nối máy chủ');
+      } finally {
+        setLoading(false);
+      }
+    } else {
+      setLoading(true);
+      try {
+        const res = await axios.post('http://localhost:5000/api/auth/register', {
+          username: identifier,
+          password: password,
+          phone: phone
+        });
+        
+        if (res.data.success) {
+          alert('Đăng ký tài khoản thành công! Khởi tạo trang đăng nhập...');
+          // Chuyển sang chế độ đăng nhập nhưng giữ lại tài khoản
+          setIsLogin(true);
+          setPassword('');
+          setPhone('');
+        }
+      } catch (err) {
+        setError(err.response?.data?.message || 'Lỗi hệ thống khi đăng ký');
+      } finally {
+        setLoading(false);
+      }
+    }
+  };
+
+  return (
+    <div className="container d-flex justify-content-center align-items-center" style={{ minHeight: '100vh', paddingTop: '100px', paddingBottom: '60px', position: 'relative', zIndex: 10 }}>
+      <div className="auth-split-container auth-fade-in shadow-2xl">
+        {/* Left Sidebar - Image Section */}
+        <div className="auth-sidebar" style={{ backgroundImage: 'url(/auth_bg.png)' }}>
+          <div className="auth-sidebar-overlay"></div>
+          <div className="auth-sidebar-content">
+            <div className="mb-3 d-inline-block px-3 py-1" style={{ background: 'var(--primary-neon)', color: '#000', borderRadius: '50px', fontSize: '0.75rem', fontWeight: 900, letterSpacing: '1px' }}>
+              OFFICIAL PARTNER
+            </div>
+            <h1 style={{ fontWeight: 900, fontSize: '4rem', margin: '0 0 10px 0', letterSpacing: '4px', textShadow: '0 0 30px rgba(46, 204, 113, 0.4)' }}>SPORTY</h1>
+            <p style={{ color: 'rgba(255,255,255,0.8)', fontSize: '1.2rem', fontWeight: 500, lineHeight: 1.4 }}>
+              Hệ thống quản lý & đặt sân <br /><span style={{ color: 'var(--primary-neon)' }}>chuyên nghiệp nhất</span> Việt Nam.
+            </p>
+          </div>
+        </div>
+
+        {/* Right Section - Form */}
+        <div className="auth-form-section">
+          <div className="mb-5">
+            <h2 style={{ fontWeight: 900, letterSpacing: '-2px', color: '#fff', fontSize: '2.8rem', marginBottom: '10px' }}>
+               {isLogin ? 'Đăng nhập' : 'Đăng ký'}
+            </h2>
+            <div style={{ width: '50px', height: '4px', background: 'var(--primary-neon)', borderRadius: '2px', marginBottom: '20px' }}></div>
+            <p className="text-muted" style={{ fontSize: '0.95rem' }}>
+              Chào mừng bạn trở lại! Vui lòng điền thông tin bên dưới để tiếp tục.
+            </p>
+            {error && <div className="alert alert-danger p-2 small">{error}</div>}
+          </div>
+
+          <form onSubmit={handleSubmit}>
+            {!isLogin && (
+              <div className="mb-4">
+                <label className="form-label text-muted small fw-bold mb-2" style={{ letterSpacing: '1px' }}>SỐ ĐIỆN THOẠI</label>
+                <input 
+                  type="text" 
+                  className="form-control professional-input" 
+                  placeholder="0912345678" 
+                  value={phone}
+                  onChange={e => setPhone(e.target.value)}
+                  required 
+                />
+              </div>
+            )}
+            
+            <div className="mb-4">
+              <label className="form-label text-muted small fw-bold mb-2" style={{ letterSpacing: '1px' }}>TÀI KHOẢN (Tên/Email)</label>
+              <input 
+                type="text" 
+                className="form-control professional-input" 
+                placeholder="Ví dụ: admin, staff, user" 
+                value={identifier}
+                onChange={e => setIdentifier(e.target.value)}
+                required 
+              />
+            </div>
+
+            <div className="mb-5">
+              <div className="d-flex justify-content-between align-items-center mb-2">
+                <label className="form-label text-muted small fw-bold m-0" style={{ letterSpacing: '1px' }}>MẬT KHẨU</label>
+                {isLogin && <a href="#" className="small text-decoration-none" style={{ color: 'var(--primary-neon)', fontSize: '0.8rem', fontWeight: 600 }}>Quên mật khẩu?</a>}
+              </div>
+              <input 
+                type="password" 
+                className="form-control professional-input" 
+                placeholder="••••••••" 
+                value={password}
+                onChange={e => setPassword(e.target.value)}
+                required 
+              />
+            </div>
+
+            <button type="submit" disabled={loading} className="btn btn-professional w-100 py-3 mb-4 shadow-lg text-uppercase">
+               {loading ? 'ĐANG XỬ LÝ...' : (isLogin ? 'Vào hệ thống' : 'Tạo tài khoản ngay')}
+            </button>
+          </form>
+
+          <div className="mt-4 pt-4 border-top border-secondary border-opacity-10 text-center">
+            <p className="text-muted small mb-0" style={{ fontSize: '0.9rem' }}>
+              {isLogin ? 'Chưa có tài khoản Sporty?' : 'Bạn đã có tài khoản?'} 
+              <button 
+                className="btn btn-link p-0 ms-2" 
+                style={{ color: 'var(--primary-neon)', fontWeight: 800, textDecoration: 'none', fontSize: '0.9rem' }}
+                onClick={() => setIsLogin(!isLogin)}
+              >
+                 {isLogin ? 'Đăng ký miễn phí' : 'Đăng nhập ngay'}
+              </button>
+            </p>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+// Removed old inputStyle as we use CSS classes now
+
+export default Auth;
