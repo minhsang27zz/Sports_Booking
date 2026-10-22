@@ -1,0 +1,10 @@
+{
+  "name": "sports-booking-system",
+  "version": "1.0.0",
+  "description": "SPORTY - Microservices Sports Booking System",
+  "scripts": {
+    "start": "node run.mjs",
+    "dev": "node run.mjs",
+    "test:phase9": "node scripts/test_phase9_extensions.mjs"
+  }
+}

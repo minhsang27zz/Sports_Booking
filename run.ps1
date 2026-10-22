@@ -1,0 +1,3 @@
+# SPORTY MICROSERVICES - ALL-IN-ONE SINGLE CMD RUNNER
+Set-Location $PSScriptRoot
+node run.mjs
