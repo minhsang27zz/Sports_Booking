@@ -1,0 +1,101 @@
+id,review_text,sentiment,cleanliness,lighting,court_surface
+1,"Sân bóng đá cỏ mới tinh đá rất êm chân, nhân viên nhiệt tình 5 sao",Tích cực,0,0,1
+2,"Nhà vệ sinh bẩn quá có mùi hôi nồng nặc cần dọn dẹp gấp",Tiêu cực,1,0,0
+3,"Đèn chiếu sáng ban đêm bị tối quá, góc sân bên phải gần như không thấy bóng",Tiêu cực,0,1,0
+4,"Mặt sân cỏ nhân tạo bị mòn rách nhiều chỗ dễ gây chấn thương lật cổ chân",Tiêu cực,0,0,1
+5,"Nên lắp thêm quạt ở khu vực ghế ngồi nghỉ ngơi cho thoáng mát",Góp ý,0,0,0
+6,"Sân cầu lông thảm sạch sẽ ánh sáng chống chói rất chuyên nghiệp",Tích cực,1,1,0
+7,"Khu vực thay đồ và toilet rất sạch sẽ có nước nóng lạnh đầy đủ",Tích cực,1,0,0
+8,"Hệ thống đèn led sáng trưng đá buổi tối rất rõ ràng không bị lóa mắt",Tích cực,0,1,0
+9,"Sân bị đọng vũng nước lớn sau cơn mưa trơn trượt nguy hiểm",Tiêu cực,0,0,1
+10,"Đề nghị ban quản lý thay mấy bóng đèn bị chập chờn ở sân số 3",Góp ý,0,1,0
+11,"Thùng rác ngoài sân đầy ắp không ai thu gom bốc mùi khó chịu",Tiêu cực,1,0,0
+12,"Mặt sân tennis đạt chuẩn độ nảy bóng tốt màu sơn còn mới",Tích cực,0,0,1
+13,"Cần vệ sinh sàn sân bóng rổ thường xuyên hơn vì hơi nhiều bụi trơn",Góp ý,1,0,1
+14,"Đèn sân quá chói chiếu thẳng vào mắt người giao cầu lông khó quan sát",Tiêu cực,0,1,0
+15,"Sân bóng đá rộng rãi thoáng mát mặt sân thoát nước cực nhanh",Tích cực,0,0,1
+16,"Tolet nam hết giấy vệ sinh và vòi xịt bị gãy chưa sửa",Tiêu cực,1,0,0
+17,"Ánh sáng buổi tối hơi yếu đề nghị nâng cấp dàn đèn pha led công suất lớn hơn",Góp ý,0,1,0
+18,"Sân cỏ mòn trơ cả lớp cát đá trơn trợt nguy hiểm quá",Tiêu cực,0,0,1
+19,"Chất lượng sân tuyệt vời giá cả phải chăng sẽ quay lại ủng hộ",Tích cực,0,0,0
+20,"Nên bổ sung thêm vạch kẻ sơn sân cầu lông cho rõ nét hơn",Góp ý,0,0,1
+21,"Sân sạch bóng không một cọng rác phòng tắm sạch sẽ tinh tươm",Tích cực,1,0,0
+22,"Dàn đèn led 4 góc rất sáng chơi ban đêm cực đã",Tích cực,0,1,0
+23,"Mặt sân bóng rổ bị bong tróc bề mặt bê tông nguy hiểm",Tiêu cực,0,0,1
+24,"Nhà vệ sinh dơ hôi hám không có xà bông rửa tay",Tiêu cực,1,0,0
+25,"Bãi giữ xe hơi chật vào giờ cao điểm nên mở rộng thêm",Góp ý,0,0,0
+26,"Sân cỏ nhân tạo mềm mại không bị xước đầu gối khi ngã",Tích cực,0,0,1
+27,"Bật đèn sân trễ khách vào đá 15 phút rồi mới bật đèn",Tiêu cực,0,1,0
+28,"Khung thành rách lưới bóng bay ra ngoài đường nguy hiểm đề nghị vá lại",Góp ý,0,0,0
+29,"Sân rất đẹp cơ sở vật chất khang trang sạch sẽ hiện đại",Tích cực,1,1,1
+30,"Trời mưa là mặt sân biến thành ruộng sình lầy đọng nước",Tiêu cực,0,0,1
+31,"Nhà vệ sinh sạch sẽ có người lau dọn liên tục",Tích cực,1,0,0
+32,"Ánh sáng mờ căm như quán cà phê không đá bóng được",Tiêu cực,0,1,0
+33,"Mặt thảm cầu lông bám dính tốt không trơn trượt",Tích cực,0,0,1
+34,"Nên có thêm bình nước uống miễn phí cho vận động viên",Góp ý,0,0,0
+35,"Rác vứt bừa bãi quanh khán đài chai nhựa hộp xốp tùm lum",Tiêu cực,1,0,0
+36,"Đèn chiếu sáng phân bố đồng đều không có góc chết",Tích cực,0,1,0
+37,"Mặt sân lồi lõm bóng nảy lung tung không chuẩn đường chuyền",Tiêu cực,0,0,1
+38,"Cần vệ sinh kính chắn gió quanh sân tennis vì bám bụi mờ",Góp ý,1,0,0
+39,"Sân sạch sẽ nhân viên phục vụ tận tình chu đáo",Tích cực,1,0,0
+40,"Cột đèn góc bị hỏng 2 bóng tối thui đề nghị thay sớm",Tiêu cực,0,1,0
+41,"Cỏ nhân tạo dày sợi cao cấp chạy rất êm chân",Tích cực,0,0,1
+42,"Khu vực nhà tắm bốc mùi cống khó chịu cần khử mùi",Tiêu cực,1,0,0
+43,"Đề xuất lắp thêm camera giám sát ở khu vực để xe và đồ cá nhân",Góp ý,0,0,0
+44,"Đèn sân rất sáng tạo cảm giác hưng phấn khi thi đấu",Tích cực,0,1,0
+45,"Mặt sân trơn trợt suýt té gãy tay đề nghị chải lại cỏ",Tiêu cực,0,0,1
+46,"Sân có mái che cao ráo mát mẻ trời mưa không lo ướt",Tích cực,0,0,1
+47,"Phòng thay đồ nữ không có gương soi đề nghị lắp thêm",Góp ý,0,0,0
+48,"Đèn pha bị chớp giật liên tục gây đau mắt khi chơi bóng",Tiêu cực,0,1,0
+49,"Nhà vệ sinh thơm tho sạch sẽ có cả máy sấy tay tự động",Tích cực,1,0,0
+50,"Lớp hạt cao su rải quá nhiều dày cộm làm bóng đi chậm",Góp ý,0,0,1
+51,"Sân bóng tiêu chuẩn thi đấu rất hài lòng về chất lượng",Tích cực,0,0,1
+52,"Bụi bặm trên sàn cầu lông nhiều quá trơn trượt dễ ngã",Tiêu cực,1,0,1
+53,"Ánh sáng vàng ấm vừa đủ không gây mỏi mắt",Tích cực,0,1,0
+54,"Nên bổ sung thêm móc treo quần áo trong nhà vệ sinh",Góp ý,1,0,0
+55,"Cỏ nhân tạo mòn tới đáy cát trơ cả cao su",Tiêu cực,0,0,1
+56,"Sân sạch đẹp thoáng đãng không khí thể thao sôi động",Tích cực,1,0,0
+57,"Đèn sân bị đứt cầu chì tắt ngóm 20 phút làm gián đoạn trận đấu",Tiêu cực,0,1,0
+58,"Cần nâng cấp vòi hoa sen nhà tắm nước chảy quá yếu",Góp ý,1,0,0
+59,"Mặt sân tennis sơn màu xanh đẹp mắt độ ma sát tuyệt vời",Tích cực,0,0,1
+60,"Sân ngập nước sau mưa thoát nước quá kém",Tiêu cực,0,0,1
+61,"Dịch vụ chu đáo sân bãi sạch sẽ thoáng mát",Tích cực,1,0,0
+62,"Bóng đèn sân bóng rổ hỏng cả tuần chưa thấy thay",Tiêu cực,0,1,0
+63,"Mặt sân bóng đá êm ái đàn hồi tốt",Tích cực,0,0,1
+64,"Nhà vệ sinh thiếu nước rửa tay và xà phòng",Tiêu cực,1,0,0
+65,"Đề nghị bổ sung thêm ghế ngồi có tựa lưng cho khán giả",Góp ý,0,0,0
+66,"Ánh sáng rực rỡ chơi thể thao buổi tối rất yên tâm",Tích cực,0,1,0
+67,"Mặt sân bị lún một góc gần cầu môn rất nguy hiểm",Tiêu cực,0,0,1
+68,"Nhà vệ sinh sạch bong kin kít thơm mùi sả chanh",Tích cực,1,0,0
+69,"Đèn quá mờ đề nghị tăng thêm bóng chiếu sáng",Góp ý,0,1,0
+70,"Mặt sân cỏ mới phục vụ tận tình chu đáo",Tích cực,0,0,1
+71,"Vỏ chai nước ngọt xả bừa bãi dưới chân khán đài bẩn thỉu",Tiêu cực,1,0,0
+72,"Dàn đèn cao áp chiếu sáng đồng đều các góc sân",Tích cực,0,1,0
+73,"Sân cầu lông bị rách lưới chưa kịp thay mới",Góp ý,0,0,0
+74,"Mặt sân trơn như bôi mỡ không thể bứt tốc độ",Tiêu cực,0,0,1
+75,"Khuôn viên sạch đẹp văn minh lịch sự",Tích cực,1,0,0
+76,"Đèn sân 2 bị chập chờn nhấp nháy liên tục",Tiêu cực,0,1,0
+77,"Cần gạt nước cho sân tennis sau mưa nhanh hơn",Góp ý,0,0,1
+78,"Sân bóng đá cỏ dày mịn đá rất sướng chân",Tích cực,0,0,1
+79,"Bồn cầu bị nghẹt nước xả không trôi hôi rình",Tiêu cực,1,0,0
+80,"Hệ thống chiếu sáng ban đêm cực tốt nhìn bóng rõ nét",Tích cực,0,1,0
+81,"Mặt sân bê tông bị nứt nẻ gồ ghề dễ vấp ngã",Tiêu cực,0,0,1
+82,"Nên mở thêm căn tin bán nước ngọt và đồ ăn nhẹ",Góp ý,0,0,0
+83,"Vệ sinh khu thay đồ rất sạch sẽ tinh tươm",Tích cực,1,0,0
+84,"Đèn sân mờ mờ ảo ảo không nhận diện được đồng đội từ xa",Tiêu cực,0,1,0
+85,"Mặt sân cỏ nhân tạo đạt chuẩn Fifa thi đấu rất êm",Tích cực,0,0,1
+86,"Mùi hôi bốc lên từ cống rãnh quanh sân khó chịu quá",Tiêu cực,1,0,0
+87,"Đề nghị kiểm tra và cân chỉnh lại độ cao của lưới tennis",Góp ý,0,0,0
+88,"Đèn sáng rõ không bị sấp bóng đá ban đêm rất thích",Tích cực,0,1,0
+89,"Mặt sân đọng nước mưa thành vũng lầy lội",Tiêu cực,0,0,1
+90,"Nhà vệ sinh đạt chuẩn khách sạn 3 sao sạch sẽ thơm mát",Tích cực,1,0,0
+91,"Đèn chiếu sáng chói thẳng vào mặt thủ môn khi bắt bóng",Tiêu cực,0,1,0
+92,"Cần trồng thêm cây xanh quanh sân để cản gió và tạo bóng mát",Góp ý,0,0,0
+93,"Mặt sân cỏ xanh mướt không có sỏi đá dăm an toàn",Tích cực,0,0,1
+94,"Sàn sân cầu lông bụi bẩn không ai lau chùi trơn trượt",Tiêu cực,1,0,1
+95,"Ánh sáng sân bóng rổ đầy đủ rõ từng đường bóng",Tích cực,0,1,0
+96,"Khu vực rửa tay không có nước đề nghị kiểm tra máy bơm",Góp ý,1,0,0
+97,"Mặt sân bị rách mép cỏ bung keo dán vấp ngã nguy hiểm",Tiêu cực,0,0,1
+98,"Sân bãi sạch sẽ thoáng mát giá cả hợp lý",Tích cực,1,0,0
+99,"Đèn sân 1 bị cháy mất 1 nửa dàn đèn đá rất tối",Tiêu cực,0,1,0
+100,"Mặt sân tennis được bảo dưỡng định kỳ rất chuẩn xác",Tích cực,0,0,1

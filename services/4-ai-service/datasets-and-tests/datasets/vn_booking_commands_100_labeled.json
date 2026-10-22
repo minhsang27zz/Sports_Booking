@@ -1,0 +1,947 @@
+[
+  {
+    "id": 1,
+    "text": "Tôi muốn đặt sân bóng đá lúc 18h tối nay ở Quận 1",
+    "expected_intent": "hold_slot",
+    "expected_sport_type": "football",
+    "expected_branch": "Quận 1",
+    "expected_tool": "create_booking_hold",
+    "expected_need_clarification": false
+  },
+  {
+    "id": 2,
+    "text": "Tìm cho mình sân cầu lông còn trống chiều mai ở Quận 7",
+    "expected_intent": "check_availability",
+    "expected_sport_type": "badminton",
+    "expected_branch": "Quận 7",
+    "expected_tool": "find_available_fields",
+    "expected_need_clarification": false
+  },
+  {
+    "id": 3,
+    "text": "Cho hỏi giá thuê sân tennis một tiếng bao nhiêu?",
+    "expected_intent": "check_price",
+    "expected_sport_type": "tennis",
+    "expected_branch": null,
+    "expected_tool": "none",
+    "expected_need_clarification": false
+  },
+  {
+    "id": 4,
+    "text": "Xác nhận đặt sân này nhé",
+    "expected_intent": "confirm_hold",
+    "expected_sport_type": null,
+    "expected_branch": null,
+    "expected_tool": "create_booking_hold",
+    "expected_need_clarification": false
+  },
+  {
+    "id": 5,
+    "text": "Đồng ý giữ chỗ",
+    "expected_intent": "confirm_hold",
+    "expected_sport_type": null,
+    "expected_branch": null,
+    "expected_tool": "create_booking_hold",
+    "expected_need_clarification": false
+  },
+  {
+    "id": 6,
+    "text": "Mình muốn thuê sân",
+    "expected_intent": "hold_slot",
+    "expected_sport_type": null,
+    "expected_branch": null,
+    "expected_tool": "none",
+    "expected_need_clarification": true
+  },
+  {
+    "id": 7,
+    "text": "Tìm sân bóng đá cỏ nhân tạo ở Quận 1",
+    "expected_intent": "search_fields",
+    "expected_sport_type": "football",
+    "expected_branch": "Quận 1",
+    "expected_tool": "find_available_fields",
+    "expected_need_clarification": false
+  },
+  {
+    "id": 8,
+    "text": "Sân bóng rổ 19h đến 20h ngày mai còn trống không?",
+    "expected_intent": "check_availability",
+    "expected_sport_type": "basketball",
+    "expected_branch": null,
+    "expected_tool": "check_slot_and_pricing",
+    "expected_need_clarification": false
+  },
+  {
+    "id": 9,
+    "text": "Đặt cho tôi sân bóng đá 20h hôm nay tại Quận 1",
+    "expected_intent": "hold_slot",
+    "expected_sport_type": "football",
+    "expected_branch": "Quận 1",
+    "expected_tool": "create_booking_hold",
+    "expected_need_clarification": false
+  },
+  {
+    "id": 10,
+    "text": "Tôi muốn book sân cầu lông 17h thứ 7 này",
+    "expected_intent": "hold_slot",
+    "expected_sport_type": "badminton",
+    "expected_branch": null,
+    "expected_tool": "create_booking_hold",
+    "expected_need_clarification": false
+  },
+  {
+    "id": 11,
+    "text": "Bảng giá sân cầu lông giờ cao điểm thế nào?",
+    "expected_intent": "check_price",
+    "expected_sport_type": "badminton",
+    "expected_branch": null,
+    "expected_tool": "none",
+    "expected_need_clarification": false
+  },
+  {
+    "id": 12,
+    "text": "Ok đặt luôn đi bạn",
+    "expected_intent": "confirm_hold",
+    "expected_sport_type": null,
+    "expected_branch": null,
+    "expected_tool": "create_booking_hold",
+    "expected_need_clarification": false
+  },
+  {
+    "id": 13,
+    "text": "Tìm sân tennis gần Quận 7",
+    "expected_intent": "search_fields",
+    "expected_sport_type": "tennis",
+    "expected_branch": "Quận 7",
+    "expected_tool": "find_available_fields",
+    "expected_need_clarification": false
+  },
+  {
+    "id": 14,
+    "text": "Muốn đá banh chiều nay lúc 17h",
+    "expected_intent": "hold_slot",
+    "expected_sport_type": "football",
+    "expected_branch": null,
+    "expected_tool": "create_booking_hold",
+    "expected_need_clarification": false
+  },
+  {
+    "id": 15,
+    "text": "Có sân bóng nào dưới 200k không?",
+    "expected_intent": "search_fields",
+    "expected_sport_type": "football",
+    "expected_branch": null,
+    "expected_tool": "find_available_fields",
+    "expected_need_clarification": false
+  },
+  {
+    "id": 16,
+    "text": "Xin chào trợ lý ảo, bạn có thể làm được gì?",
+    "expected_intent": "general_inquiry",
+    "expected_sport_type": null,
+    "expected_branch": null,
+    "expected_tool": "none",
+    "expected_need_clarification": false
+  },
+  {
+    "id": 17,
+    "text": "Đặt sân cầu lông lúc 19:00 - 20:00 ngày mai ở Quận 7",
+    "expected_intent": "hold_slot",
+    "expected_sport_type": "badminton",
+    "expected_branch": "Quận 7",
+    "expected_tool": "create_booking_hold",
+    "expected_need_clarification": false
+  },
+  {
+    "id": 18,
+    "text": "Tìm cho tôi sân bóng rổ ngoài trời",
+    "expected_intent": "search_fields",
+    "expected_sport_type": "basketball",
+    "expected_branch": null,
+    "expected_tool": "find_available_fields",
+    "expected_need_clarification": false
+  },
+  {
+    "id": 19,
+    "text": "Hôm nay có voucher giảm giá gì không?",
+    "expected_intent": "check_price",
+    "expected_sport_type": null,
+    "expected_branch": null,
+    "expected_tool": "none",
+    "expected_need_clarification": false
+  },
+  {
+    "id": 20,
+    "text": "Giữ chỗ sân bóng đá 18h tối nay giúp mình",
+    "expected_intent": "hold_slot",
+    "expected_sport_type": "football",
+    "expected_branch": null,
+    "expected_tool": "create_booking_hold",
+    "expected_need_clarification": false
+  },
+  {
+    "id": 21,
+    "text": "Sân tennis Quận 1 sáng chủ nhật còn slot nào trống?",
+    "expected_intent": "check_availability",
+    "expected_sport_type": "tennis",
+    "expected_branch": "Quận 1",
+    "expected_tool": "check_slot_and_pricing",
+    "expected_need_clarification": false
+  },
+  {
+    "id": 22,
+    "text": "Chốt đặt sân này nhé bạn",
+    "expected_intent": "confirm_hold",
+    "expected_sport_type": null,
+    "expected_branch": null,
+    "expected_tool": "create_booking_hold",
+    "expected_need_clarification": false
+  },
+  {
+    "id": 23,
+    "text": "Tìm sân pickleball ở trung tâm",
+    "expected_intent": "search_fields",
+    "expected_sport_type": "pickleball",
+    "expected_branch": "Quận 1",
+    "expected_tool": "find_available_fields",
+    "expected_need_clarification": false
+  },
+  {
+    "id": 24,
+    "text": "Cho mình hỏi chính sách hủy sân như thế nào?",
+    "expected_intent": "general_inquiry",
+    "expected_sport_type": null,
+    "expected_branch": null,
+    "expected_tool": "none",
+    "expected_need_clarification": false
+  },
+  {
+    "id": 25,
+    "text": "Book sân đá banh 5 người lúc 18h",
+    "expected_intent": "hold_slot",
+    "expected_sport_type": "football",
+    "expected_branch": null,
+    "expected_tool": "create_booking_hold",
+    "expected_need_clarification": false
+  },
+  {
+    "id": 26,
+    "text": "Sân bóng đá cỏ nhân tạo Quận 7 giá bao nhiêu 1 tiếng?",
+    "expected_intent": "check_price",
+    "expected_sport_type": "football",
+    "expected_branch": "Quận 7",
+    "expected_tool": "none",
+    "expected_need_clarification": false
+  },
+  {
+    "id": 27,
+    "text": "Tiến hành giữ chỗ đi bạn",
+    "expected_intent": "confirm_hold",
+    "expected_sport_type": null,
+    "expected_branch": null,
+    "expected_tool": "create_booking_hold",
+    "expected_need_clarification": false
+  },
+  {
+    "id": 28,
+    "text": "Tìm sân cầu lông thảm chuẩn thi đấu",
+    "expected_intent": "search_fields",
+    "expected_sport_type": "badminton",
+    "expected_branch": null,
+    "expected_tool": "find_available_fields",
+    "expected_need_clarification": false
+  },
+  {
+    "id": 29,
+    "text": "Khung giờ 20h đến 21h tối nay sân nào còn trống?",
+    "expected_intent": "check_availability",
+    "expected_sport_type": null,
+    "expected_branch": null,
+    "expected_tool": "none",
+    "expected_need_clarification": true
+  },
+  {
+    "id": 30,
+    "text": "Thuê sân tennis 2 tiếng sáng mai từ 8h đến 10h",
+    "expected_intent": "hold_slot",
+    "expected_sport_type": "tennis",
+    "expected_branch": null,
+    "expected_tool": "create_booking_hold",
+    "expected_need_clarification": false
+  },
+  {
+    "id": 31,
+    "text": "Tôi muốn đặt sân",
+    "expected_intent": "hold_slot",
+    "expected_sport_type": null,
+    "expected_branch": null,
+    "expected_tool": "none",
+    "expected_need_clarification": true
+  },
+  {
+    "id": 32,
+    "text": "Đặt sân bóng rổ chiều nay lúc 16h ở Quận 7",
+    "expected_intent": "hold_slot",
+    "expected_sport_type": "basketball",
+    "expected_branch": "Quận 7",
+    "expected_tool": "create_booking_hold",
+    "expected_need_clarification": false
+  },
+  {
+    "id": 33,
+    "text": "Tôi đồng ý với đề xuất của bạn",
+    "expected_intent": "confirm_hold",
+    "expected_sport_type": null,
+    "expected_branch": null,
+    "expected_tool": "create_booking_hold",
+    "expected_need_clarification": false
+  },
+  {
+    "id": 34,
+    "text": "Tìm sân đá bóng 7 người ở Quận 1",
+    "expected_intent": "search_fields",
+    "expected_sport_type": "football",
+    "expected_branch": "Quận 1",
+    "expected_tool": "find_available_fields",
+    "expected_need_clarification": false
+  },
+  {
+    "id": 35,
+    "text": "Khuyến mãi đặt sân giờ trưa có giảm giá không?",
+    "expected_intent": "check_price",
+    "expected_sport_type": null,
+    "expected_branch": null,
+    "expected_tool": "none",
+    "expected_need_clarification": false
+  },
+  {
+    "id": 36,
+    "text": "Xem danh sách sân thể thao ở Quận 7",
+    "expected_intent": "search_fields",
+    "expected_sport_type": null,
+    "expected_branch": "Quận 7",
+    "expected_tool": "none",
+    "expected_need_clarification": true
+  },
+  {
+    "id": 37,
+    "text": "Đặt sân cầu lông 18h tối nay",
+    "expected_intent": "hold_slot",
+    "expected_sport_type": "badminton",
+    "expected_branch": null,
+    "expected_tool": "create_booking_hold",
+    "expected_need_clarification": false
+  },
+  {
+    "id": 38,
+    "text": "Sân bóng đá Quận 1 tối nay 19h còn chỗ không?",
+    "expected_intent": "check_availability",
+    "expected_sport_type": "football",
+    "expected_branch": "Quận 1",
+    "expected_tool": "check_slot_and_pricing",
+    "expected_need_clarification": false
+  },
+  {
+    "id": 39,
+    "text": "Xác nhận đặt nhé",
+    "expected_intent": "confirm_hold",
+    "expected_sport_type": null,
+    "expected_branch": null,
+    "expected_tool": "create_booking_hold",
+    "expected_need_clarification": false
+  },
+  {
+    "id": 40,
+    "text": "Chào bạn, mình cần tư vấn đặt sân",
+    "expected_intent": "general_inquiry",
+    "expected_sport_type": null,
+    "expected_branch": null,
+    "expected_tool": "none",
+    "expected_need_clarification": false
+  },
+  {
+    "id": 41,
+    "text": "Book sân tennis lúc 17h ngày mai ở Quận 1",
+    "expected_intent": "hold_slot",
+    "expected_sport_type": "tennis",
+    "expected_branch": "Quận 1",
+    "expected_tool": "create_booking_hold",
+    "expected_need_clarification": false
+  },
+  {
+    "id": 42,
+    "text": "Tìm sân cầu lông giá rẻ dưới 100k",
+    "expected_intent": "search_fields",
+    "expected_sport_type": "badminton",
+    "expected_branch": null,
+    "expected_tool": "find_available_fields",
+    "expected_need_clarification": false
+  },
+  {
+    "id": 43,
+    "text": "Sân futsal trong nhà ở Quận 1",
+    "expected_intent": "search_fields",
+    "expected_sport_type": "football",
+    "expected_branch": "Quận 1",
+    "expected_tool": "find_available_fields",
+    "expected_need_clarification": false
+  },
+  {
+    "id": 44,
+    "text": "Tôi muốn giữ chỗ sân này",
+    "expected_intent": "confirm_hold",
+    "expected_sport_type": null,
+    "expected_branch": null,
+    "expected_tool": "create_booking_hold",
+    "expected_need_clarification": false
+  },
+  {
+    "id": 45,
+    "text": "Giá sân tennis vào ban đêm có phụ thu đèn không?",
+    "expected_intent": "check_price",
+    "expected_sport_type": "tennis",
+    "expected_branch": null,
+    "expected_tool": "none",
+    "expected_need_clarification": false
+  },
+  {
+    "id": 46,
+    "text": "Đặt sân bóng rổ lúc 18h tối nay",
+    "expected_intent": "hold_slot",
+    "expected_sport_type": "basketball",
+    "expected_branch": null,
+    "expected_tool": "create_booking_hold",
+    "expected_need_clarification": false
+  },
+  {
+    "id": 47,
+    "text": "Tìm sân bóng đá gần đây",
+    "expected_intent": "search_fields",
+    "expected_sport_type": "football",
+    "expected_branch": null,
+    "expected_tool": "find_available_fields",
+    "expected_need_clarification": false
+  },
+  {
+    "id": 48,
+    "text": "Sân cầu lông ngày 25/12 lúc 18h còn trống không?",
+    "expected_intent": "check_availability",
+    "expected_sport_type": "badminton",
+    "expected_branch": null,
+    "expected_tool": "check_slot_and_pricing",
+    "expected_need_clarification": false
+  },
+  {
+    "id": 49,
+    "text": "Ok chốt slot này",
+    "expected_intent": "confirm_hold",
+    "expected_sport_type": null,
+    "expected_branch": null,
+    "expected_tool": "create_booking_hold",
+    "expected_need_clarification": false
+  },
+  {
+    "id": 50,
+    "text": "Thanh toán bằng VietQR hay SePay thế nào?",
+    "expected_intent": "general_inquiry",
+    "expected_sport_type": null,
+    "expected_branch": null,
+    "expected_tool": "none",
+    "expected_need_clarification": false
+  },
+  {
+    "id": 51,
+    "text": "Thuê sân bóng đá 19h thứ 7 tuần này ở Quận 7",
+    "expected_intent": "hold_slot",
+    "expected_sport_type": "football",
+    "expected_branch": "Quận 7",
+    "expected_tool": "create_booking_hold",
+    "expected_need_clarification": false
+  },
+  {
+    "id": 52,
+    "text": "Bảng giá thuê sân bóng rổ theo tháng",
+    "expected_intent": "check_price",
+    "expected_sport_type": "basketball",
+    "expected_branch": null,
+    "expected_tool": "none",
+    "expected_need_clarification": false
+  },
+  {
+    "id": 53,
+    "text": "Tìm sân cầu lông Quận 1",
+    "expected_intent": "search_fields",
+    "expected_sport_type": "badminton",
+    "expected_branch": "Quận 1",
+    "expected_tool": "find_available_fields",
+    "expected_need_clarification": false
+  },
+  {
+    "id": 54,
+    "text": "Đặt sân tennis 16h chiều mai",
+    "expected_intent": "hold_slot",
+    "expected_sport_type": "tennis",
+    "expected_branch": null,
+    "expected_tool": "create_booking_hold",
+    "expected_need_clarification": false
+  },
+  {
+    "id": 55,
+    "text": "Đồng ý đặt luôn",
+    "expected_intent": "confirm_hold",
+    "expected_sport_type": null,
+    "expected_branch": null,
+    "expected_tool": "create_booking_hold",
+    "expected_need_clarification": false
+  },
+  {
+    "id": 56,
+    "text": "Tìm sân đá banh ở Thủ Đức",
+    "expected_intent": "search_fields",
+    "expected_sport_type": "football",
+    "expected_branch": "Thủ Đức",
+    "expected_tool": "find_available_fields",
+    "expected_need_clarification": false
+  },
+  {
+    "id": 57,
+    "text": "Sân bóng cỏ nhân tạo ngày mai từ 18h đến 19h có ai book chưa?",
+    "expected_intent": "check_availability",
+    "expected_sport_type": "football",
+    "expected_branch": null,
+    "expected_tool": "check_slot_and_pricing",
+    "expected_need_clarification": false
+  },
+  {
+    "id": 58,
+    "text": "Bao nhiêu tiền 1 tiếng sân cầu lông?",
+    "expected_intent": "check_price",
+    "expected_sport_type": "badminton",
+    "expected_branch": null,
+    "expected_tool": "none",
+    "expected_need_clarification": false
+  },
+  {
+    "id": 59,
+    "text": "Đặt sân cầu lông 20h tối nay Quận 1",
+    "expected_intent": "hold_slot",
+    "expected_sport_type": "badminton",
+    "expected_branch": "Quận 1",
+    "expected_tool": "create_booking_hold",
+    "expected_need_clarification": false
+  },
+  {
+    "id": 60,
+    "text": "Xác nhận giữ chỗ 10 phút",
+    "expected_intent": "confirm_hold",
+    "expected_sport_type": null,
+    "expected_branch": null,
+    "expected_tool": "create_booking_hold",
+    "expected_need_clarification": false
+  },
+  {
+    "id": 61,
+    "text": "Tìm sân tennis tiêu chuẩn ở Quận 1",
+    "expected_intent": "search_fields",
+    "expected_sport_type": "tennis",
+    "expected_branch": "Quận 1",
+    "expected_tool": "find_available_fields",
+    "expected_need_clarification": false
+  },
+  {
+    "id": 62,
+    "text": "Tôi muốn thuê sân vào ngày mai",
+    "expected_intent": "hold_slot",
+    "expected_sport_type": null,
+    "expected_branch": null,
+    "expected_tool": "none",
+    "expected_need_clarification": true
+  },
+  {
+    "id": 63,
+    "text": "Đặt sân bóng đá 17:00 ngày mai tại Quận 7",
+    "expected_intent": "hold_slot",
+    "expected_sport_type": "football",
+    "expected_branch": "Quận 7",
+    "expected_tool": "create_booking_hold",
+    "expected_need_clarification": false
+  },
+  {
+    "id": 64,
+    "text": "Sân bóng rổ hôm nay còn giờ nào trống?",
+    "expected_intent": "check_availability",
+    "expected_sport_type": "basketball",
+    "expected_branch": null,
+    "expected_tool": "find_available_fields",
+    "expected_need_clarification": false
+  },
+  {
+    "id": 65,
+    "text": "Giá thuê vợt cầu lông bao nhiêu?",
+    "expected_intent": "check_price",
+    "expected_sport_type": "badminton",
+    "expected_branch": null,
+    "expected_tool": "none",
+    "expected_need_clarification": false
+  },
+  {
+    "id": 66,
+    "text": "Vâng tôi xác nhận",
+    "expected_intent": "confirm_hold",
+    "expected_sport_type": null,
+    "expected_branch": null,
+    "expected_tool": "create_booking_hold",
+    "expected_need_clarification": false
+  },
+  {
+    "id": 67,
+    "text": "Tìm sân đá bóng cỏ nhân tạo 7 người",
+    "expected_intent": "search_fields",
+    "expected_sport_type": "football",
+    "expected_branch": null,
+    "expected_tool": "find_available_fields",
+    "expected_need_clarification": false
+  },
+  {
+    "id": 68,
+    "text": "Book sân tennis 19h tối nay",
+    "expected_intent": "hold_slot",
+    "expected_sport_type": "tennis",
+    "expected_branch": null,
+    "expected_tool": "create_booking_hold",
+    "expected_need_clarification": false
+  },
+  {
+    "id": 69,
+    "text": "SPORTY có những chi nhánh nào vậy?",
+    "expected_intent": "general_inquiry",
+    "expected_sport_type": null,
+    "expected_branch": null,
+    "expected_tool": "none",
+    "expected_need_clarification": false
+  },
+  {
+    "id": 70,
+    "text": "Đặt sân cầu lông 17h30 đến 19h ngày mai ở Quận 1",
+    "expected_intent": "hold_slot",
+    "expected_sport_type": "badminton",
+    "expected_branch": "Quận 1",
+    "expected_tool": "create_booking_hold",
+    "expected_need_clarification": false
+  },
+  {
+    "id": 71,
+    "text": "Kiểm tra giá sân bóng đá ngày lễ",
+    "expected_intent": "check_price",
+    "expected_sport_type": "football",
+    "expected_branch": null,
+    "expected_tool": "none",
+    "expected_need_clarification": false
+  },
+  {
+    "id": 72,
+    "text": "Ok giữ slot này cho mình",
+    "expected_intent": "confirm_hold",
+    "expected_sport_type": null,
+    "expected_branch": null,
+    "expected_tool": "create_booking_hold",
+    "expected_need_clarification": false
+  },
+  {
+    "id": 73,
+    "text": "Tìm sân bóng rổ có mái che",
+    "expected_intent": "search_fields",
+    "expected_sport_type": "basketball",
+    "expected_branch": null,
+    "expected_tool": "find_available_fields",
+    "expected_need_clarification": false
+  },
+  {
+    "id": 74,
+    "text": "Sân tennis Quận 7 18h ngày mai còn không?",
+    "expected_intent": "check_availability",
+    "expected_sport_type": "tennis",
+    "expected_branch": "Quận 7",
+    "expected_tool": "check_slot_and_pricing",
+    "expected_need_clarification": false
+  },
+  {
+    "id": 75,
+    "text": "Thuê sân đá bóng 18h hôm nay",
+    "expected_intent": "hold_slot",
+    "expected_sport_type": "football",
+    "expected_branch": null,
+    "expected_tool": "create_booking_hold",
+    "expected_need_clarification": false
+  },
+  {
+    "id": 76,
+    "text": "Cho xem bảng giá tất cả các sân",
+    "expected_intent": "check_price",
+    "expected_sport_type": null,
+    "expected_branch": null,
+    "expected_tool": "none",
+    "expected_need_clarification": false
+  },
+  {
+    "id": 77,
+    "text": "Xác nhận đặt sân bóng đá",
+    "expected_intent": "confirm_hold",
+    "expected_sport_type": "football",
+    "expected_branch": null,
+    "expected_tool": "create_booking_hold",
+    "expected_need_clarification": false
+  },
+  {
+    "id": 78,
+    "text": "Tìm sân cầu lông ở Quận 7 có điều hòa",
+    "expected_intent": "search_fields",
+    "expected_sport_type": "badminton",
+    "expected_branch": "Quận 7",
+    "expected_tool": "find_available_fields",
+    "expected_need_clarification": false
+  },
+  {
+    "id": 79,
+    "text": "Đặt sân",
+    "expected_intent": "hold_slot",
+    "expected_sport_type": null,
+    "expected_branch": null,
+    "expected_tool": "none",
+    "expected_need_clarification": true
+  },
+  {
+    "id": 80,
+    "text": "Book sân bóng rổ 19h hôm nay ở Quận 7",
+    "expected_intent": "hold_slot",
+    "expected_sport_type": "basketball",
+    "expected_branch": "Quận 7",
+    "expected_tool": "create_booking_hold",
+    "expected_need_clarification": false
+  },
+  {
+    "id": 81,
+    "text": "Có sân bóng đá nào trống sau 20h không?",
+    "expected_intent": "check_availability",
+    "expected_sport_type": "football",
+    "expected_branch": null,
+    "expected_tool": "find_available_fields",
+    "expected_need_clarification": false
+  },
+  {
+    "id": 82,
+    "text": "Đồng ý chốt sân",
+    "expected_intent": "confirm_hold",
+    "expected_sport_type": null,
+    "expected_branch": null,
+    "expected_tool": "create_booking_hold",
+    "expected_need_clarification": false
+  },
+  {
+    "id": 83,
+    "text": "Giờ mở cửa và đóng cửa của trung tâm?",
+    "expected_intent": "general_inquiry",
+    "expected_sport_type": null,
+    "expected_branch": null,
+    "expected_tool": "none",
+    "expected_need_clarification": false
+  },
+  {
+    "id": 84,
+    "text": "Đặt sân cầu lông 18h chiều nay ở Quận 1",
+    "expected_intent": "hold_slot",
+    "expected_sport_type": "badminton",
+    "expected_branch": "Quận 1",
+    "expected_tool": "create_booking_hold",
+    "expected_need_clarification": false
+  },
+  {
+    "id": 85,
+    "text": "Tìm sân tennis giá tốt",
+    "expected_intent": "search_fields",
+    "expected_sport_type": "tennis",
+    "expected_branch": null,
+    "expected_tool": "find_available_fields",
+    "expected_need_clarification": false
+  },
+  {
+    "id": 86,
+    "text": "Giá sân cỏ nhân tạo có bao gồm nước uống không?",
+    "expected_intent": "check_price",
+    "expected_sport_type": "football",
+    "expected_branch": null,
+    "expected_tool": "none",
+    "expected_need_clarification": false
+  },
+  {
+    "id": 87,
+    "text": "Ok bạn đặt giúp mình",
+    "expected_intent": "confirm_hold",
+    "expected_sport_type": null,
+    "expected_branch": null,
+    "expected_tool": "create_booking_hold",
+    "expected_need_clarification": false
+  },
+  {
+    "id": 88,
+    "text": "Sân bóng đá cỏ nhân tạo Quận 1",
+    "expected_intent": "search_fields",
+    "expected_sport_type": "football",
+    "expected_branch": "Quận 1",
+    "expected_tool": "find_available_fields",
+    "expected_need_clarification": false
+  },
+  {
+    "id": 89,
+    "text": "Thuê sân tennis 18h chủ nhật này",
+    "expected_intent": "hold_slot",
+    "expected_sport_type": "tennis",
+    "expected_branch": null,
+    "expected_tool": "create_booking_hold",
+    "expected_need_clarification": false
+  },
+  {
+    "id": 90,
+    "text": "Sân cầu lông chiều nay từ 16h đến 18h còn trống không?",
+    "expected_intent": "check_availability",
+    "expected_sport_type": "badminton",
+    "expected_branch": null,
+    "expected_tool": "check_slot_and_pricing",
+    "expected_need_clarification": false
+  },
+  {
+    "id": 91,
+    "text": "Tôi xác nhận đồng ý giữ sân",
+    "expected_intent": "confirm_hold",
+    "expected_sport_type": null,
+    "expected_branch": null,
+    "expected_tool": "create_booking_hold",
+    "expected_need_clarification": false
+  },
+  {
+    "id": 92,
+    "text": "Tìm sân bóng đá cho công ty giao lưu",
+    "expected_intent": "search_fields",
+    "expected_sport_type": "football",
+    "expected_branch": null,
+    "expected_tool": "find_available_fields",
+    "expected_need_clarification": false
+  },
+  {
+    "id": 93,
+    "text": "Đặt sân bóng rổ 17h ngày mai ở Quận 1",
+    "expected_intent": "hold_slot",
+    "expected_sport_type": "basketball",
+    "expected_branch": "Quận 1",
+    "expected_tool": "create_booking_hold",
+    "expected_need_clarification": false
+  },
+  {
+    "id": 94,
+    "text": "Hỏi giá thuê sân bóng đá 7 người",
+    "expected_intent": "check_price",
+    "expected_sport_type": "football",
+    "expected_branch": null,
+    "expected_tool": "none",
+    "expected_need_clarification": false
+  },
+  {
+    "id": 95,
+    "text": "Đặt sân cầu lông",
+    "expected_intent": "hold_slot",
+    "expected_sport_type": "badminton",
+    "expected_branch": null,
+    "expected_tool": "none",
+    "expected_need_clarification": true
+  },
+  {
+    "id": 96,
+    "text": "Xác nhận nha",
+    "expected_intent": "confirm_hold",
+    "expected_sport_type": null,
+    "expected_branch": null,
+    "expected_tool": "create_booking_hold",
+    "expected_need_clarification": false
+  },
+  {
+    "id": 97,
+    "text": "Sân tennis hôm nay còn slot nào sau 18h không?",
+    "expected_intent": "check_availability",
+    "expected_sport_type": "tennis",
+    "expected_branch": null,
+    "expected_tool": "find_available_fields",
+    "expected_need_clarification": false
+  },
+  {
+    "id": 98,
+    "text": "Tìm kiếm sân bóng rổ gần Quận 7",
+    "expected_intent": "search_fields",
+    "expected_sport_type": "basketball",
+    "expected_branch": "Quận 7",
+    "expected_tool": "find_available_fields",
+    "expected_need_clarification": false
+  },
+  {
+    "id": 99,
+    "text": "Đặt sân bóng đá 19h tối nay tại Quận 1",
+    "expected_intent": "hold_slot",
+    "expected_sport_type": "football",
+    "expected_branch": "Quận 1",
+    "expected_tool": "create_booking_hold",
+    "expected_need_clarification": false
+  },
+  {
+    "id": 100,
+    "text": "Cảm ơn bạn, tôi đã rõ thông tin",
+    "expected_intent": "general_inquiry",
+    "expected_sport_type": null,
+    "expected_branch": null,
+    "expected_tool": "none",
+    "expected_need_clarification": false
+  },
+  {
+    "id": 101,
+    "text": "Book sân cầu lông 18h ngày mai ở Quận 7",
+    "expected_intent": "hold_slot",
+    "expected_sport_type": "badminton",
+    "expected_branch": "Quận 7",
+    "expected_tool": "create_booking_hold",
+    "expected_need_clarification": false
+  },
+  {
+    "id": 102,
+    "text": "Sân bóng đá cỏ nhân tạo Quận 1 ngày 20/11 có trống 18h không?",
+    "expected_intent": "check_availability",
+    "expected_sport_type": "football",
+    "expected_branch": "Quận 1",
+    "expected_tool": "check_slot_and_pricing",
+    "expected_need_clarification": false
+  },
+  {
+    "id": 103,
+    "text": "Ok đặt sân luôn",
+    "expected_intent": "confirm_hold",
+    "expected_sport_type": null,
+    "expected_branch": null,
+    "expected_tool": "create_booking_hold",
+    "expected_need_clarification": false
+  },
+  {
+    "id": 104,
+    "text": "Thuê sân bóng rổ chiều nay lúc 17h",
+    "expected_intent": "hold_slot",
+    "expected_sport_type": "basketball",
+    "expected_branch": null,
+    "expected_tool": "create_booking_hold",
+    "expected_need_clarification": false
+  },
+  {
+    "id": 105,
+    "text": "Tìm sân tennis ngoài trời Quận 7",
+    "expected_intent": "search_fields",
+    "expected_sport_type": "tennis",
+    "expected_branch": "Quận 7",
+    "expected_tool": "find_available_fields",
+    "expected_need_clarification": false
+  }
+]

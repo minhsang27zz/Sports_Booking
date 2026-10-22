@@ -1,0 +1,225 @@
+version: '3.8'
+
+services:
+  # ===================================================================
+  # 1. DATABASE ENGINE: Microsoft SQL Server 2022
+  # ===================================================================
+  sqlserver:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    container_name: sporty_sqlserver
+    restart: always
+    environment:
+      ACCEPT_EULA: "Y"
+      MSSQL_SA_PASSWORD: "${DB_PASSWORD:-Sporty@2026StrongPass}"
+      MSSQL_PID: "Developer"
+    ports:
+      - "${DB_PORT:-1433}:1433"
+    volumes:
+      - sqlserver_data:/var/opt/mssql
+    networks:
+      - sporty_network
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P '${DB_PASSWORD:-Sporty@2026StrongPass}' -C -Q 'SELECT 1' || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ===================================================================
+  # 2. MESSAGE BROKER: RabbitMQ với Management Web UI
+  # ===================================================================
+  rabbitmq:
+    image: rabbitmq:3-management-alpine
+    container_name: sporty_rabbitmq
+    restart: always
+    environment:
+      RABBITMQ_DEFAULT_USER: "${RABBITMQ_USER:-guest}"
+      RABBITMQ_DEFAULT_PASS: "${RABBITMQ_PASS:-guest}"
+    ports:
+      - "5672:5672"     # AMQP protocol
+      - "15672:15672"   # RabbitMQ Management Web Dashboard
+    volumes:
+      - rabbitmq_data:/var/lib/rabbitmq
+    networks:
+      - sporty_network
+
+  # ===================================================================
+  # 3. AI RUNTIME: Ollama Local AI LLM Server
+  # ===================================================================
+  ollama:
+    image: ollama/ollama:latest
+    container_name: sporty_ollama
+    restart: always
+    ports:
+      - "11434:11434"
+    volumes:
+      - ollama_data:/root/.ollama
+    networks:
+      - sporty_network
+
+  # ===================================================================
+  # 4. MICROSERVICE 1: Identity & Catalog Service (NestJS + MSSQL)
+  # ===================================================================
+  identity-catalog-service:
+    build:
+      context: ./services/1-identity-catalog-service
+      dockerfile: Dockerfile
+    container_name: sporty_identity_catalog_service
+    restart: always
+    environment:
+      PORT: 5001
+      DB_SERVER: sqlserver
+      DB_PORT: 1433
+      DB_USER: sa
+      DB_PASSWORD: "${DB_PASSWORD:-Sporty@2026StrongPass}"
+      IDENTITY_DB_NAME: "${IDENTITY_DB_NAME:-sporty_identity_catalog_db}"
+      JWT_SECRET: "${JWT_SECRET:-sporty_jwt_super_secret_key_2026}"
+      NODE_ENV: "${NODE_ENV:-production}"
+    ports:
+      - "5001:5001"
+    depends_on:
+      sqlserver:
+        condition: service_healthy
+    networks:
+      - sporty_network
+
+  # ===================================================================
+  # 5. MICROSERVICE 2: Booking Service (NestJS + MSSQL + Socket.io + RabbitMQ)
+  # ===================================================================
+  booking-service:
+    build:
+      context: ./services/2-booking-service
+      dockerfile: Dockerfile
+    container_name: sporty_booking_service
+    restart: always
+    environment:
+      PORT: 5002
+      DB_SERVER: sqlserver
+      DB_PORT: 1433
+      DB_USER: sa
+      DB_PASSWORD: "${DB_PASSWORD:-Sporty@2026StrongPass}"
+      BOOKING_DB_NAME: "${BOOKING_DB_NAME:-sporty_booking_db}"
+      RABBITMQ_URI: "amqp://${RABBITMQ_USER:-guest}:${RABBITMQ_PASS:-guest}@rabbitmq:5672"
+      NODE_ENV: "${NODE_ENV:-production}"
+    ports:
+      - "5002:5002"
+    depends_on:
+      sqlserver:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_started
+    networks:
+      - sporty_network
+
+  # ===================================================================
+  # 6. MICROSERVICE 3: Payment Service (NestJS + MSSQL + RabbitMQ + VietQR)
+  # ===================================================================
+  payment-service:
+    build:
+      context: ./services/3-payment-service
+      dockerfile: Dockerfile
+    container_name: sporty_payment_service
+    restart: always
+    environment:
+      PORT: 5003
+      DB_SERVER: sqlserver
+      DB_PORT: 1433
+      DB_USER: sa
+      DB_PASSWORD: "${DB_PASSWORD:-Sporty@2026StrongPass}"
+      PAYMENT_DB_NAME: "${PAYMENT_DB_NAME:-sporty_payment_db}"
+      RABBITMQ_URI: "amqp://${RABBITMQ_USER:-guest}:${RABBITMQ_PASS:-guest}@rabbitmq:5672"
+      SEPAY_API_KEY: "${SEPAY_API_KEY}"
+      WEBHOOK_SECRET: "${WEBHOOK_SECRET}"
+      BANK_CODE: "${BANK_CODE:-MB}"
+      BANK_ACCOUNT_NO: "${BANK_ACCOUNT_NO:-03333333333}"
+      BANK_ACCOUNT_NAME: "${BANK_ACCOUNT_NAME:-SPORTY VIETNAM}"
+      NODE_ENV: "${NODE_ENV:-production}"
+    ports:
+      - "5003:5003"
+    depends_on:
+      sqlserver:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_started
+    networks:
+      - sporty_network
+
+  # ===================================================================
+  # 7. MICROSERVICE 4: AI Service (Python / FastAPI + Ollama + MSSQL)
+  # ===================================================================
+  ai-service:
+    build:
+      context: ./services/4-ai-service
+      dockerfile: Dockerfile
+    container_name: sporty_ai_service
+    restart: always
+    environment:
+      PORT: 5004
+      DB_SERVER: sqlserver
+      DB_PORT: 1433
+      DB_USER: sa
+      DB_PASSWORD: "${DB_PASSWORD:-Sporty@2026StrongPass}"
+      AI_DB_NAME: "${AI_DB_NAME:-sporty_ai_db}"
+      OLLAMA_BASE_URL: "http://ollama:11434"
+      OLLAMA_MODEL: "${OLLAMA_MODEL:-llama3}"
+    ports:
+      - "5004:5004"
+    depends_on:
+      sqlserver:
+        condition: service_healthy
+      ollama:
+        condition: service_started
+    networks:
+      - sporty_network
+
+  # ===================================================================
+  # 8. CENTRAL API GATEWAY: NestJS Gateway & Reverse Proxy
+  # ===================================================================
+  api-gateway:
+    build:
+      context: ./api-gateway
+      dockerfile: Dockerfile
+    container_name: sporty_api_gateway
+    restart: always
+    environment:
+      PORT: 5000
+      JWT_SECRET: "${JWT_SECRET:-sporty_jwt_super_secret_key_2026}"
+      IDENTITY_SERVICE_URL: "http://identity-catalog-service:5001"
+      BOOKING_SERVICE_URL: "http://booking-service:5002"
+      PAYMENT_SERVICE_URL: "http://payment-service:5003"
+      AI_SERVICE_URL: "http://ai-service:5004"
+      NODE_ENV: "${NODE_ENV:-production}"
+    ports:
+      - "5000:5000"
+    depends_on:
+      - identity-catalog-service
+      - booking-service
+      - payment-service
+      - ai-service
+    networks:
+      - sporty_network
+
+  # ===================================================================
+  # 9. FRONTEND WEB: ReactJS + Vite + TailwindCSS (Nguyên trạng 100%)
+  # ===================================================================
+  web:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: sporty_web_frontend
+    restart: always
+    ports:
+      - "80:80"
+      - "5173:80"
+    depends_on:
+      - api-gateway
+    networks:
+      - sporty_network
+
+networks:
+  sporty_network:
+    driver: bridge
+
+volumes:
+  sqlserver_data:
+  rabbitmq_data:
+  ollama_data:

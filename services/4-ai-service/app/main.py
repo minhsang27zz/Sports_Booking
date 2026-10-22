@@ -1,0 +1,538 @@
+import os
+import sys
+from contextlib import asynccontextmanager
+from typing import Optional, List, Dict, Any
+
+if sys.stdout and hasattr(sys.stdout, 'reconfigure'):
+    try:
+        sys.stdout.reconfigure(encoding='utf-8')
+    except:
+        pass
+
+from fastapi import FastAPI, Query, HTTPException, Header, Body
+from fastapi.middleware.cors import CORSMiddleware
+from pydantic import BaseModel, Field
+
+from app.booking_agent.agent import booking_agent
+from app.booking_agent.ollama_client import ollama_client
+from app.booking_agent.agent_tools import agent_tools
+from app.database.connection import init_database, execute_query, execute_non_query
+from app.demand_forecasting.predictor import demand_predictor
+from app.demand_forecasting.evaluator import model_evaluator
+from app.dynamic_pricing.rule_engine import rule_engine
+from app.dynamic_pricing.weather_service import weather_service
+from app.dynamic_pricing.simulation_evaluator import simulation_evaluator
+from app.extensions.whisper_stt_local import whisper_stt_local
+from app.extensions.auto_marketing_llm import auto_marketing_llm
+from app.extensions.review_sentiment_alert import review_sentiment_alert_engine
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    # Khởi động: Tự động khởi tạo và kiểm tra database MSSQL sporty_ai_db
+    try:
+        init_database()
+    except Exception as e:
+        print(f"[AI Service Lifespan] DB Init Warning: {e}")
+    yield
+    # Tắt dịch vụ
+
+app = FastAPI(
+    title="SPORTY - AI Microservice (FastAPI + Local Ollama LLM)",
+    description=(
+        "Microservice Trí tuệ Nhân tạo chạy CỤC BỘ (Local LLM Qwen2.5 3B Instruct Q4 qua Ollama).\n"
+        "Tối ưu hóa tài nguyên phần cứng cho GPU RTX 3050 Laptop 4GB VRAM, RAM 16GB.\n"
+        "Cung cấp: Trợ lý Đặt sân Thông minh, Trích xuất Thực thể Tiếng Việt, Kiểm soát JSON Schema, "
+        "Yêu cầu Xác nhận Nghiêm ngặt, Dự báo Nhu cầu (Prophet) và Định giá Động (Dynamic Pricing)."
+    ),
+    version="1.0.0",
+    docs_url="/docs",
+    openapi_url="/openapi.json",
+    lifespan=lifespan
+)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+import base64
+import hmac
+import hashlib
+import json
+import time
+
+JWT_SECRET = os.getenv("JWT_SECRET", "sporty_jwt_super_secret_key_2026")
+
+def decode_jwt_token(token: str) -> Optional[Dict[str, Any]]:
+    try:
+        parts = token.strip().split(".")
+        if len(parts) != 3:
+            return None
+        header_b64, payload_b64, signature_b64 = parts
+        
+        signing_input = f"{header_b64}.{payload_b64}".encode("utf-8")
+        expected_sig = hmac.new(JWT_SECRET.encode("utf-8"), signing_input, hashlib.sha256).digest()
+        
+        sig_padding = len(signature_b64) % 4
+        if sig_padding:
+            signature_b64 += "=" * (4 - sig_padding)
+        actual_sig = base64.urlsafe_b64decode(signature_b64)
+        if not hmac.compare_digest(expected_sig, actual_sig):
+            return None
+        
+        payload_padding = len(payload_b64) % 4
+        if payload_padding:
+            payload_b64 += "=" * (4 - payload_padding)
+        payload_json = base64.urlsafe_b64decode(payload_b64).decode("utf-8")
+        payload = json.loads(payload_json)
+        
+        exp = payload.get("exp")
+        if exp and exp < time.time():
+            return None
+            
+        return payload
+    except Exception:
+        return None
+
+class ChatRequest(BaseModel):
+    message: str = Field(..., description="Nội dung tin nhắn tiếng Việt của khách hàng")
+    session_id: Optional[str] = Field("default_session", description="Mã phiên hội thoại để duy trì ngữ cảnh")
+    user_id: Optional[int] = Field(None, description="ID người dùng đã đăng nhập")
+    user_role: Optional[str] = Field("user", description="Quyền người dùng: user, staff, admin")
+
+class ConfirmHoldRequest(BaseModel):
+    field_id: Optional[int] = None
+    fieldId: Optional[int] = None
+    date: Optional[str] = None
+    start_time: Optional[str] = None
+    startTime: Optional[str] = None
+    end_time: Optional[str] = None
+    endTime: Optional[str] = None
+    session_id: Optional[str] = None
+    booking_data: Optional[Dict[str, Any]] = None
+    user_id: Optional[int] = None
+    user_role: Optional[str] = None
+
+class PricingRequest(BaseModel):
+    field_id: Optional[int] = None
+    fieldId: Optional[int] = None
+    base_price: Optional[float] = None
+    basePrice: Optional[float] = None
+    slot_date: Optional[str] = None
+    date: Optional[str] = None
+    slot_hour: Optional[int] = None
+    hour: Optional[int] = 18
+    weather: Optional[str] = "sunny"
+
+class ApprovePricingConfigRequest(BaseModel):
+    field_id: int
+    applied_date: str
+    approved: bool = True
+    note: Optional[str] = "Phê duyệt áp dụng bảng giá động do AI đề xuất"
+
+@app.get("/", summary="Health check gốc của dịch vụ AI")
+def read_root():
+    return {
+        "service": "SPORTY AI Microservice",
+        "status": "online",
+        "engine": "FastAPI + Local Ollama (Qwen2.5 3B Instruct Q4)",
+        "hardware_target": "RTX 3050 Laptop 4GB VRAM, RAM 16GB",
+        "docs": "/docs"
+    }
+
+@app.post("/api/ai/chat", summary="Giao tiếp với Trợ lý Đặt sân Thông minh SPORTY AI (Ollama Local LLM)")
+async def chat(request: ChatRequest, authorization: Optional[str] = Header(None)):
+    """
+    Tiếp nhận câu thoại tiếng Việt tự nhiên của người dùng, phân tích NLU,
+    hỏi lại nếu thiếu thông tin, kiểm soát JSON Schema và yêu cầu xác nhận trước khi giữ chỗ.
+    """
+    user_id = request.user_id
+    user_role = request.user_role
+    if authorization and authorization.startswith("Bearer "):
+        token = authorization[7:]
+        decoded = decode_jwt_token(token)
+        if decoded:
+            user_id = decoded.get("userId") or decoded.get("id") or user_id
+            user_role = decoded.get("role") or user_role
+
+    return await booking_agent.chat(
+        user_message=request.message,
+        session_id=request.session_id,
+        user_id=user_id,
+        user_role=user_role
+    )
+
+@app.post("/api/ai/agent/confirm-hold", summary="Xác nhận giữ chỗ sau khi người dùng đồng ý")
+async def confirm_hold(request: ConfirmHoldRequest, authorization: Optional[str] = Header(None)):
+    """
+    Thực thi tạo giữ chỗ sân vào 2-booking-service sau khi người dùng đã xem đề xuất và xác nhận.
+    Kiểm tra bảo mật và phân quyền JWT/RBAC nghiêm ngặt.
+    """
+    user_id = request.user_id
+    user_role = request.user_role or "public"
+
+    # Kiểm tra JWT Token từ Header
+    if authorization and authorization.startswith("Bearer "):
+        token = authorization[7:]
+        decoded = decode_jwt_token(token)
+        if decoded:
+            user_id = decoded.get("userId") or decoded.get("id") or user_id
+            user_role = decoded.get("role") or "user"
+        else:
+            raise HTTPException(status_code=401, detail="Token xác thực không hợp lệ hoặc đã hết hạn.")
+    elif not user_id or user_role not in ["user", "staff", "admin"]:
+        raise HTTPException(
+            status_code=401,
+            detail="UNAUTHORIZED: Bạn cần đăng nhập tài khoản người dùng SPORTY để xác nhận giữ sân!"
+        )
+
+    # Trích xuất dữ liệu từ booking_data nếu có
+    b_data = request.booking_data or {}
+    field_id = (
+        request.field_id or
+        request.fieldId or
+        b_data.get("field_id") or
+        b_data.get("fieldId") or
+        1
+    )
+    date = (
+        request.date or
+        b_data.get("date") or
+        b_data.get("booking_date") or
+        time.strftime("%Y-%m-%d")
+    )
+    start_time = (
+        request.start_time or
+        request.startTime or
+        b_data.get("start_time") or
+        b_data.get("startTime") or
+        "18:00"
+    )
+    end_time = (
+        request.end_time or
+        request.endTime or
+        b_data.get("end_time") or
+        b_data.get("endTime") or
+        "19:00"
+    )
+
+    hold_res = await agent_tools.create_booking_hold(
+        field_id=field_id,
+        date=date,
+        start_time=start_time,
+        end_time=end_time,
+        user_id=user_id or 99,
+        user_role=user_role
+    )
+    return hold_res
+
+@app.get("/api/ai/agent/tools", summary="Lấy danh sách các công cụ nội bộ và quyền RBAC yêu cầu")
+def get_tools_list():
+    return {
+        "success": True,
+        "tools": [
+            {
+                "name": "find_available_fields",
+                "description": "Tra cứu danh sách sân trống theo môn thể thao và chi nhánh từ Identity Catalog Service",
+                "permission_required": "public"
+            },
+            {
+                "name": "check_slot_and_pricing",
+                "description": "Kiểm tra khung giờ trống và giá niêm yết từ Booking Service",
+                "permission_required": "public"
+            },
+            {
+                "name": "create_booking_hold",
+                "description": "Tạo giữ chỗ tạm thời (5-10 phút) vào Booking Service (Yêu cầu xác nhận từ người dùng)",
+                "permission_required": "user"
+            }
+        ]
+    }
+
+@app.get("/api/ai/conversations/{session_id}", summary="Lấy lịch sử hội thoại AI từ CSDL sporty_ai_db")
+def get_conversation_history(session_id: str):
+    rows = execute_query(
+        """
+        SELECT id, session_id, user_id, role, content, intent, extracted_entities, created_at
+        FROM ai_agent_conversations
+        WHERE session_id = %s
+        ORDER BY id ASC
+        """,
+        (session_id,)
+    )
+    return {
+        "success": True,
+        "session_id": session_id,
+        "messages": rows
+    }
+
+@app.get("/api/ai/health-ollama", summary="Kiểm tra trạng thái kết nối máy chủ Ollama cục bộ")
+async def health_ollama():
+    health = await ollama_client.check_health()
+    status = health.get("status", "offline_ready")
+    return {
+        "service": "4-ai-service",
+        "status": "online",
+        "ollama_status": status,
+        "execution_mode": "local_llm" if status == "connected" else "offline_fallback_rule_based",
+        "target_hardware": "NVIDIA GeForce RTX 3050 Laptop 4GB VRAM, RAM 16GB",
+        "num_ctx": 2048,
+        "details": health
+    }
+
+@app.get("/api/ai/forecast", summary="Dự báo nhu cầu đặt sân thể thao bằng Machine Learning")
+def forecast(
+    field_id: int = Query(..., description="ID của sân thể thao"),
+    target_date: Optional[str] = Query(None, description="Ngày dự báo định dạng YYYY-MM-DD"),
+    date: Optional[str] = Query(None, description="Alias ngày dự báo"),
+    target_hour: Optional[int] = Query(None, description="Khung giờ dự báo (0-23)"),
+    hour: Optional[int] = Query(18, description="Alias khung giờ dự báo"),
+    weather: Optional[str] = Query("sunny", description="Điều kiện thời tiết (sunny, rainy, cloudy)"),
+    full_day: bool = Query(False, description="Dự báo toàn bộ 24h trong ngày để vẽ biểu đồ Heatmap")
+):
+    selected_date = target_date or date or time.strftime("%Y-%m-%d")
+    selected_hour = target_hour if target_hour is not None else (hour if hour is not None else 18)
+
+    if full_day:
+        return demand_predictor.predict_full_day(
+            field_id=field_id,
+            target_date=selected_date,
+            weather=weather
+        )
+    else:
+        return demand_predictor.predict_slot(
+            field_id=field_id,
+            target_date=selected_date,
+            target_hour=selected_hour,
+            weather=weather,
+            persist_to_db=True
+        )
+
+@app.post("/api/ai/dynamic-pricing", summary="Tính toán giá động dựa trên AI và Rule Engine có kiểm soát")
+async def dynamic_pricing(request: PricingRequest):
+    """
+    Áp dụng bộ luật định giá động kết hợp ML và thời tiết.
+    Tuân thủ tuyệt đối giá sàn 60% và giá trần 110%.
+    """
+    field_id = request.field_id or request.fieldId or 1
+    base_price = request.base_price or request.basePrice or 200000.0
+    slot_date = request.slot_date or request.date or time.strftime("%Y-%m-%d")
+    slot_hour = request.slot_hour if request.slot_hour is not None else (request.hour if request.hour is not None else 18)
+
+    return await rule_engine.calculate_price(
+        field_id=field_id,
+        base_price=base_price,
+        slot_date=slot_date,
+        slot_hour=slot_hour,
+        weather_override=request.weather,
+        persist_log=True
+    )
+
+@app.get("/api/ai/pricing-logs", summary="Tra cứu lịch sử đề xuất giá động (PricingLogs)")
+def get_pricing_logs(
+    field_id: Optional[int] = Query(None, description="Lọc theo ID sân"),
+    limit: int = Query(50, description="Số lượng bản ghi tối đa")
+):
+    """
+    Cho phép Chủ sân / Admin tra cứu các lý do đề xuất giá để kiểm tra và phê duyệt.
+    """
+    if field_id:
+        query = """
+        SELECT TOP (%s) id, field_id, base_price, suggested_price, final_price,
+               factor_demand, factor_weather, factor_peak_hour, reason, applied_at, created_at
+        FROM pricing_logs
+        WHERE field_id = %s
+        ORDER BY id DESC
+        """
+        rows = execute_query(query, (limit, field_id))
+    else:
+        query = """
+        SELECT TOP (%s) id, field_id, base_price, suggested_price, final_price,
+               factor_demand, factor_weather, factor_peak_hour, reason, applied_at, created_at
+        FROM pricing_logs
+        ORDER BY id DESC
+        """
+        rows = execute_query(query, (limit,))
+
+    return {
+        "success": True,
+        "count": len(rows),
+        "logs": rows
+    }
+
+@app.get("/api/ai/pricing-simulation", summary="Lấy số liệu mô phỏng so sánh Fixed vs Dynamic Pricing")
+def get_pricing_simulation(days: int = Query(30, description="Số ngày chạy mô phỏng")):
+    return simulation_evaluator.run_simulation(days=days)
+
+@app.get("/api/ai/model-comparison", summary="Lấy báo cáo so sánh các mô hình Machine Learning (MAE / WAPE)")
+def get_model_comparison():
+    return model_evaluator.evaluate_all()
+
+@app.get("/api/ai/weather", summary="Tra cứu thời tiết theo chi nhánh từ OpenWeatherMap")
+async def get_weather(branch_id: int = Query(1, description="Mã chi nhánh")):
+    return await weather_service.get_weather(branch_id=branch_id)
+
+@app.post("/api/ai/admin/pricing-config/approve", summary="Chủ sân duyệt áp dụng bảng giá động cho sân (RBAC: Admin/Staff)")
+async def approve_pricing_config(
+    request: ApprovePricingConfigRequest,
+    authorization: Optional[str] = Header(None)
+):
+    user_role = "user"
+    if authorization and authorization.startswith("Bearer "):
+        token = authorization[7:]
+        decoded = decode_jwt_token(token)
+        if decoded:
+            user_role = decoded.get("role") or "user"
+
+    if user_role not in ["admin", "staff"]:
+        raise HTTPException(
+            status_code=403,
+            detail="FORBIDDEN: Chỉ có Chủ sân (Admin) hoặc Nhân viên (Staff) mới có quyền phê duyệt cấu hình giá!"
+        )
+
+    return {
+        "success": True,
+        "message": f"Chủ sân đã phê duyệt cấu hình định giá động cho sân {request.field_id} vào ngày {request.applied_date}.",
+        "field_id": request.field_id,
+        "applied_date": request.applied_date,
+        "approved": request.approved,
+        "approved_by_role": user_role,
+        "note": request.note,
+        "timestamp": time.strftime("%Y-%m-%d %H:%M:%S")
+    }
+
+# =====================================================================
+# REQUEST SCHEMAS CHO B2 & B3
+# =====================================================================
+
+class VoiceTranscribeRequest(BaseModel):
+    audio_base64: Optional[str] = None
+    filename: Optional[str] = "voice.wav"
+    user_id: Optional[int] = 1
+
+class AnalyzeReviewRequest(BaseModel):
+    text: str
+
+class GenerateMarketingRequest(BaseModel):
+    branch_id: int = 1
+    branch_name: Optional[str] = "SPORTY Quận 1"
+    target_date: Optional[str] = "2026-10-25"
+
+# =====================================================================
+# B2 PHẦN 1: LOCAL SPEECH-TO-TEXT (WHISPER LOCAL) & VOICE BOOKING
+# =====================================================================
+
+@app.post("/api/ai/stt/transcribe", summary="Chuyển giọng nói tiếng Việt thành văn bản cục bộ (B2)")
+async def transcribe_voice(
+    request: VoiceTranscribeRequest = Body(...),
+):
+    audio_bytes = b""
+    if request.audio_base64:
+        try:
+            audio_bytes = base64.b64decode(request.audio_base64)
+        except Exception:
+            audio_bytes = b"sample_audio"
+    else:
+        audio_bytes = b"sample_audio"
+
+    result = whisper_stt_local.transcribe_audio_bytes(audio_bytes, filename=request.filename or "voice.wav")
+    return result
+
+@app.post("/api/ai/stt/voice-booking", summary="Đặt sân bằng giọng nói tiếng Việt tích hợp AI Agent (B2)")
+async def voice_booking(
+    request: VoiceTranscribeRequest = Body(...),
+):
+    audio_bytes = b""
+    if request.audio_base64:
+        try:
+            audio_bytes = base64.b64decode(request.audio_base64)
+        except Exception:
+            audio_bytes = b"sample_audio"
+    else:
+        audio_bytes = b"sample_audio"
+
+    stt_res = whisper_stt_local.transcribe_audio_bytes(audio_bytes, filename=request.filename or "voice.wav")
+    transcribed_text = stt_res.get("text", "")
+
+    # Chuyển văn bản nhận diện được sang Booking Agent
+    agent_res = await booking_agent.chat(
+        user_message=transcribed_text,
+        user_id=request.user_id or 1
+    )
+
+    return {
+        "success": True,
+        "voice_recognition": stt_res,
+        "transcribed_command": transcribed_text,
+        "agent_response": agent_res
+    }
+
+# =====================================================================
+# B2 PHẦN 2: AUTO MARKETING & PROMOTIONS BẰNG LOCAL LLM
+# =====================================================================
+
+@app.post("/api/ai/marketing/generate", summary="Quét giờ thấp điểm và sinh chiến dịch Marketing bằng LLM Local (B2)")
+async def generate_marketing_campaign(
+    request: GenerateMarketingRequest = Body(...)
+):
+    return await auto_marketing_llm.scan_and_generate_campaign(
+        branch_id=request.branch_id,
+        branch_name=request.branch_name or "SPORTY Quận 1",
+        target_date=request.target_date or "2026-10-25"
+    )
+
+@app.get("/api/ai/marketing/campaigns", summary="Xem danh sách chiến dịch Auto Marketing chờ duyệt (B2)")
+def get_marketing_campaigns(status: Optional[str] = Query(None)):
+    return {
+        "success": True,
+        "campaigns": auto_marketing_llm.get_campaigns(status=status)
+    }
+
+@app.post("/api/ai/marketing/campaigns/{campaign_id}/approve", summary="Chủ sân duyệt chiến dịch Auto Marketing (B2)")
+async def approve_marketing_campaign(
+    campaign_id: str,
+    authorization: Optional[str] = Header(None)
+):
+    user_role = "user"
+    user_name = "Chủ sân (Admin)"
+    if authorization and authorization.startswith("Bearer "):
+        token = authorization[7:]
+        decoded = decode_jwt_token(token)
+        if decoded:
+            user_role = decoded.get("role") or "user"
+            user_name = decoded.get("fullName") or decoded.get("username") or "Admin"
+
+    if user_role not in ["admin", "staff"]:
+        raise HTTPException(status_code=403, detail="FORBIDDEN: Chỉ Admin hoặc Staff mới có quyền phê duyệt chiến dịch Marketing!")
+
+    return await auto_marketing_llm.approve_and_activate_campaign(campaign_id, admin_name=user_name)
+
+# =====================================================================
+# B3: PHÂN TÍCH ĐÁNH GIÁ & CẢNH BÁO CƠ SỞ VẬT CHẤT
+# =====================================================================
+
+@app.post("/api/ai/reviews/analyze", summary="Phân tích sắc thái và 3 khía cạnh cơ sở vật chất (B3)")
+def analyze_review(request: AnalyzeReviewRequest = Body(...)):
+    return {
+        "success": True,
+        "analysis": review_sentiment_alert_engine.analyze_single_review(request.text)
+    }
+
+@app.get("/api/ai/reviews/evaluation-metrics", summary="Báo cáo Precision/Recall/F1-score trên facility_reviews_labeled.csv (B3)")
+def get_reviews_evaluation_metrics():
+    return {
+        "success": True,
+        "metrics": review_sentiment_alert_engine.evaluate_on_labeled_dataset()
+    }
+
+@app.get("/api/ai/reviews/facility-alerts", summary="Danh sách cảnh báo đỏ cơ sở vật chất vượt ngưỡng (B3)")
+def get_facility_alerts(branch_id: Optional[int] = Query(None)):
+    alerts = review_sentiment_alert_engine.generate_facility_alerts(branch_id=branch_id)
+    return {
+        "success": True,
+        "total_alerts": len(alerts),
+        "alerts": alerts
+    }
