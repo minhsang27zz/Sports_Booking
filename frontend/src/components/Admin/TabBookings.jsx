@@ -107,10 +107,67 @@ export default function TabBookings({ bookings, setBookings }) {
           </div>
         </div>
       </div>
-      <div className="flex-1 min-h-0 overflow-auto rounded-xl border border-white/10 bg-black/20 backdrop-blur-md touch-scroll">
-        <table className="w-full text-sm" style={{ minWidth: '680px' }}>
+      {/* ── Mobile Card View (md:hidden) ── */}
+      <div className="md:hidden flex-1 min-h-0 overflow-y-auto touch-scroll flex flex-col gap-2.5 pr-1">
+        {filtered.length === 0 && (
+          <div className="text-center py-12 text-gray-500 bg-black/20 rounded-xl border border-white/10">Không có dữ liệu đặt sân</div>
+        )}
+        {filtered.map(bk => {
+          const st = (bk.status || bk.booking_status || '').toLowerCase();
+          const isPending = st.includes('chờ');
+          return (
+            <div key={bk.id} className="bg-black/30 backdrop-blur-md border border-white/10 rounded-xl p-3.5 flex flex-col gap-2.5 shadow-md">
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-1.5 mb-1">
+                    <span className="text-gray-400 text-[10px]">#{bk.id}</span>
+                    {bk.booking_code && (
+                      <span className="text-[10px] font-mono text-[#2ecc71] bg-[#2ecc71]/10 px-1.5 py-0.5 rounded border border-[#2ecc71]/20 font-bold">{bk.booking_code}</span>
+                    )}
+                  </div>
+                  <h4 className="text-white font-semibold text-sm truncate">{bk.fieldName || 'Sân bóng'}</h4>
+                  <p className="text-gray-400 text-xs mt-0.5 truncate">👤 {bk.username || 'Khách vãng lai'}</p>
+                </div>
+                <div className="shrink-0 flex flex-col items-end gap-1">
+                  <StatusBadge s={bk.status || bk.booking_status} ps={bk.payment_status} />
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between text-xs text-gray-400 pt-2 border-t border-white/5">
+                <div>
+                  <span className="text-[10px] text-gray-500">Lịch: </span>
+                  <span className="text-gray-300 font-medium">{fmtTime(bk.booking_date)}</span>
+                </div>
+                <div className="text-[#2ecc71] font-bold text-sm">
+                  {Number(bk.total_price || 0).toLocaleString()}đ
+                </div>
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-2 border-t border-white/5">
+                {(isPending || (bk.payment_status === 'pending_payment')) && (
+                  <>
+                    <button onClick={() => approve(bk.id)} className="px-3 py-1.5 rounded-lg bg-[#2ecc71]/15 hover:bg-[#2ecc71]/30 text-[#2ecc71] text-xs font-semibold flex items-center gap-1 transition-colors">
+                      <Check size={13} /> Duyệt
+                    </button>
+                    <button onClick={() => cancel(bk.id)} className="px-3 py-1.5 rounded-lg bg-amber-400/15 hover:bg-amber-400/30 text-amber-400 text-xs font-semibold flex items-center gap-1 transition-colors">
+                      <X size={13} /> Huỷ
+                    </button>
+                  </>
+                )}
+                <button onClick={() => setDelId(bk.id)} className="px-3 py-1.5 rounded-lg bg-white/5 hover:bg-rose-500/20 text-gray-400 hover:text-rose-400 text-xs font-semibold flex items-center gap-1 transition-colors">
+                  <Trash2 size={13} /> Xóa
+                </button>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      {/* ── Desktop Table View (hidden md:block) ── */}
+      <div className="hidden md:flex flex-1 min-h-0 overflow-auto rounded-xl border border-white/10 bg-black/20 backdrop-blur-md touch-scroll">
+        <table className="w-full text-sm">
           <thead>
-            <tr className="border-b border-white/10 text-gray-400 text-xs sticky top-0 bg-[#0a0e18]/95 backdrop-blur-md z-10">
+            <tr className="border-b border-white/10 text-gray-400 text-xs sticky top-0 bg-[#0a0e18]/95 backdrop-blur-md z-10 whitespace-nowrap">
               <th className="text-left px-4 py-3">ID</th>
               <th className="text-left px-4 py-3">Sân</th>
               <th className="text-left px-4 py-3">Khách hàng</th>
@@ -129,7 +186,7 @@ export default function TabBookings({ bookings, setBookings }) {
               const isPending = st.includes('chờ');
               const isCancelled = st.includes('huỷ');
               return (
-                <tr key={bk.id} className={`border-b border-white/5 hover:bg-white/5 transition-colors ${i % 2 === 0 ? '' : 'bg-white/[0.02]'}`}>
+                <tr key={bk.id} className={`border-b border-white/5 hover:bg-white/5 transition-colors whitespace-nowrap ${i % 2 === 0 ? '' : 'bg-white/[0.02]'}`}>
                   <td className="px-4 py-3 text-gray-400 text-[10px]">#{bk.id}{bk.booking_code && <span className="ml-1.5 text-[#2ecc71]/70">{bk.booking_code}</span>}</td>
                   <td className="px-4 py-3 text-white font-medium text-xs">{bk.fieldName || '—'}</td>
                   <td className="px-4 py-3 text-gray-300 text-xs">{bk.username || '—'}</td>

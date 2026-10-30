@@ -209,11 +209,72 @@ export default function TabStaff({ staffList, setStaffList, branches }) {
         </div>
       </div>
 
-      {/* Table */}
-      <div className="flex-1 min-h-0 overflow-auto rounded-xl border border-white/10 bg-black/20 backdrop-blur-md touch-scroll">
-        <table className="w-full text-sm" style={{ minWidth: '650px' }}>
+      {/* ── Mobile Card View (md:hidden) ── */}
+      <div className="md:hidden flex-1 min-h-0 overflow-y-auto touch-scroll flex flex-col gap-2.5 pr-1">
+        {filtered.length === 0 && (
+          <div className="text-center py-12 text-gray-500 bg-black/20 rounded-xl border border-white/10">
+            Chưa có nhân sự nào
+          </div>
+        )}
+        {filtered.map(s => (
+          <div key={s.id} className="bg-black/30 backdrop-blur-md border border-white/10 rounded-xl p-3.5 flex flex-col gap-2.5 shadow-md">
+            <div className="flex items-start justify-between gap-2">
+              <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                <div className="w-9 h-9 rounded-full bg-[#2ecc71]/10 flex items-center justify-center text-[#2ecc71] font-bold text-xs shrink-0">
+                  {(s.fullname || s.username || 'S')[0].toUpperCase()}
+                </div>
+                <div className="min-w-0 flex-1">
+                  <h4 className="text-white font-semibold text-sm truncate">{s.fullname || s.username}</h4>
+                  <p className="text-gray-400 text-xs mt-0.5 truncate">📍 {getBranchName(s.branch_id)}</p>
+                </div>
+              </div>
+              <span className={`text-[10px] font-bold px-2 py-0.5 rounded border shrink-0 whitespace-nowrap ${!s.is_locked ? 'text-[#2ecc71] bg-[#2ecc71]/10 border-[#2ecc71]/20' : 'text-rose-400 bg-rose-500/10 border-rose-500/20'}`}>
+                {!s.is_locked ? 'Hoạt động' : 'Đã khoá'}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 gap-1 text-xs text-gray-300 pt-2 border-t border-white/5">
+              {s.phone && (
+                <div className="flex items-center gap-2 text-gray-300">
+                  <Phone size={12} className="text-gray-500 shrink-0" />
+                  <a href={`tel:${s.phone}`} className="hover:text-[#2ecc71]">{s.phone}</a>
+                </div>
+              )}
+              {s.email && (
+                <div className="flex items-center gap-2 text-gray-300 truncate">
+                  <Mail size={12} className="text-gray-500 shrink-0" />
+                  <span className="truncate">{s.email}</span>
+                </div>
+              )}
+            </div>
+
+            <div className="flex items-center justify-end gap-1.5 pt-2 border-t border-white/5">
+              <button onClick={() => setViewItem(s)} title="Xem"
+                className="w-8 h-8 rounded-lg bg-white/5 hover:bg-[#8b5cf6]/20 text-gray-400 hover:text-[#8b5cf6] flex items-center justify-center transition-colors">
+                <Eye size={13} />
+              </button>
+              <button onClick={() => setModal(s)} title="Sửa"
+                className="w-8 h-8 rounded-lg bg-white/5 hover:bg-[#3399ff]/20 text-gray-400 hover:text-[#3399ff] flex items-center justify-center transition-colors">
+                <Pencil size={13} />
+              </button>
+              <button onClick={() => handleToggleLock(s)} title={s.is_locked ? 'Mở khoá' : 'Khoá'}
+                className={`w-8 h-8 rounded-lg bg-white/5 flex items-center justify-center transition-colors ${s.is_locked ? 'hover:bg-[#2ecc71]/20 text-gray-400 hover:text-[#2ecc71]' : 'hover:bg-amber-400/20 text-gray-400 hover:text-amber-400'}`}>
+                {s.is_locked ? <Unlock size={13} /> : <Lock size={13} />}
+              </button>
+              <button onClick={() => setDelId(s.id)} title="Xoá"
+                className="w-8 h-8 rounded-lg bg-white/5 hover:bg-rose-500/20 text-gray-400 hover:text-rose-400 flex items-center justify-center transition-colors">
+                <Trash2 size={13} />
+              </button>
+            </div>
+          </div>
+        ))}
+      </div>
+
+      {/* ── Desktop Table View (hidden md:block) ── */}
+      <div className="hidden md:flex flex-1 min-h-0 overflow-auto rounded-xl border border-white/10 bg-black/20 backdrop-blur-md touch-scroll">
+        <table className="w-full text-sm">
           <thead>
-            <tr className="border-b border-white/10 text-gray-400 text-xs sticky top-0 bg-[#0a0e18]/90 backdrop-blur-md">
+            <tr className="border-b border-white/10 text-gray-400 text-xs sticky top-0 bg-[#0a0e18]/95 backdrop-blur-md z-10 whitespace-nowrap">
               <th className="text-left px-4 py-3">Họ tên</th>
               <th className="text-left px-4 py-3">Email</th>
               <th className="text-left px-4 py-3">Số điện thoại</th>
@@ -236,7 +297,7 @@ export default function TabStaff({ staffList, setStaffList, branches }) {
               </tr>
             )}
             {filtered.map((s, i) => (
-              <tr key={s.id} className={`border-b border-white/5 hover:bg-white/5 transition-colors ${i % 2 === 0 ? '' : 'bg-white/[0.02]'}`}>
+              <tr key={s.id} className={`border-b border-white/5 hover:bg-white/5 transition-colors whitespace-nowrap ${i % 2 === 0 ? '' : 'bg-white/[0.02]'}`}>
                 <td className="px-4 py-3">
                   <div className="flex items-center gap-2.5">
                     <div className="w-8 h-8 rounded-full bg-[#2ecc71]/10 flex items-center justify-center text-[#2ecc71] font-bold text-xs shrink-0">

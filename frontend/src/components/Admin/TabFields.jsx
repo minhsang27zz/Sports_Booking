@@ -127,10 +127,52 @@ export default function TabFields({ fields, setFields, branches }) {
           </button>
         </div>
       </div>
-      <div className="flex-1 min-h-0 overflow-auto rounded-xl border border-white/10 bg-black/20 backdrop-blur-md touch-scroll">
-        <table className="w-full text-sm" style={{ minWidth: '650px' }}>
+      {/* ── Mobile Card View (md:hidden) ── */}
+      <div className="md:hidden flex-1 min-h-0 overflow-y-auto touch-scroll flex flex-col gap-2.5 pr-1">
+        {filtered.length === 0 && (
+          <div className="text-center py-12 text-gray-500 bg-black/20 rounded-xl border border-white/10">Không có dữ liệu sân bóng</div>
+        )}
+        {filtered.map(f => (
+          <div key={f.id} className="bg-black/30 backdrop-blur-md border border-white/10 rounded-xl p-3.5 flex flex-col gap-2.5 shadow-md">
+            <div className="flex items-start justify-between gap-2">
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-1.5 mb-1">
+                  <span className="text-gray-400 text-[10px]">#{f.id}</span>
+                  <span className="text-[11px] px-2 py-0.5 rounded bg-white/5 text-gray-300 border border-white/10 font-medium">{f.type || 'Sân bóng'}</span>
+                </div>
+                <h4 className="text-white font-semibold text-sm truncate">{f.name}</h4>
+                <p className="text-gray-400 text-xs mt-1 flex items-center gap-1 truncate">
+                  <span className="text-[#2ecc71]">📍</span> {getBranchName(f.branch_id)}
+                </p>
+              </div>
+              <span className={`text-[10px] font-bold px-2 py-0.5 rounded border shrink-0 whitespace-nowrap ${f.status === 'active' ? 'text-[#2ecc71] bg-[#2ecc71]/10 border-[#2ecc71]/20' : 'text-gray-400 bg-white/5 border-white/10'}`}>
+                {f.status === 'active' ? 'Hoạt động' : f.status || 'N/A'}
+              </span>
+            </div>
+
+            <div className="flex items-center justify-between pt-2 border-t border-white/5">
+              <div>
+                <span className="text-[10px] text-gray-400">Giá thuê: </span>
+                <span className="text-[#2ecc71] font-bold text-xs">{Number(f.price || f.price_per_hour || 0).toLocaleString()}đ/h</span>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <button onClick={() => setModal(f)} title="Sửa" className="w-8 h-8 rounded-lg bg-white/5 hover:bg-[#3399ff]/20 text-gray-400 hover:text-[#3399ff] flex items-center justify-center transition-colors">
+                  <Pencil size={13} />
+                </button>
+                <button onClick={() => setDelId(f.id)} title="Xóa" className="w-8 h-8 rounded-lg bg-white/5 hover:bg-rose-500/20 text-gray-400 hover:text-rose-400 flex items-center justify-center transition-colors">
+                  <Trash2 size={13} />
+                </button>
+              </div>
+            </div>
+          </div>
+        ))}
+      </div>
+
+      {/* ── Desktop Table View (hidden md:block) ── */}
+      <div className="hidden md:flex flex-1 min-h-0 overflow-auto rounded-xl border border-white/10 bg-black/20 backdrop-blur-md touch-scroll">
+        <table className="w-full text-sm">
           <thead>
-            <tr className="border-b border-white/10 text-gray-400 text-xs sticky top-0 bg-[#0a0e18]/95 backdrop-blur-md z-10">
+            <tr className="border-b border-white/10 text-gray-400 text-xs sticky top-0 bg-[#0a0e18]/95 backdrop-blur-md z-10 whitespace-nowrap">
               <th className="text-left px-4 py-3">ID</th>
               <th className="text-left px-4 py-3">Tên sân</th>
               <th className="text-left px-4 py-3">Loại sân</th>
@@ -145,14 +187,14 @@ export default function TabFields({ fields, setFields, branches }) {
               <tr><td colSpan={7} className="text-center py-10 text-gray-500">Không có dữ liệu</td></tr>
             )}
             {filtered.map((f, i) => (
-              <tr key={f.id} className={`border-b border-white/5 hover:bg-white/5 transition-colors ${i % 2 === 0 ? '' : 'bg-white/[0.02]'}`}>
+              <tr key={f.id} className={`border-b border-white/5 hover:bg-white/5 transition-colors whitespace-nowrap ${i % 2 === 0 ? '' : 'bg-white/[0.02]'}`}>
                 <td className="px-4 py-3 text-gray-400 text-xs">#{f.id}</td>
                 <td className="px-4 py-3 text-white font-medium">{f.name}</td>
                 <td className="px-4 py-3 text-gray-300 text-xs">{f.type || '—'}</td>
                 <td className="px-4 py-3 text-gray-300 text-xs">{getBranchName(f.branch_id)}</td>
                 <td className="px-4 py-3 text-[#2ecc71] font-semibold text-xs">{Number(f.price || f.price_per_hour || 0).toLocaleString()}đ</td>
                 <td className="px-4 py-3">
-                  <span className={`text-[10px] font-bold px-2 py-0.5 rounded border ${f.status === 'active' ? 'text-[#2ecc71] bg-[#2ecc71]/10 border-[#2ecc71]/20' : 'text-gray-400 bg-white/5 border-white/10'}`}>
+                  <span className={`text-[10px] font-bold px-2 py-0.5 rounded border whitespace-nowrap ${f.status === 'active' ? 'text-[#2ecc71] bg-[#2ecc71]/10 border-[#2ecc71]/20' : 'text-gray-400 bg-white/5 border-white/10'}`}>
                     {f.status === 'active' ? 'Hoạt động' : f.status || 'N/A'}
                   </span>
                 </td>
