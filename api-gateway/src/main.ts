@@ -27,9 +27,24 @@ async function bootstrap() {
   // Gắn WebSocket Upgrade Handler cho Socket.io chuyển tiếp sang Booking Service (Port 5002)
   const server = app.getHttpServer();
   server.on('upgrade', (req: any, socket: any, head: any) => {
-    if (req.url && req.url.startsWith('/socket.io')) {
-      (bookingProxy as any).upgrade(req, socket, head);
+    socket.on('error', (err: any) => {
+      // Bắt lỗi socket stream ngắt kết nối đột ngột để không làm sập Gateway
+    });
+    try {
+      if (req.url && req.url.startsWith('/socket.io')) {
+        (bookingProxy as any).upgrade(req, socket, head);
+      }
+    } catch (e) {
+      socket.destroy();
     }
+  });
+
+  // Xử lý lỗi toàn cục bảo vệ API Gateway không bị crash khi microservice target khởi động lại
+  process.on('uncaughtException', (err) => {
+    console.warn('[SPORTY API GATEWAY] Uncaught Exception:', err.message);
+  });
+  process.on('unhandledRejection', (reason: any) => {
+    console.warn('[SPORTY API GATEWAY] Unhandled Rejection:', reason?.message || reason);
   });
 
   console.log(`=================================================================`);

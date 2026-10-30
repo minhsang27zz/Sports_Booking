@@ -7,12 +7,19 @@ const BOOKING_URL = process.env.BOOKING_SERVICE_URL || 'http://localhost:5002';
 const PAYMENT_URL = process.env.PAYMENT_SERVICE_URL || 'http://localhost:5003';
 const AI_URL = process.env.AI_SERVICE_URL || 'http://localhost:5004';
 
+const proxyErrorHandler = (err: any, req: any, res: any) => {
+  if (res && !res.headersSent && typeof res.status === 'function') {
+    res.status(502).json({ success: false, message: 'Dịch vụ tạm thời bận hoặc đang khởi động, vui lòng thử lại sau.' });
+  }
+};
+
 // 1. Proxy cho Identity & Catalog Service (Port 5001)
 export const identityProxy = createProxyMiddleware({
   target: IDENTITY_URL,
   changeOrigin: true,
   logLevel: 'warn',
   onProxyReq: fixRequestBody,
+  onError: proxyErrorHandler,
 });
 
 // 2. Proxy cho Booking Service (Port 5002)
@@ -22,6 +29,7 @@ export const bookingProxy = createProxyMiddleware({
   logLevel: 'warn',
   ws: true,
   onProxyReq: fixRequestBody,
+  onError: proxyErrorHandler,
 });
 
 // 3. Proxy cho Payment Service (Port 5003)
@@ -30,6 +38,7 @@ export const paymentProxy = createProxyMiddleware({
   changeOrigin: true,
   logLevel: 'warn',
   onProxyReq: fixRequestBody,
+  onError: proxyErrorHandler,
 });
 
 // 4. Proxy cho AI Service (Port 5004)
@@ -38,6 +47,7 @@ export const aiProxy = createProxyMiddleware({
   changeOrigin: true,
   logLevel: 'warn',
   onProxyReq: fixRequestBody,
+  onError: proxyErrorHandler,
 });
 
 /**
