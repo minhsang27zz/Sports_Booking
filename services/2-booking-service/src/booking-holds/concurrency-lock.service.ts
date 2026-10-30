@@ -25,14 +25,19 @@ export class ConcurrencyLockService {
    * Đảm bảo chịu tải 50 yêu cầu đồng thời cùng sân/khung giờ chỉ có tối đa 01 yêu cầu thành công.
    */
   async acquireSlotHold(params: {
-    fieldId: number;
-    userId: number;
-    date: string;
-    startTime: string;
-    endTime: string;
+    fieldId?: number;
+    userId?: number;
+    date?: string;
+    startTime?: string;
+    endTime?: string;
     durationMinutes?: number;
+    [key: string]: any;
   }): Promise<SlotHoldResult> {
-    const { fieldId, userId, date, startTime, endTime } = params;
+    const fieldId = params.fieldId || params.field_id;
+    const userId = params.userId || params.user_id;
+    const date = params.date || params.booking_date;
+    const startTime = params.startTime || params.start_time;
+    const endTime = params.endTime || params.end_time;
     const durationMinutes = params.durationMinutes && params.durationMinutes >= 5 && params.durationMinutes <= 15
       ? params.durationMinutes
       : 10;

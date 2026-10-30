@@ -33,12 +33,30 @@ class SocketService {
         this.notifyListeners('slot_held', data);
       });
 
-      // Lắng nghe sự kiện giải phóng sân thời gian thực khi hết hạn
+      // Lắng nghe sự kiện giải phóng sân thời gian thực khi hết hạn giữ chỗ hoặc hủy
       this.socket.on('slot_released', (data) => {
         console.log('[Socket.io Realtime] Nhận sự kiện slot_released:', data);
         this.notifyListeners('slot_released', data);
       });
 
+      // Lắng nghe sự kiện xác nhận thanh toán thành công thời gian thực (VietQR / SePay)
+      this.socket.on('payment_confirmed', (data) => {
+        console.log('[Socket.io Realtime] Nhận sự kiện payment_confirmed:', data);
+        this.notifyListeners('payment_confirmed', data);
+      });
+
+      // Lắng nghe sự kiện duyệt hoặc cập nhật đơn đặt sân
+      this.socket.on('booking_confirmed', (data) => {
+        console.log('[Socket.io Realtime] Nhận sự kiện booking_confirmed:', data);
+        this.notifyListeners('booking_confirmed', data);
+      });
+
+      this.socket.on('booking_status_update', (data) => {
+        console.log('[Socket.io Realtime] Nhận sự kiện booking_status_update:', data);
+        this.notifyListeners('booking_status_update', data);
+      });
+
+      // Cập nhật trạng thái sân tổng thể
       this.socket.on('court_status_update', (data) => {
         this.notifyListeners('court_status_update', data);
       });

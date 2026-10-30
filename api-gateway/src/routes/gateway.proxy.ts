@@ -57,6 +57,11 @@ export function gatewayProxyDispatcher(req: Request, res: Response, next: NextFu
     return next();
   }
 
+  // Socket.io WebSocket & Polling Routes (Chuyển tiếp thời gian thực sang Booking Service Port 5002)
+  if (path.startsWith('/socket.io')) {
+    return bookingProxy(req, res, next);
+  }
+
   // AI Service Routes
   if (path.startsWith('/api/ai')) {
     return aiProxy(req, res, next);

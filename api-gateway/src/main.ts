@@ -1,7 +1,7 @@
 import { NestFactory } from '@nestjs/core';
 import { AppModule } from './app.module';
 import { setupSwagger } from './swagger/swagger.config';
-import { gatewayProxyDispatcher } from './routes/gateway.proxy';
+import { gatewayProxyDispatcher, bookingProxy } from './routes/gateway.proxy';
 import * as dotenv from 'dotenv';
 dotenv.config();
 
@@ -23,6 +23,14 @@ async function bootstrap() {
 
   const port = process.env.PORT || 5000;
   await app.listen(port);
+
+  // Gắn WebSocket Upgrade Handler cho Socket.io chuyển tiếp sang Booking Service (Port 5002)
+  const server = app.getHttpServer();
+  server.on('upgrade', (req: any, socket: any, head: any) => {
+    if (req.url && req.url.startsWith('/socket.io')) {
+      (bookingProxy as any).upgrade(req, socket, head);
+    }
+  });
 
   console.log(`=================================================================`);
   console.log(`🚀 [SPORTY API GATEWAY] Đã khởi chạy thành công trên cổng ${port}`);
