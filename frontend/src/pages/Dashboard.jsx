@@ -234,7 +234,7 @@ export default function Dashboard() {
           </button>
 
           {/* Submenu */}
-          <div className={`overflow-hidden transition-all duration-200 ${reportOpen ? 'max-h-80' : 'max-h-0'}`}>
+          <div className={`overflow-hidden transition-all duration-200 ${reportOpen ? 'max-h-[500px]' : 'max-h-0'}`}>
             {[
               { id: 'report-overview', label: 'Tổng quan', icon: BarChart2 },
               { id: 'report-revenue', label: 'Doanh thu', icon: DollarSign },

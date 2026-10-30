@@ -16,26 +16,57 @@ export default function ReportPayments({ data }) {
   return (
     <div className="flex flex-col gap-4">
       {/* Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 md:gap-4">
-        <div className="bg-black/30 border border-white/10 rounded-xl p-4">
-          <div className="text-gray-400 text-xs mb-1">Tổng tiền đã nhận</div>
-          <div className="text-[#2ecc71] text-2xl font-bold">{fmtCurrency(totalAmount)}</div>
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 sm:gap-4">
+        <div className="bg-black/30 border border-white/10 rounded-xl p-3 sm:p-4">
+          <div className="text-gray-400 text-[11px] sm:text-xs mb-1">Tổng tiền đã nhận</div>
+          <div className="text-[#2ecc71] text-xl sm:text-2xl font-bold truncate">{fmtCurrency(totalAmount)}</div>
         </div>
-        <div className="bg-black/30 border border-white/10 rounded-xl p-4">
-          <div className="text-gray-400 text-xs mb-1">Tổng số giao dịch</div>
-          <div className="text-white text-2xl font-bold">{total}</div>
+        <div className="bg-black/30 border border-white/10 rounded-xl p-3 sm:p-4">
+          <div className="text-gray-400 text-[11px] sm:text-xs mb-1">Tổng số giao dịch</div>
+          <div className="text-white text-xl sm:text-2xl font-bold">{total}</div>
         </div>
-        <div className="bg-black/30 border border-white/10 rounded-xl p-4">
-          <div className="text-gray-400 text-xs mb-1">Giao dịch thành công</div>
-          <div className="text-[#3399ff] text-2xl font-bold">{success}</div>
+        <div className="bg-black/30 border border-white/10 rounded-xl p-3 sm:p-4">
+          <div className="text-gray-400 text-[11px] sm:text-xs mb-1">Giao dịch thành công</div>
+          <div className="text-[#3399ff] text-xl sm:text-2xl font-bold">{success}</div>
         </div>
       </div>
 
       {/* Table */}
-      <div className="bg-black/30 border border-white/10 rounded-xl p-4 flex flex-col min-h-[400px]">
-        <h3 className="text-white text-sm font-semibold mb-4">Lịch sử giao dịch</h3>
-        <div className="flex-1 overflow-auto rounded-lg border border-white/5 touch-scroll">
-          <table className="w-full text-left text-[13px] text-gray-300" style={{ minWidth: '650px' }}>
+      <div className="bg-black/30 border border-white/10 rounded-xl p-3 sm:p-4 flex flex-col">
+        <h3 className="text-white text-xs sm:text-sm font-semibold mb-3">Lịch sử giao dịch</h3>
+
+        {/* Mobile Card View (md:hidden) */}
+        <div className="md:hidden space-y-2.5">
+          {displayed.length === 0 ? (
+            <div className="text-center py-8 text-gray-500 text-xs">Không có dữ liệu</div>
+          ) : (
+            displayed.map(r => (
+              <div key={r.id} className="bg-[#1a1d27]/80 border border-white/5 rounded-lg p-3 space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="font-semibold text-xs text-white">{r.transaction_code}</span>
+                  <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${r.status==='Thành công'?'bg-[#2ecc71]/10 text-[#2ecc71]': r.status==='Thất bại'?'bg-rose-500/10 text-rose-500' : 'bg-amber-500/10 text-amber-500'}`}>
+                    {r.status}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between text-xs">
+                  <span className="text-[#3399ff]">{r.booking_code}</span>
+                  <span className="font-bold text-[#2ecc71] text-sm">{fmtCurrency(r.amount)}</span>
+                </div>
+                <div className="flex items-center justify-between text-[11px] text-gray-400">
+                  <span>{r.customer}</span>
+                  <span className="text-gray-500">{r.payment_method}</span>
+                </div>
+                <div className="text-[11px] text-gray-500 pt-1 border-t border-white/5">
+                  {new Date(r.created_at).toLocaleString('vi-VN')}
+                </div>
+              </div>
+            ))
+          )}
+        </div>
+
+        {/* Desktop Table View (hidden md:block) */}
+        <div className="hidden md:block overflow-x-auto rounded-lg border border-white/5 touch-scroll">
+          <table className="w-full text-left text-[13px] text-gray-300">
             <thead className="bg-[#1a1d27] sticky top-0 z-10 text-[11px] uppercase text-gray-500 font-semibold">
               <tr>
                 <th className="px-4 py-3">Mã GD</th>
@@ -70,11 +101,13 @@ export default function ReportPayments({ data }) {
             </tbody>
           </table>
         </div>
-        <div className="flex justify-between items-center mt-4">
+
+        {/* Pagination */}
+        <div className="flex justify-between items-center mt-3 pt-2">
           <span className="text-xs text-gray-500">Trang {page} / {totalPages}</span>
           <div className="flex gap-2">
-            <button onClick={() => setPage(p => Math.max(1, p - 1))} disabled={page===1} className="px-3 py-1 bg-white/5 border border-white/10 rounded text-xs hover:bg-white/10 disabled:opacity-50">Trước</button>
-            <button onClick={() => setPage(p => Math.min(totalPages, p + 1))} disabled={page===totalPages} className="px-3 py-1 bg-white/5 border border-white/10 rounded text-xs hover:bg-white/10 disabled:opacity-50">Sau</button>
+            <button onClick={() => setPage(p => Math.max(1, p - 1))} disabled={page===1} className="px-3 py-1 bg-white/5 border border-white/10 rounded text-xs text-gray-300 hover:bg-white/10 disabled:opacity-40">Trước</button>
+            <button onClick={() => setPage(p => Math.min(totalPages, p + 1))} disabled={page===totalPages} className="px-3 py-1 bg-white/5 border border-white/10 rounded text-xs text-gray-300 hover:bg-white/10 disabled:opacity-40">Sau</button>
           </div>
         </div>
       </div>
