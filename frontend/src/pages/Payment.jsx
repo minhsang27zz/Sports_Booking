@@ -150,13 +150,13 @@ const Payment = () => {
 
   // ── Màn hình chờ thanh toán ──
   return (
-    <div style={{ minHeight: '100vh', paddingTop: '120px', paddingBottom: '60px', position: 'relative', zIndex: 10 }}>
-      <div className="container d-flex justify-content-center">
-        <div style={{ width: '100%', maxWidth: '500px' }} className="auth-fade-in">
+    <div style={{ minHeight: '100vh', paddingTop: 'clamp(80px, 11vh, 120px)', paddingBottom: '40px', position: 'relative', zIndex: 10 }}>
+      <div className="container d-flex justify-content-center px-3 px-sm-4">
+        <div style={{ width: '100%', maxWidth: '480px' }} className="auth-fade-in">
 
           {/* Title */}
           <div className="text-center mb-4">
-            <h2 className="text-white fw-black mb-1" style={{ fontSize: '1.8rem', letterSpacing: '-1px' }}>
+            <h2 className="text-white fw-black mb-1" style={{ fontSize: 'clamp(1.4rem, 4vw, 1.8rem)', letterSpacing: '-1px' }}>
               Thanh Toán QR
             </h2>
             <div style={{ width: 36, height: 3, background: '#2ecc71', borderRadius: 2, margin: '8px auto 10px' }} />
@@ -184,12 +184,12 @@ const Payment = () => {
             )}
             <div className="d-flex justify-content-between align-items-start mb-2">
               <span className="text-muted small">Sân</span>
-              <span className="text-white fw-bold text-end" style={{ maxWidth: 280 }}>{fieldName || '—'}</span>
+              <span className="text-white fw-bold text-end ms-2" style={{ maxWidth: '65%', wordBreak: 'break-word' }}>{fieldName || '—'}</span>
             </div>
             {address && (
               <div className="d-flex justify-content-between align-items-start mb-2">
                 <span className="text-muted small d-flex align-items-center gap-1"><MapPin size={11} />Địa chỉ</span>
-                <span className="text-white small text-end" style={{ maxWidth: 280 }}>{address}</span>
+                <span className="text-white small text-end ms-2" style={{ maxWidth: '65%', wordBreak: 'break-word' }}>{address}</span>
               </div>
             )}
             <div className="d-flex justify-content-between align-items-center mb-2">

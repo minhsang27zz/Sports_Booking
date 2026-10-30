@@ -11,9 +11,9 @@ export default function ReportBranches({ data }) {
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4 h-[300px]">
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         {/* Pie Chart */}
-        <div className="bg-black/30 border border-white/10 rounded-xl p-4 flex flex-col">
+        <div className="bg-black/30 border border-white/10 rounded-xl p-4 flex flex-col min-h-[280px]">
           <h3 className="text-white text-sm font-semibold mb-2">Tỷ trọng doanh thu theo chi nhánh</h3>
           <div className="flex-1 min-h-0 flex items-center">
             <ResponsiveContainer width="50%" height="100%">
@@ -53,8 +53,8 @@ export default function ReportBranches({ data }) {
 
       <div className="bg-black/30 border border-white/10 rounded-xl p-4 flex flex-col">
         <h3 className="text-white text-sm font-semibold mb-4">Chi tiết từng chi nhánh</h3>
-        <div className="overflow-auto rounded-lg border border-white/5">
-          <table className="w-full text-left text-[13px] text-gray-300">
+        <div className="overflow-auto rounded-lg border border-white/5 touch-scroll">
+          <table className="w-full text-left text-[13px] text-gray-300" style={{ minWidth: '600px' }}>
             <thead className="bg-[#1a1d27] text-[11px] uppercase text-gray-500 font-semibold">
               <tr>
                 <th className="px-4 py-3">Chi nhánh</th>

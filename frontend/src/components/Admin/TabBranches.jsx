@@ -24,8 +24,8 @@ function BranchModal({ initial, onClose, onSaved }) {
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm">
-      <div className="bg-[#0f1523] border border-white/15 rounded-2xl p-6 w-[480px] shadow-2xl">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4">
+      <div className="bg-[#0f1523] border border-white/15 rounded-2xl p-5 md:p-6 w-full max-w-[480px] shadow-2xl max-h-[92vh] overflow-y-auto touch-scroll">
         <div className="flex items-center justify-between mb-5">
           <h3 className="text-white font-bold text-lg">{isEdit ? 'Sửa chi nhánh' : 'Thêm chi nhánh'}</h3>
           <button onClick={onClose} className="text-gray-400 hover:text-white"><X size={18} /></button>
@@ -80,8 +80,8 @@ export default function TabBranches({ branches, setBranches }) {
     <div className="flex flex-col h-full gap-4">
       {modal && <BranchModal initial={modal === 'new' ? null : modal} onClose={() => setModal(null)} onSaved={handleSaved} />}
       {delId && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm">
-          <div className="bg-[#0f1523] border border-white/15 rounded-2xl p-6 w-80 shadow-2xl text-center">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4">
+          <div className="bg-[#0f1523] border border-white/15 rounded-2xl p-6 w-full max-w-[340px] shadow-2xl text-center">
             <p className="text-white font-semibold mb-1">Xác nhận xoá?</p>
             <p className="text-gray-400 text-sm mb-5">Chi nhánh này sẽ bị xoá vĩnh viễn.</p>
             <div className="flex gap-3 justify-center">
@@ -91,7 +91,7 @@ export default function TabBranches({ branches, setBranches }) {
           </div>
         </div>
       )}
-      <div className="flex items-center justify-between shrink-0">
+      <div className="flex items-center justify-between shrink-0 flex-wrap gap-2">
         <div>
           <h2 className="text-white font-bold text-xl">Chi nhánh</h2>
           <p className="text-gray-400 text-xs mt-0.5">Tổng cộng {branches.length} chi nhánh</p>

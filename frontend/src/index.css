@@ -192,12 +192,13 @@ label {
 
 .hero-title {
   font-weight: 800;
-  font-size: 5rem;
-  line-height: 1;
+  font-size: clamp(2.2rem, 6.5vw, 4.8rem);
+  line-height: 1.15;
   color: white;
   margin-bottom: 25px;
   text-transform: uppercase;
-  letter-spacing: -2px;
+  letter-spacing: -1px;
+  word-break: break-word;
 }
 
 .hero-title span {
@@ -441,53 +442,77 @@ label {
 }
 
 @media (max-width: 991px) {
+  .navbar-glass {
+    border-radius: 24px;
+    margin-top: 10px;
+    padding: 10px 18px;
+  }
+
+  .navbar-glass .navbar-collapse {
+    background: rgba(15, 20, 30, 0.96);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    border-radius: 18px;
+    padding: 16px 20px;
+    margin-top: 12px;
+    backdrop-filter: blur(20px);
+    -webkit-backdrop-filter: blur(20px);
+    box-shadow: 0 15px 35px rgba(0, 0, 0, 0.5);
+  }
+
+  .light-mode .navbar-glass .navbar-collapse {
+    background: rgba(255, 255, 255, 0.98);
+    border: 1px solid rgba(0, 0, 0, 0.1);
+  }
+
+  .nav-link {
+    margin: 6px 0;
+    padding: 8px 12px !important;
+  }
+
+  .btn-cta-primary, .btn-cta-outline {
+    padding: 12px 24px;
+    font-size: 0.9rem;
+    margin-right: 0;
+    width: 100%;
+    text-align: center;
+  }
+
   .auth-sidebar {
     display: none;
   }
 
   .auth-split-container {
     max-width: 480px;
-  }
-}
-
-.auth-fade-in {
-  animation: fadeInUp 0.8s ease-out forwards;
-}
-
-/* Visibility fixes for dark areas */
-.auth-form-section .text-muted {
-  color: rgba(255, 255, 255, 0.5) !important;
-}
-
-.auth-form-section .form-label {
-  color: rgba(255, 255, 255, 0.8) !important;
-}
-
-.auth-form-section .professional-input::placeholder {
-  color: rgba(255, 255, 255, 0.3);
-}
-
-@keyframes fadeInUp {
-  from {
-    opacity: 0;
-    transform: translateY(30px);
+    margin: 0 12px;
   }
 
-  to {
-    opacity: 1;
-    transform: translateY(0);
+  .auth-form-section {
+    padding: 35px 24px;
   }
-}
 
-/* Global Layout Fix for Fixed Navbar */
-.layout-content {
-  min-height: 100vh;
-  position: relative;
-  z-index: 1;
-}
-
-@media (max-width: 991px) {
   .layout-content {
-    padding-top: 120px;
+    padding-top: 0;
   }
+}
+
+@media (max-width: 576px) {
+  .navbar-glass {
+    padding: 8px 14px;
+  }
+
+  .btn-login {
+    padding: 6px 18px;
+    font-size: 0.78rem;
+  }
+
+  .hero-subtitle {
+    font-size: 1rem;
+    margin-bottom: 30px;
+  }
+}
+
+/* Touch smooth scroll */
+.touch-scroll {
+  -webkit-overflow-scrolling: touch;
+  scroll-behavior: smooth;
 }

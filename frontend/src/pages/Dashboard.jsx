@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Calendar, DollarSign, Users, Store, Bell, Moon, Mail, LogOut, ChevronDown, ChevronRight, BarChart2, FileText } from 'lucide-react';
+import { Calendar, DollarSign, Users, Store, Bell, Moon, Mail, LogOut, ChevronDown, ChevronRight, BarChart2, FileText, Menu, X } from 'lucide-react';
 import AdminLayout from '../components/Admin/AdminLayout';
 import { ComposedChart, Bar, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
 import TabUsers from '../components/Admin/TabUsers';
@@ -100,6 +100,7 @@ export default function Dashboard() {
   const [reportOpen, setReportOpen] = useState(false);
   const [showProfile, setShowProfile] = useState(false);
   const [showDropdown, setShowDropdown] = useState(false);
+  const [sidebarOpen, setSidebarOpen] = useState(false);
 
   useEffect(() => {
     const u = localStorage.getItem('user');
@@ -160,15 +161,28 @@ export default function Dashboard() {
 
   return (
     <AdminLayout>
+      {/* ── Mobile Sidebar Backdrop ── */}
+      {sidebarOpen && (
+        <div 
+          className="fixed inset-0 bg-black/70 backdrop-blur-sm z-40 lg:hidden"
+          onClick={() => setSidebarOpen(false)}
+        />
+      )}
+
       {/* ── Sidebar ── */}
-      <aside className="w-[200px] shrink-0 h-full flex flex-col bg-[#0a0e18]/92 backdrop-blur-md border-r border-white/5">
-        <div className="h-14 flex items-center px-4 gap-2 border-b border-white/5 shrink-0">
-          <span className="text-lg">⚽</span>
-          <span className="font-bold text-[16px] tracking-[3px] text-white">SPORTY</span>
+      <aside className={`fixed inset-y-0 left-0 z-50 w-[240px] lg:w-[200px] shrink-0 h-full flex flex-col bg-[#0a0e18]/95 backdrop-blur-md border-r border-white/5 transition-transform duration-300 lg:static lg:translate-x-0 ${sidebarOpen ? 'translate-x-0' : '-translate-x-full'}`}>
+        <div className="h-14 flex items-center justify-between px-4 border-b border-white/5 shrink-0">
+          <div className="flex items-center gap-2">
+            <span className="text-lg">⚽</span>
+            <span className="font-bold text-[16px] tracking-[3px] text-white">SPORTY</span>
+          </div>
+          <button onClick={() => setSidebarOpen(false)} className="lg:hidden text-gray-400 hover:text-white p-1">
+            <X size={18} />
+          </button>
         </div>
-        <nav className="flex-1 py-1 overflow-y-auto overflow-x-hidden">
+        <nav className="flex-1 py-1 overflow-y-auto overflow-x-hidden touch-scroll">
           {NAV.map(item => (
-            <button key={item.id} onClick={() => setTab(item.id)}
+            <button key={item.id} onClick={() => { setTab(item.id); setSidebarOpen(false); }}
               className={`w-full flex items-center gap-2.5 px-4 py-2.5 text-[12.5px] font-medium transition-all
                 ${tab === item.id
                   ? 'bg-gradient-to-r from-[#2ecc71]/20 to-transparent border-l-[3px] border-[#2ecc71] text-white'
@@ -209,7 +223,7 @@ export default function Dashboard() {
               { id: 'report-staff', label: 'Nhân sự', icon: Users },
               { id: 'report-detail', label: 'Báo cáo chi tiết', icon: FileText }
             ].map(r => (
-               <button key={r.id} onClick={() => setTab(r.id)}
+               <button key={r.id} onClick={() => { setTab(r.id); setSidebarOpen(false); }}
                  className={`w-full flex items-center gap-2 pl-10 pr-4 py-2 text-[12px] font-medium transition-all
                    ${tab === r.id
                      ? 'text-[#2ecc71] bg-[#2ecc71]/10 border-l-[3px] border-[#2ecc71]'
@@ -228,51 +242,66 @@ export default function Dashboard() {
       {/* ── Main ── */}
       <div className="flex-1 flex flex-col h-full overflow-hidden">
         {/* Topbar */}
-        <div className="h-14 flex items-center justify-end px-5 gap-4 border-b border-white/5 shrink-0">
-          <Bell size={16} className="text-gray-400 cursor-pointer hover:text-white" />
-          <Mail size={16} className="text-gray-400 cursor-pointer hover:text-white" />
-          <Moon size={16} className="text-gray-400 cursor-pointer hover:text-white" />
-
-          {/* Avatar dropdown */}
-          <div className="relative">
-            <button
-              onClick={() => setShowDropdown(d => !d)}
-              onBlur={() => setTimeout(() => setShowDropdown(false), 150)}
-              className="flex items-center gap-2 cursor-pointer hover:bg-white/5 rounded-xl px-2 py-1 transition-colors">
-              <div className="w-7 h-7 rounded-full bg-[#2ecc71] flex items-center justify-center text-black font-bold text-xs">
-                {(user.name || 'A')[0].toUpperCase()}
-              </div>
-              <span className="text-white text-sm">{user.name}</span>
-              <ChevronDown size={12} className={`text-gray-500 transition-transform duration-200 ${showDropdown ? 'rotate-180' : ''}`} />
+        <div className="h-14 flex items-center justify-between px-3 md:px-5 gap-3 border-b border-white/5 shrink-0">
+          <div className="flex items-center gap-2">
+            <button 
+              onClick={() => setSidebarOpen(true)}
+              className="lg:hidden p-1.5 text-gray-300 hover:text-white rounded-lg hover:bg-white/5"
+              aria-label="Open sidebar"
+            >
+              <Menu size={20} />
             </button>
+            <div className="lg:hidden flex items-center gap-1.5 font-bold text-sm tracking-wider text-white">
+              <span>⚽</span> SPORTY
+            </div>
+          </div>
 
-            {/* Dropdown menu */}
-            {showDropdown && (
-              <div className="absolute right-0 top-full mt-2 w-44 bg-[#0f1523] border border-white/15 rounded-xl shadow-2xl z-50 overflow-hidden">
-                <button
-                  onClick={() => { setShowProfile(true); setShowDropdown(false); }}
-                  className="w-full flex items-center gap-2.5 px-4 py-3 text-sm text-gray-300 hover:text-white hover:bg-white/5 transition-colors">
-                  <span className="text-base">👤</span> Hồ sơ cá nhân
-                </button>
-                <div className="border-t border-white/10" />
-                <button
-                  onClick={() => { localStorage.removeItem('user'); nav('/login'); }}
-                  className="w-full flex items-center gap-2.5 px-4 py-3 text-sm text-rose-400 hover:text-rose-300 hover:bg-rose-500/10 transition-colors">
-                  <span className="text-base">🚪</span> Đăng xuất
-                </button>
-              </div>
-            )}
+          <div className="flex items-center gap-3 ms-auto">
+            <Bell size={16} className="text-gray-400 cursor-pointer hover:text-white hidden sm:block" />
+            <Mail size={16} className="text-gray-400 cursor-pointer hover:text-white hidden sm:block" />
+            <Moon size={16} className="text-gray-400 cursor-pointer hover:text-white hidden sm:block" />
+
+            {/* Avatar dropdown */}
+            <div className="relative">
+              <button
+                onClick={() => setShowDropdown(d => !d)}
+                onBlur={() => setTimeout(() => setShowDropdown(false), 150)}
+                className="flex items-center gap-2 cursor-pointer hover:bg-white/5 rounded-xl px-2 py-1 transition-colors">
+                <div className="w-7 h-7 rounded-full bg-[#2ecc71] flex items-center justify-center text-black font-bold text-xs">
+                  {(user.name || 'A')[0].toUpperCase()}
+                </div>
+                <span className="text-white text-sm hidden sm:inline">{user.name}</span>
+                <ChevronDown size={12} className={`text-gray-500 transition-transform duration-200 ${showDropdown ? 'rotate-180' : ''}`} />
+              </button>
+
+              {/* Dropdown menu */}
+              {showDropdown && (
+                <div className="absolute right-0 top-full mt-2 w-44 bg-[#0f1523] border border-white/15 rounded-xl shadow-2xl z-50 overflow-hidden">
+                  <button
+                    onClick={() => { setShowProfile(true); setShowDropdown(false); }}
+                    className="w-full flex items-center gap-2.5 px-4 py-3 text-sm text-gray-300 hover:text-white hover:bg-white/5 transition-colors">
+                    <span className="text-base">👤</span> Hồ sơ cá nhân
+                  </button>
+                  <div className="border-t border-white/10" />
+                  <button
+                    onClick={() => { localStorage.removeItem('user'); nav('/login'); }}
+                    className="w-full flex items-center gap-2.5 px-4 py-3 text-sm text-rose-400 hover:text-rose-300 hover:bg-rose-500/10 transition-colors">
+                    <span className="text-base">🚪</span> Đăng xuất
+                  </button>
+                </div>
+              )}
+            </div>
           </div>
         </div>
 
-        {/* Dashboard Content - fits exactly 1 screen */}
+        {/* Dashboard Content */}
         {tab === 'overview' && (
-          <div className="flex-1 flex flex-col gap-3 p-4 overflow-hidden">
+          <div className="flex-1 flex flex-col gap-3 p-3 md:p-4 overflow-y-auto touch-scroll">
 
             {/* Header row */}
-            <div className="flex justify-between items-center shrink-0">
+            <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2 shrink-0">
               <div>
-                <h1 className="text-[22px] font-bold text-white leading-tight">Dashboard</h1>
+                <h1 className="text-[20px] md:text-[22px] font-bold text-white leading-tight">Dashboard</h1>
                 <p className="text-gray-400 text-xs mt-0.5">Chào mừng bạn trở lại, {user.name}! 👋</p>
               </div>
               <div className="flex items-center gap-1.5 bg-black/30 border border-white/10 rounded-lg px-3 py-1.5 text-xs text-gray-300 cursor-pointer">
@@ -283,22 +312,22 @@ export default function Dashboard() {
             </div>
 
             {/* 4 Stat Cards */}
-            <div className="flex gap-3 shrink-0">
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-2 md:gap-3 shrink-0">
               <StatCard title="Lượt đặt sân" value={bookings.length.toLocaleString()} pct={null} icon={Calendar} iconBg="bg-[#2ecc71]/20" color="#2ecc71" spark={[40, 55, 35, 70, 50, 80, 65]} />
               <StatCard title="Doanh thu" value={fmtRev} pct={null} icon={DollarSign} iconBg="bg-[#3399ff]/20" color="#3399ff" spark={[30, 50, 40, 75, 55, 85, 70]} />
               <StatCard title="Chi nhánh" value={branches.length} pct={null} icon={Store} iconBg="bg-[#8b5cf6]/20" color="#8b5cf6" spark={[50, 45, 60, 40, 65, 50, 55]} />
               <StatCard title="Khách hàng" value={regularUserCount.toLocaleString()} pct={null} icon={Users} iconBg="bg-[#f97316]/20" color="#f97316" spark={[60, 70, 55, 80, 65, 90, 75]} />
             </div>
 
-            {/* 2-col grid: LEFT=chart+bottom, RIGHT=recent (spans full) */}
-            <div className="flex-1 min-h-0 grid gap-3" style={{ gridTemplateColumns: '2fr 1fr', gridTemplateRows: '1fr' }}>
+            {/* 2-col responsive grid */}
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-3">
 
               {/* LEFT column */}
-              <div className="flex flex-col gap-3 min-h-0 overflow-hidden">
+              <div className="lg:col-span-2 flex flex-col gap-3 min-h-0">
                 {/* Chart panel */}
-                <div className="flex-[3] min-h-0 bg-black/30 backdrop-blur-md border border-white/10 rounded-xl p-4 flex flex-col">
+                <div className="bg-black/30 backdrop-blur-md border border-white/10 rounded-xl p-3 md:p-4 flex flex-col h-[280px]">
                   <div className="flex justify-between items-center mb-1 shrink-0">
-                    <div className="flex items-center gap-3">
+                    <div className="flex items-center gap-2 md:gap-3 flex-wrap">
                       <h2 className="text-white font-semibold text-[12px]">Thống kê lượt đặt sân</h2>
                       {[{ c: '#2ecc71', l: 'Lượt đặt' }, { c: '#3399ff', l: 'Doanh thu (VNĐ)' }].map(x => (
                         <div key={x.l} className="flex items-center gap-1">
@@ -313,7 +342,7 @@ export default function Dashboard() {
                   </div>
                   <div className="flex-1 min-h-0">
                     <ResponsiveContainer width="100%" height="100%">
-                      <ComposedChart data={chartData} margin={{ top: 5, right: 35, left: -18, bottom: 0 }}>
+                      <ComposedChart data={chartData} margin={{ top: 5, right: 25, left: -18, bottom: 0 }}>
                         <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="rgba(255,255,255,0.05)" />
                         <XAxis dataKey="name" axisLine={false} tickLine={false} tick={{ fill: '#6b7280', fontSize: 10 }} dy={5} />
                         <YAxis yAxisId="l" axisLine={false} tickLine={false} tick={{ fill: '#6b7280', fontSize: 10 }} width={28} />
@@ -327,7 +356,7 @@ export default function Dashboard() {
                 </div>
 
                 {/* Bottom: Donut + Quick Stats */}
-                <div className="flex-[2] min-h-0 flex gap-3">
+                <div className="flex flex-col sm:flex-row gap-3">
                   <div className="flex-1 bg-black/30 backdrop-blur-md border border-white/10 rounded-xl px-4 py-3 flex flex-col">
                     <h3 className="text-white font-semibold text-[12px] mb-2 shrink-0">Doanh thu theo chi nhánh</h3>
                     <div className="flex items-center gap-4 flex-1 min-h-0">
@@ -355,11 +384,11 @@ export default function Dashboard() {
                         { emoji: '💰', label: 'Doanh thu hôm nay', val: '5,200,000đ', color: 'text-[#f97316]' },
                         { emoji: '👥', label: 'Khách hàng mới', val: 18, color: 'text-[#8b5cf6]' },
                       ].map((s, i) => (
-                        <div key={i} className="bg-white/5 rounded-lg px-3 py-2 flex items-center gap-2">
+                        <div key={i} className="bg-white/5 rounded-lg px-2.5 py-2 flex items-center gap-2">
                           <span className="text-sm">{s.emoji}</span>
                           <div>
                             <div className="text-gray-500 text-[9px] leading-none mb-0.5">{s.label}</div>
-                            <div className={`font-bold text-[14px] ${s.color}`}>{s.val}</div>
+                            <div className={`font-bold text-[13px] ${s.color}`}>{s.val}</div>
                           </div>
                         </div>
                       ))}
@@ -368,20 +397,20 @@ export default function Dashboard() {
                 </div>
               </div>
 
-              {/* RIGHT column: Recent Bookings, full height */}
-              <div className="bg-black/30 backdrop-blur-md border border-white/10 rounded-xl p-4 flex flex-col min-h-0">
+              {/* RIGHT column: Recent Bookings */}
+              <div className="lg:col-span-1 bg-black/30 backdrop-blur-md border border-white/10 rounded-xl p-3 md:p-4 flex flex-col min-h-[300px]">
                 <div className="flex justify-between items-center mb-3 shrink-0">
                   <h2 className="text-white font-semibold text-[13px]">Đặt sân gần đây</h2>
-                  <span className="text-[#2ecc71] text-[10px] cursor-pointer hover:underline">Xem tất cả</span>
+                  <span onClick={() => setTab('bookings')} className="text-[#2ecc71] text-[10px] cursor-pointer hover:underline">Xem tất cả</span>
                 </div>
                 <div className="flex flex-col flex-1 overflow-hidden">
                   {recentBks.length === 0 ? (
-                    <div className="flex-1 flex items-center justify-center">
+                    <div className="flex-1 flex items-center justify-center py-6">
                       <p className="text-gray-500 text-sm">— Chưa có lịch đặt sân —</p>
                     </div>
                   ) : (
                     recentBks.map((bk, i) => (
-                      <div key={i} className="flex items-center gap-2.5 py-3 border-b border-white/5 last:border-0">
+                      <div key={i} className="flex items-center gap-2.5 py-2.5 border-b border-white/5 last:border-0">
                         <div className="w-8 h-8 shrink-0 rounded-full flex items-center justify-center text-xs" style={{ background: COLORS[i % 4] }}>⚽</div>
                         <div className="flex-1 min-w-0">
                           <div className="text-white text-[11px] font-medium truncate">{bk.fieldName || 'Sân bóng'}</div>
@@ -404,7 +433,7 @@ export default function Dashboard() {
         )}
 
         {tab !== 'overview' && (
-          <div className="flex-1 p-5 overflow-hidden flex flex-col">
+          <div className="flex-1 p-3 md:p-5 overflow-y-auto flex flex-col touch-scroll">
             {tab === 'users' && <TabUsers users={users} />}
             {tab === 'branches' && <TabBranches branches={branches} setBranches={setBranches} />}
             {tab === 'fields' && <TabFields fields={fields} setFields={setFields} branches={branches} />}

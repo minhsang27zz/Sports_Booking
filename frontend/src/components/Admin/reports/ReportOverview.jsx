@@ -44,9 +44,9 @@ export default function ReportOverview({ data }) {
         <StatCard title="Tổng chi nhánh" value={stats.total_branches?.toLocaleString()} icon={Store} bgClass="bg-[#3399ff]/20" colorClass="text-[#3399ff]" />
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 h-[350px]">
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
         {/* Doanh thu theo ngày */}
-        <div className="lg:col-span-2 bg-black/30 backdrop-blur-md border border-white/10 rounded-xl p-4 flex flex-col">
+        <div className="lg:col-span-2 bg-black/30 backdrop-blur-md border border-white/10 rounded-xl p-4 flex flex-col min-h-[320px]">
           <h2 className="text-white font-semibold text-sm mb-4">Doanh thu & Lượt đặt theo ngày</h2>
           <div className="flex-1 min-h-0">
             <ResponsiveContainer width="100%" height="100%">

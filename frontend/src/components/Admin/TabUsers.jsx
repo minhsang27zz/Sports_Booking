@@ -22,23 +22,23 @@ export default function TabUsers({ users }) {
 
   return (
     <div className="flex flex-col h-full gap-4">
-      <div className="flex items-center justify-between shrink-0">
+      <div className="flex items-center justify-between shrink-0 flex-wrap gap-2">
         <div>
           <h2 className="text-white font-bold text-xl">Người dùng</h2>
           <p className="text-gray-400 text-xs mt-0.5">Tổng cộng {regularUsers.length} tài khoản người dùng thường</p>
         </div>
-        <div className="flex items-center gap-2 bg-black/30 border border-white/10 rounded-lg px-3 py-1.5">
-          <Search size={13} className="text-gray-400" />
+        <div className="flex items-center gap-2 bg-black/30 border border-white/10 rounded-lg px-3 py-1.5 w-full sm:w-auto">
+          <Search size={13} className="text-gray-400 shrink-0" />
           <input
             value={q}
             onChange={e => setQ(e.target.value)}
             placeholder="Tìm tên, SĐT, email..."
-            className="bg-transparent text-sm text-white outline-none w-48 placeholder-gray-500"
+            className="bg-transparent text-sm text-white outline-none w-full sm:w-48 placeholder-gray-500"
           />
         </div>
       </div>
-      <div className="flex-1 overflow-auto rounded-xl border border-white/10 bg-black/20 backdrop-blur-md">
-        <table className="w-full text-sm">
+      <div className="flex-1 overflow-auto rounded-xl border border-white/10 bg-black/20 backdrop-blur-md touch-scroll">
+        <table className="w-full text-sm" style={{ minWidth: '600px' }}>
           <thead>
             <tr className="border-b border-white/10 text-gray-400 text-xs sticky top-0 bg-[#0a0e18]/90 backdrop-blur-md">
               <th className="text-left px-4 py-3">ID</th>

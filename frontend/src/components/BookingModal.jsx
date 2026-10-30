@@ -90,22 +90,21 @@ const BookingModal = ({ field, selectedDate, onClose, onConfirm }) => {
     <div className="modal-overlay" style={{
       position: 'fixed', top: 0, left: 0, width: '100%', height: '100%',
       background: 'rgba(0,0,0,0.85)', backdropFilter: 'blur(10px)',
-      zIndex: 1000, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '20px'
+      zIndex: 1000, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '12px'
     }}>
-      <div className="glass-card p-5 w-100" style={{ maxWidth: '800px', border: '1px solid var(--primary-neon)' }}>
-        <div className="d-flex justify-content-between align-items-start mb-4">
-          <div>
-            <h2 className="text-white fw-bold mb-1">{field.name}</h2>
+      <div className="glass-card p-3 p-sm-4 p-md-5 w-100 touch-scroll" style={{ maxWidth: '800px', maxHeight: '92vh', overflowY: 'auto', border: '1px solid var(--primary-neon)' }}>
+        <div className="d-flex flex-column flex-sm-row justify-content-between align-items-start gap-3 mb-3 mb-md-4">
+          <div className="flex-grow-1">
+            <h2 className="text-white fw-bold mb-1" style={{ fontSize: 'clamp(1.2rem, 3.5vw, 1.75rem)' }}>{field.name}</h2>
             <p className="text-muted small mb-0">📍 {field.address}</p>
           </div>
-          <div className="text-end">
-            <span className="badge bg-success mb-2 px-3 py-2 rounded-pill" style={{fontSize: '0.9rem'}}>Lịch ngày: {selectedDate}</span>
-            <br />
-            <button onClick={onClose} className="btn-close btn-close-white"></button>
+          <div className="d-flex align-items-center justify-content-between w-100 w-sm-auto gap-2">
+            <span className="badge bg-success px-3 py-2 rounded-pill" style={{fontSize: '0.85rem'}}>Lịch: {selectedDate}</span>
+            <button onClick={onClose} className="btn-close btn-close-white ms-auto"></button>
           </div>
         </div>
 
-        <h5 className="text-white mb-4">Sơ đồ lịch sân (7:00 - 22:00)</h5>
+        <h5 className="text-white mb-3 mb-md-4" style={{ fontSize: 'clamp(0.95rem, 2.5vw, 1.25rem)' }}>Sơ đồ lịch sân (7:00 - 22:00)</h5>
         
         {loading ? (
           <div className="text-center py-5">
@@ -113,27 +112,27 @@ const BookingModal = ({ field, selectedDate, onClose, onConfirm }) => {
             <p className="text-white mt-3">Đang cập nhật lịch trống...</p>
           </div>
         ) : (
-          <div className="row g-3">
+          <div className="row g-2 g-sm-3">
             {hours.length > 0 ? (
               hours.map(hour => {
                 const isBooked = bookedSlots.includes(hour);
                 const isSelected = selectedSlot === hour;
                 
                 return (
-                  <div key={hour} className="col-4 col-md-3 col-lg-2">
+                  <div key={hour} className="col-4 col-sm-3 col-md-2">
                     <button 
                       disabled={isBooked}
                       onClick={() => setSelectedSlot(hour)}
-                      className={`w-100 py-3 rounded-4 border transition-all ${
+                      className={`w-100 py-2 py-sm-3 px-1 rounded-3 rounded-sm-4 border transition-all ${
                         isBooked ? 'bg-secondary opacity-50 border-0' : 
                         isSelected ? 'bg-success border-success text-white shadow-lg scale-105' : 
                         'bg-dark border-secondary text-white hover-neon'
                       }`}
-                      style={{ fontSize: '0.9rem', fontWeight: 600 }}
+                      style={{ fontSize: 'clamp(0.78rem, 2vw, 0.9rem)', fontWeight: 600 }}
                     >
                       {hour}
-                      <div style={{ fontSize: '0.65rem', marginTop: '4px', opacity: 0.8 }}>
-                        {isBooked ? 'ĐÃ ĐẶT' : isSelected ? 'ĐANG CHỌN' : 'TRỐNG'}
+                      <div style={{ fontSize: '0.62rem', marginTop: '3px', opacity: 0.8 }}>
+                        {isBooked ? 'ĐÃ ĐẶT' : isSelected ? 'CHỌN' : 'TRỐNG'}
                       </div>
                     </button>
                   </div>
@@ -149,20 +148,20 @@ const BookingModal = ({ field, selectedDate, onClose, onConfirm }) => {
           </div>
         )}
 
-        <div className="mt-5 d-flex justify-content-between align-items-center border-top border-secondary border-opacity-20 pt-4">
+        <div className="mt-4 mt-sm-5 d-flex flex-column flex-sm-row justify-content-between align-items-stretch align-items-sm-center gap-3 border-top border-secondary border-opacity-20 pt-3 pt-sm-4">
           <div className="text-white">
             {selectedSlot ? (
-              <p className="mb-0">Đang chọn: <span className="text-success fw-bold fs-5">{selectedSlot}</span></p>
+              <p className="mb-0 small sm:text-base">Đang chọn: <span className="text-success fw-bold fs-6 fs-sm-5">{selectedSlot}</span></p>
             ) : (
-              <p className="text-muted mb-0 italic text-white" style={{opacity: 0.5}}>Vui lòng chọn một khung giờ trống...</p>
+              <p className="text-muted mb-0 italic text-white small" style={{opacity: 0.6}}>Vui lòng chọn một khung giờ trống...</p>
             )}
           </div>
-          <div className="d-flex gap-3">
-            <button onClick={onClose} className="btn px-4 text-white" style={{ background: 'rgba(255,255,255,0.1)', borderRadius: '30px' }}>HỦY</button>
+          <div className="d-flex gap-2 gap-sm-3 justify-content-end">
+            <button onClick={onClose} className="btn flex-1 flex-sm-none px-4 text-white" style={{ background: 'rgba(255,255,255,0.1)', borderRadius: '30px' }}>HỦY</button>
             <button 
               disabled={!selectedSlot}
               onClick={handleBooking}
-              className="btn btn-cta-primary px-5" 
+              className="btn btn-cta-primary flex-1 flex-sm-none px-3 px-sm-5" 
               style={{ borderRadius: '30px', background: 'var(--primary-neon)', border: 'none', color: '#000', fontWeight: 700 }}
             >
               XÁC NHẬN ĐẶT

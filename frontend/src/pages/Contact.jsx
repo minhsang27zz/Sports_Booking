@@ -42,19 +42,19 @@ const Contact = () => {
   if (loading) return <div className="text-center py-5 mt-5 text-white">Loading...</div>;
 
   return (
-    <div style={{ minHeight: '100vh', paddingTop: '180px', paddingBottom: '80px', position: 'relative', zIndex: 10 }}>
-      <div className="container auth-fade-in">
+    <div style={{ minHeight: '100vh', paddingTop: 'clamp(90px, 12vh, 140px)', paddingBottom: '60px', position: 'relative', zIndex: 10 }}>
+      <div className="container px-3 px-sm-4 auth-fade-in">
 
         {/* Hero Header */}
-        <div className="text-center mb-5 pb-3">
-          <div className="d-flex align-items-center justify-content-center mb-3">
-            <span style={{ fontSize: '2.5rem', marginRight: '12px' }}>⚽</span>
-            <span style={{ fontWeight: 900, letterSpacing: '5px', fontSize: '1.6rem', color: textMain }}>SPORTY</span>
+        <div className="text-center mb-4 mb-md-5 pb-2">
+          <div className="d-flex align-items-center justify-content-center mb-2 mb-md-3">
+            <span style={{ fontSize: '2rem', marginRight: '10px' }}>⚽</span>
+            <span style={{ fontWeight: 900, letterSpacing: '4px', fontSize: '1.4rem', color: textMain }}>SPORTY</span>
           </div>
-          <h1 style={{ fontWeight: 900, fontSize: 'clamp(2.5rem, 5vw, 4rem)', letterSpacing: '-2px', color: textMain, marginBottom: '20px' }}>
+          <h1 style={{ fontWeight: 900, fontSize: 'clamp(1.8rem, 5vw, 3.5rem)', letterSpacing: '-1px', color: textMain, marginBottom: '16px' }}>
             {t('contact.title')}
           </h1>
-          <p style={{ color: textSub, fontSize: '1.1rem', maxWidth: '600px', margin: '0 auto', lineHeight: 1.7 }}>
+          <p style={{ color: textSub, fontSize: 'clamp(0.95rem, 2vw, 1.1rem)', maxWidth: '600px', margin: '0 auto', lineHeight: 1.6 }}>
             {t('contact.subtitle')}
           </p>
         </div>
@@ -105,13 +105,13 @@ const Contact = () => {
             </div>
 
             <div className="col-lg-7">
-              <div className="rounded-4 overflow-hidden h-100 position-relative shadow-lg" style={{ border: cardBorder, minHeight: '380px' }}>
+              <div className="rounded-4 overflow-hidden h-100 position-relative shadow-lg" style={{ border: cardBorder, minHeight: '300px' }}>
                 <iframe
                   title="SPORTY Location"
                   src={branches[selectedBranch]?.mapEmbed || ""}
                   width="100%"
                   height="100%"
-                  style={{ border: 0, minHeight: '380px', filter: isDark ? 'brightness(0.7) contrast(1.2) saturate(0)' : 'none' }}
+                  style={{ border: 0, minHeight: '300px', filter: isDark ? 'brightness(0.7) contrast(1.2) saturate(0)' : 'none' }}
                   loading="lazy"
                 ></iframe>
                 <div className="position-absolute bottom-0 start-0 end-0 p-3 d-flex justify-content-between align-items-center" style={{ background: isDark ? 'linear-gradient(to top, rgba(15,17,21,0.95), transparent)' : 'linear-gradient(to top, rgba(255,255,255,0.95), transparent)' }}>
