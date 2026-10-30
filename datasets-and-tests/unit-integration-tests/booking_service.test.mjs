@@ -62,8 +62,9 @@ export async function runBookingServiceTests() {
     }
   }
 
-  const randDay = Math.floor(10 + Math.random() * 15);
-  const testDate = `2026-12-${randDay}`;
+  const randDay = Math.floor(1 + Math.random() * 25);
+  const randMonth = Math.floor(1 + Math.random() * 11);
+  const testDate = `2027-${String(randMonth).padStart(2, '0')}-${String(randDay).padStart(2, '0')}`;
   const startHour = Math.floor(Math.random() * 8) + 14;
   const startTime = `${String(startHour).padStart(2, '0')}:00`;
   const endTime = `${String(startHour + 1).padStart(2, '0')}:00`;
