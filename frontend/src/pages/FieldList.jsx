@@ -3,6 +3,7 @@ import { useParams } from 'react-router-dom';
 import axios from 'axios';
 import { Search, MapPin, Star, Clock, Zap, ChevronRight, Users } from 'lucide-react';
 import BookingModal from '../components/BookingModal';
+import { API_BASE_URL } from '../utils/apiConfig';
 
 const SPORT_CONFIG = {
   soccer: {
@@ -72,8 +73,8 @@ const FieldList = () => {
       setLoading(true);
       try {
         const [fieldsRes, availRes] = await Promise.all([
-          axios.get('http://localhost:5000/api/admin/fields'),
-          axios.get(`http://localhost:5000/api/fields/availability?date=${selectedDate}`)
+          axios.get(`${API_BASE_URL}/api/admin/fields`),
+          axios.get(`${API_BASE_URL}/api/fields/availability?date=${selectedDate}`)
         ]);
 
         let data = Array.isArray(fieldsRes.data) ? fieldsRes.data : [];

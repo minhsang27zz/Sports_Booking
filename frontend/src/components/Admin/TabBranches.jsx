@@ -1,7 +1,6 @@
 import React, { useState } from 'react';
 import { Plus, Pencil, Trash2, X, Check, MapPin, Phone } from 'lucide-react';
-
-const API = 'http://localhost:5000';
+import { API_BASE_URL as API } from '../../utils/apiConfig';
 
 const emptyForm = { name: '', address: '', phone: '', mapEmbed: '', lat: '', lng: '' };
 

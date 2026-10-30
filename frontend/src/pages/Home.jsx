@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import axios from 'axios';
 import { useLanguage } from '../context/LanguageContext';
+import { API_BASE_URL } from '../utils/apiConfig';
 
 const Home = ({ bgIndex }) => {
   const { t } = useLanguage();
@@ -17,7 +18,7 @@ const Home = ({ bgIndex }) => {
 
   useEffect(() => {
     // Check backend connection
-    axios.get('http://localhost:5000/api/test')
+    axios.get(`${API_BASE_URL}/api/test`)
       .then(response => setBackendStatus(response.data.message))
       .catch(() => setBackendStatus('Error!'));
   }, []);

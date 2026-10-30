@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useTheme } from '../context/ThemeContext';
 import { useLanguage } from '../context/LanguageContext';
+import { API_BASE_URL } from '../utils/apiConfig';
 
 const Profile = () => {
   const navigate = useNavigate();
@@ -54,7 +55,7 @@ const Profile = () => {
       const fetchBookings = async () => {
         setLoadingBookings(true);
         try {
-          const res = await fetch(`http://localhost:5000/api/auth/bookings?username=${encodeURIComponent(user.username)}&name=${encodeURIComponent(user.name)}`);
+          const res = await fetch(`${API_BASE_URL}/api/auth/bookings?username=${encodeURIComponent(user.username)}&name=${encodeURIComponent(user.name)}`);
           const data = await res.json();
           if (data.success) {
             setBookings(data.data);
@@ -86,7 +87,7 @@ const Profile = () => {
 
   const handleSaveProfile = async () => {
     try {
-      const res = await fetch('http://localhost:5000/api/auth/profile', {
+      const res = await fetch(`${API_BASE_URL}/api/auth/profile`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ id: user.id, ...editData })

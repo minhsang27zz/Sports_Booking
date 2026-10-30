@@ -5,6 +5,7 @@ import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import * as XLSX from 'xlsx';
 import html2canvas from 'html2canvas';
+import { API_BASE_URL } from '../../utils/apiConfig';
 
 import ReportOverview from './reports/ReportOverview';
 import ReportRevenue from './reports/ReportRevenue';
@@ -49,7 +50,7 @@ export default function TabReports({ currentSubTab, branches, fields }) {
       if (status) params.status = status;
       if (paymentMethod) params.paymentMethod = paymentMethod;
 
-      const res = await axios.get(`http://localhost:5000/api/admin/reports/${currentSubTab}`, { params });
+      const res = await axios.get(`${API_BASE_URL}/api/admin/reports/${currentSubTab}`, { params });
       if (res.data.success) {
         setData(res.data);
       } else {

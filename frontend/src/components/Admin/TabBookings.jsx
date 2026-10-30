@@ -1,7 +1,6 @@
 import React, { useState } from 'react';
 import { Search, Check, X, Trash2, ChevronDown } from 'lucide-react';
-
-const API = 'http://localhost:5000';
+import { API_BASE_URL as API } from '../../utils/apiConfig';
 
 const fmtTime = d => {
   try {

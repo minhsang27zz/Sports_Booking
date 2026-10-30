@@ -1,7 +1,6 @@
 import React, { useState } from 'react';
 import { Plus, Pencil, Trash2, X, Check, Search, Eye, Lock, Unlock, UserCheck } from 'lucide-react';
-
-const API = 'http://localhost:5000';
+import { API_BASE_URL as API } from '../../utils/apiConfig';
 
 const emptyForm = { fullname: '', email: '', phone: '', password: '', branch_id: '' };
 

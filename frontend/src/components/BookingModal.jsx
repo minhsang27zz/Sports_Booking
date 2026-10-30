@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import axios from 'axios';
+import { API_BASE_URL } from '../utils/apiConfig';
 
 const BookingModal = ({ field, selectedDate, onClose, onConfirm }) => {
   const navigate = useNavigate();
@@ -13,7 +14,7 @@ const BookingModal = ({ field, selectedDate, onClose, onConfirm }) => {
     const fetchBookedSlots = async () => {
       setLoading(true);
       try {
-        const res = await axios.get(`http://localhost:5000/api/fields/${field.id}/booked-slots?date=${selectedDate}`);
+        const res = await axios.get(`${API_BASE_URL}/api/fields/${field.id}/booked-slots?date=${selectedDate}`);
         if(res.data.success) {
           setBookedSlots(res.data.bookedSlots);
         }
@@ -55,7 +56,7 @@ const BookingModal = ({ field, selectedDate, onClose, onConfirm }) => {
       const priceToSend = field.price_per_hour || 0;
 
       try {
-        const res = await axios.post('http://localhost:5000/api/booking/confirm', {
+        const res = await axios.post(`${API_BASE_URL}/api/booking/confirm`, {
           fieldId: field.id,
           userId: user.id,
           date: selectedDate,

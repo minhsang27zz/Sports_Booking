@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useLanguage } from '../context/LanguageContext';
 import { useTheme } from '../context/ThemeContext';
+import { API_BASE_URL } from '../utils/apiConfig';
 
 const Contact = () => {
   const { t } = useLanguage();
@@ -18,7 +19,7 @@ const Contact = () => {
   useEffect(() => {
     const fetchBranches = async () => {
       try {
-        const res = await fetch('http://localhost:5000/api/branches');
+        const res = await fetch(`${API_BASE_URL}/api/branches`);
         const data = await res.json();
         if (data.success) {
           setBranches(data.data);

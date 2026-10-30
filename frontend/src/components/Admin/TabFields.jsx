@@ -1,7 +1,6 @@
 import React, { useState } from 'react';
 import { Plus, Pencil, Trash2, X, Check, Search } from 'lucide-react';
-
-const API = 'http://localhost:5000';
+import { API_BASE_URL as API } from '../../utils/apiConfig';
 
 const emptyForm = { branchId: '', name: '', type: '', price: '' };
 const FIELD_TYPES = ['Sân cỏ nhân tạo', 'Sân cỏ tự nhiên', 'Sân 5 người', 'Sân 7 người', 'Sân 11 người'];

@@ -10,6 +10,7 @@ import TabBookings from '../components/Admin/TabBookings';
 import TabStaff from '../components/Admin/TabStaff';
 import TabReports from '../components/Admin/TabReports';
 import ProfileModal from '../components/Admin/ProfileModal';
+import { API_BASE_URL } from '../utils/apiConfig';
 
 const COLORS = ['#2ecc71', '#3399ff', '#8b5cf6', '#f97316', '#f43f5e'];
 
@@ -117,11 +118,11 @@ export default function Dashboard() {
     const load = async () => {
       try {
         const [fr, br, bkr, ur, sr] = await Promise.all([
-          fetch('http://localhost:5000/api/admin/fields'),
-          fetch('http://localhost:5000/api/admin/branches'),
-          fetch('http://localhost:5000/api/admin/bookings'),
-          user.role_id === 1 ? fetch('http://localhost:5000/api/admin/users').catch(() => ({ json: () => [] })) : Promise.resolve({ json: () => [] }),
-          fetch('http://localhost:5000/api/admin/staff').catch(() => ({ json: () => [] })),
+          fetch(`${API_BASE_URL}/api/admin/fields`),
+          fetch(`${API_BASE_URL}/api/admin/branches`),
+          fetch(`${API_BASE_URL}/api/admin/bookings`),
+          user.role_id === 1 ? fetch(`${API_BASE_URL}/api/admin/users`).catch(() => ({ json: () => [] })) : Promise.resolve({ json: () => [] }),
+          fetch(`${API_BASE_URL}/api/admin/staff`).catch(() => ({ json: () => [] })),
         ]);
         const [fd, bd, bkd, ud, sd] = await Promise.all([fr.json(), br.json(), bkr.json(), ur.json(), sr.json()]);
         setFields(Array.isArray(fd) ? fd : []);

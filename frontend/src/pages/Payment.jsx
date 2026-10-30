@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { MapPin, Clock, CheckCircle, XCircle, Loader2, Copy, AlertCircle } from 'lucide-react';
+import { API_BASE_URL } from '../utils/apiConfig';
 
 const POLL_INTERVAL = 3000; // ms
 const EXPIRE_SEC   = 300;   // 5 phút
@@ -31,7 +32,7 @@ const Payment = () => {
     if (!bookingId) { setError('Không tìm thấy thông tin đặt sân.'); return; }
     const fetchQR = async () => {
       try {
-        const res  = await fetch('http://localhost:5000/api/payment/request', {
+        const res  = await fetch(`${API_BASE_URL}/api/payment/request`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ bookingId }),
@@ -55,7 +56,7 @@ const Payment = () => {
     if (!bookingId || status !== 'waiting') return;
     pollRef.current = setInterval(async () => {
       try {
-        const res  = await fetch(`http://localhost:5000/api/bookings/${bookingId}/payment-status`);
+        const res  = await fetch(`${API_BASE_URL}/api/bookings/${bookingId}/payment-status`);
         const data = await res.json();
         if (!data.success) return;
         if (data.payment_status === 'paid') {
@@ -84,7 +85,7 @@ const Payment = () => {
     clearInterval(pollRef.current);
     if (bookingId) {
       try {
-        await fetch(`http://localhost:5000/api/payment/cancel-booking/${bookingId}`, { method: 'POST' });
+        await fetch(`${API_BASE_URL}/api/payment/cancel-booking/${bookingId}`, { method: 'POST' });
       } catch { }
     }
     setStatus('cancelled');
@@ -285,7 +286,7 @@ const Payment = () => {
             {/* [DEV ONLY] Nút giả lập — CHỈ hiện khi development */}
             {import.meta.env.DEV && bookingCode && (
               <button
-                onClick={() => fetch(`http://localhost:5000/api/payment/simulate-webhook/${bookingCode}`, { method: 'POST' })}
+                onClick={() => fetch(`${API_BASE_URL}/api/payment/simulate-webhook/${bookingCode}`, { method: 'POST' })}
                 className="btn py-1 fw-semibold"
                 style={{ borderRadius: 30, fontSize: '0.7rem', opacity: 0.45, border: '1px dashed #555', color: '#888' }}
               >
