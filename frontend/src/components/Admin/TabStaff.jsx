@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Plus, Pencil, Trash2, X, Check, Search, Eye, Lock, Unlock, UserCheck } from 'lucide-react';
+import { Plus, Pencil, Trash2, X, Check, Search, Eye, Lock, Unlock, UserCheck, Phone, Mail } from 'lucide-react';
 import { API_BASE_URL as API } from '../../utils/apiConfig';
 
 const emptyForm = { fullname: '', email: '', phone: '', password: '', branch_id: '' };
@@ -102,7 +102,7 @@ function StaffModal({ initial, branches, onClose, onSaved }) {
 
 /* ── Modal Xem chi tiết ── */
 function ViewModal({ staff, branches, onClose }) {
-  const branchName = branches.find(b => b.id === staff.branch_id)?.name || '—';
+  const branchName = branches.find(b => b.id === staff.branch_id)?.name || staff.branch_name || '—';
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4">
       <div className="bg-[#0f1523] border border-white/15 rounded-2xl p-5 md:p-6 w-full max-w-[420px] shadow-2xl max-h-[92vh] overflow-y-auto touch-scroll">
@@ -148,7 +148,7 @@ export default function TabStaff({ staffList, setStaffList, branches }) {
     (s.phone || '').includes(q)
   );
 
-  const getBranchName = id => branches.find(b => b.id === id)?.name || '—';
+  const getBranchName = (id, fallback) => branches.find(b => b.id === id)?.name || fallback || '—';
 
   const handleSaved = (data, isEdit) => {
     if (isEdit) setStaffList(prev => prev.map(s => s.id === data.id ? { ...s, ...data } : s));
@@ -225,7 +225,7 @@ export default function TabStaff({ staffList, setStaffList, branches }) {
                 </div>
                 <div className="min-w-0 flex-1">
                   <h4 className="text-white font-semibold text-sm truncate">{s.fullname || s.username}</h4>
-                  <p className="text-gray-400 text-xs mt-0.5 truncate">📍 {getBranchName(s.branch_id)}</p>
+                  <p className="text-gray-400 text-xs mt-0.5 truncate">📍 {getBranchName(s.branch_id, s.branch_name)}</p>
                 </div>
               </div>
               <span className={`text-[10px] font-bold px-2 py-0.5 rounded border shrink-0 whitespace-nowrap ${!s.is_locked ? 'text-[#2ecc71] bg-[#2ecc71]/10 border-[#2ecc71]/20' : 'text-rose-400 bg-rose-500/10 border-rose-500/20'}`}>
@@ -313,7 +313,7 @@ export default function TabStaff({ staffList, setStaffList, branches }) {
                     Staff
                   </span>
                 </td>
-                <td className="px-4 py-3 text-gray-300 text-xs">{getBranchName(s.branch_id)}</td>
+                <td className="px-4 py-3 text-gray-300 text-xs">{getBranchName(s.branch_id, s.branch_name)}</td>
                 <td className="px-4 py-3">
                   {s.is_locked
                     ? <span className="text-[10px] font-bold px-2 py-0.5 rounded border text-rose-400 bg-rose-400/10 border-rose-400/20">Đã khoá</span>

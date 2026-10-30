@@ -93,7 +93,7 @@ export default function TabFields({ fields, setFields, branches }) {
     setDelId(null);
   };
 
-  const getBranchName = (id) => branches.find(b => b.id === id)?.name || '—';
+  const getBranchName = (id, fallback) => branches.find(b => b.id === id)?.name || fallback || '—';
 
   return (
     <div className="flex flex-col h-full gap-4">
@@ -142,7 +142,7 @@ export default function TabFields({ fields, setFields, branches }) {
                 </div>
                 <h4 className="text-white font-semibold text-sm truncate">{f.name}</h4>
                 <p className="text-gray-400 text-xs mt-1 flex items-center gap-1 truncate">
-                  <span className="text-[#2ecc71]">📍</span> {getBranchName(f.branch_id)}
+                  <span className="text-[#2ecc71]">📍</span> {getBranchName(f.branch_id, f.branch_name)}
                 </p>
               </div>
               <span className={`text-[10px] font-bold px-2 py-0.5 rounded border shrink-0 whitespace-nowrap ${f.status === 'active' ? 'text-[#2ecc71] bg-[#2ecc71]/10 border-[#2ecc71]/20' : 'text-gray-400 bg-white/5 border-white/10'}`}>
@@ -191,7 +191,7 @@ export default function TabFields({ fields, setFields, branches }) {
                 <td className="px-4 py-3 text-gray-400 text-xs">#{f.id}</td>
                 <td className="px-4 py-3 text-white font-medium">{f.name}</td>
                 <td className="px-4 py-3 text-gray-300 text-xs">{f.type || '—'}</td>
-                <td className="px-4 py-3 text-gray-300 text-xs">{getBranchName(f.branch_id)}</td>
+                <td className="px-4 py-3 text-gray-300 text-xs">{getBranchName(f.branch_id, f.branch_name)}</td>
                 <td className="px-4 py-3 text-[#2ecc71] font-semibold text-xs">{Number(f.price || f.price_per_hour || 0).toLocaleString()}đ</td>
                 <td className="px-4 py-3">
                   <span className={`text-[10px] font-bold px-2 py-0.5 rounded border whitespace-nowrap ${f.status === 'active' ? 'text-[#2ecc71] bg-[#2ecc71]/10 border-[#2ecc71]/20' : 'text-gray-400 bg-white/5 border-white/10'}`}>
