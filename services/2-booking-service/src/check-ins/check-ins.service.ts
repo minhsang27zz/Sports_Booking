@@ -97,8 +97,8 @@ export class CheckInsService {
     const checkIn = records[0];
 
     // CHỐNG SỬ DỤNG LẠI MÃ ĐÃ QUÉT
-    if (checkIn.status === 'checked_in') {
-      const timeStr = checkIn.checkin_time ? new Date(checkIn.checkin_time).toLocaleString('vi-VN') : 'trước đó';
+    if (checkIn.status === 'checked_in' || checkIn.is_used === true || checkIn.is_used === 1) {
+      const timeStr = checkIn.used_at || checkIn.checkin_time ? new Date(checkIn.used_at || checkIn.checkin_time).toLocaleString('vi-VN') : 'trước đó';
       throw new BadRequestException(`CẢNH BÁO: Mã QR này đã được quét điểm danh vào lúc ${timeStr}! Không thể tái sử dụng.`);
     }
 
@@ -106,6 +106,8 @@ export class CheckInsService {
     await executeQuery(`
       UPDATE check_ins SET
         status = 'checked_in',
+        is_used = 1,
+        used_at = GETDATE(),
         checkin_time = GETDATE(),
         staff_id = @staffId,
         notes = @notes

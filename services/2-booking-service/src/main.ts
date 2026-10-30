@@ -3,7 +3,16 @@ import { AppModule } from './app.module';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { initDatabase } from './database/ormconfig';
 import * as dotenv from 'dotenv';
-dotenv.config();
+import * as path from 'path';
+import * as fs from 'fs';
+
+// Ưu tiên nạp .env của riêng 2-booking-service
+const localEnvPath = path.resolve(__dirname, '../.env');
+if (fs.existsSync(localEnvPath)) {
+  dotenv.config({ path: localEnvPath, override: true });
+} else {
+  dotenv.config();
+}
 
 async function bootstrap() {
   // 1. Tự động kiểm tra và khởi tạo Database / Đồng bộ Table Schema
@@ -32,7 +41,7 @@ async function bootstrap() {
   const document = SwaggerModule.createDocument(app, config);
   SwaggerModule.setup('api/docs', app, document);
 
-  const port = process.env.PORT || 5002;
+  const port = process.env.BOOKING_SERVICE_PORT || (process.env.PORT && process.env.PORT !== '5000' && process.env.PORT !== '5001' ? parseInt(process.env.PORT, 10) : 5002);
   await app.listen(port);
   console.log(`[BookingService] ✅ Đang chạy tại http://localhost:${port}`);
   console.log(`[BookingService] 📑 Swagger docs khả dụng tại http://localhost:${port}/api/docs`);

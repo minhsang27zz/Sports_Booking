@@ -104,6 +104,8 @@ BEGIN
         checkin_time DATETIME2 NULL,
         staff_id INT NULL,                  -- Nhân viên phụ trách quét QR điểm danh
         status NVARCHAR(30) DEFAULT 'pending' CHECK (status IN ('pending', 'checked_in', 'no_show', 'cancelled')),
+        is_used BIT DEFAULT 0,              -- Cờ đánh dấu đã quét mã QR
+        used_at DATETIME2 NULL,             -- Thời điểm quét xác nhận vào sân
         notes NVARCHAR(500) NULL,
         created_at DATETIME2 DEFAULT GETDATE(),
         FOREIGN KEY (booking_id) REFERENCES bookings(id) ON DELETE CASCADE

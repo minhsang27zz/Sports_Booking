@@ -1,6 +1,7 @@
 import { Controller, Get, Post, Delete, Body, Param, Query, HttpCode } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiResponse } from '@nestjs/swagger';
 import { BookingsService } from './bookings.service';
+import { BookingHoldsService } from '../booking-holds/booking-holds.service';
 import { PaymentEventConsumer } from '../messaging/payment-event.consumer';
 
 @ApiTags('Bookings')
@@ -8,8 +9,18 @@ import { PaymentEventConsumer } from '../messaging/payment-event.consumer';
 export class BookingsController {
   constructor(
     private readonly bookingsService: BookingsService,
+    private readonly bookingHoldsService: BookingHoldsService,
     private readonly paymentEventConsumer: PaymentEventConsumer,
   ) {}
+
+  @Post('booking/holds')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'Giữ sân tạm thời trong 5-10 phút chống đặt trùng (/api/booking/holds)' })
+  @ApiResponse({ status: 200, description: 'Giữ sân thành công, trả về holdToken và expiresAt' })
+  @ApiResponse({ status: 409, description: 'Khung giờ này đang có người khác giữ hoặc đã đặt' })
+  async holdSlotBooking(@Body() body: any) {
+    return this.bookingHoldsService.holdSlot(body);
+  }
 
   @Post('booking/confirm')
   @HttpCode(200)

@@ -210,6 +210,8 @@ export async function initDatabase(): Promise<void> {
           checkin_time DATETIME2 NULL,
           staff_id INT NULL,
           status NVARCHAR(30) DEFAULT 'pending' CHECK (status IN ('pending', 'checked_in', 'no_show', 'cancelled')),
+          is_used BIT DEFAULT 0,
+          used_at DATETIME2 NULL,
           notes NVARCHAR(500) NULL,
           created_at DATETIME2 DEFAULT GETDATE(),
           FOREIGN KEY (booking_id) REFERENCES bookings(id) ON DELETE CASCADE
@@ -217,6 +219,12 @@ export async function initDatabase(): Promise<void> {
         CREATE INDEX IX_check_ins_token ON check_ins(qr_checkin_token);
         CREATE INDEX IX_check_ins_booking ON check_ins(booking_id);
       END;
+
+      -- Migration bổ sung cột is_used và used_at cho check_ins nếu chưa có
+      IF NOT EXISTS (SELECT 1 FROM sys.columns WHERE object_id=OBJECT_ID('check_ins') AND name='is_used')
+        ALTER TABLE check_ins ADD is_used BIT DEFAULT 0;
+      IF NOT EXISTS (SELECT 1 FROM sys.columns WHERE object_id=OBJECT_ID('check_ins') AND name='used_at')
+        ALTER TABLE check_ins ADD used_at DATETIME2 NULL;
 
       -- 5. Bảng pricing_locks (Khóa giá động)
       IF NOT EXISTS (SELECT * FROM sys.objects WHERE object_id = OBJECT_ID(N'[dbo].[pricing_locks]') AND type in (N'U'))
