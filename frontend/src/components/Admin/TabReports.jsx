@@ -277,7 +277,7 @@ export default function TabReports({ currentSubTab, branches = [], fields = [] }
   return (
     <div className="flex flex-col h-full bg-[#0a0e18] rounded-xl border border-white/5 overflow-hidden">
       {/* ── Filter Bar ── */}
-      <div className="p-3 md:p-4 border-b border-white/5 bg-black/20 flex flex-col gap-2.5 shrink-0">
+      <div className="p-3 md:p-4 border-b border-white/5 bg-black/20 flex flex-col gap-2.5 shrink-0 relative z-20">
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-2">
           {/* Date Filter */}
           <div className="flex flex-col gap-1">

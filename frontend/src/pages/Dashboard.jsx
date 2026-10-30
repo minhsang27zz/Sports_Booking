@@ -265,7 +265,7 @@ export default function Dashboard() {
       {/* ── Main ── */}
       <div className="flex-1 flex flex-col h-full overflow-hidden">
         {/* Topbar */}
-        <div className="h-14 flex items-center justify-between px-3 md:px-5 gap-3 border-b border-white/5 shrink-0 bg-[#0a0e18]/60 backdrop-blur-md">
+        <div className="relative z-30 h-14 flex items-center justify-between px-3 md:px-5 gap-3 border-b border-white/5 shrink-0 bg-[#0a0e18]/80 backdrop-blur-md">
           <div className="flex items-center gap-2.5">
             <button 
               onClick={() => setSidebarOpen(true)}
@@ -290,10 +290,10 @@ export default function Dashboard() {
             <Moon size={16} className="text-gray-400 cursor-pointer hover:text-white hidden sm:block" />
 
             {/* Avatar dropdown */}
-            <div className="relative">
+            <div className="relative z-50">
               <button
                 onClick={() => setShowDropdown(d => !d)}
-                onBlur={() => setTimeout(() => setShowDropdown(false), 150)}
+                onBlur={() => setTimeout(() => setShowDropdown(false), 200)}
                 className="flex items-center gap-2 cursor-pointer hover:bg-white/5 rounded-xl px-2 py-1 transition-colors">
                 <div className="w-7 h-7 rounded-full bg-[#2ecc71] flex items-center justify-center text-black font-bold text-xs">
                   {(user.name || 'A')[0].toUpperCase()}
@@ -304,15 +304,15 @@ export default function Dashboard() {
 
               {/* Dropdown menu */}
               {showDropdown && (
-                <div className="absolute right-0 top-full mt-2 w-44 bg-[#0f1523] border border-white/15 rounded-xl shadow-2xl z-50 overflow-hidden">
+                <div className="absolute right-0 top-full mt-2 w-48 bg-[#0f1523] border border-white/15 rounded-xl shadow-2xl z-50 overflow-hidden">
                   <button
-                    onClick={() => { setShowProfile(true); setShowDropdown(false); }}
+                    onMouseDown={(e) => { e.preventDefault(); setShowProfile(true); setShowDropdown(false); }}
                     className="w-full flex items-center gap-2.5 px-4 py-3 text-sm text-gray-300 hover:text-white hover:bg-white/5 transition-colors">
                     <span className="text-base">👤</span> Hồ sơ cá nhân
                   </button>
                   <div className="border-t border-white/10" />
                   <button
-                    onClick={() => { localStorage.removeItem('user'); nav('/login'); }}
+                    onMouseDown={(e) => { e.preventDefault(); localStorage.removeItem('user'); nav('/login'); }}
                     className="w-full flex items-center gap-2.5 px-4 py-3 text-sm text-rose-400 hover:text-rose-300 hover:bg-rose-500/10 transition-colors">
                     <span className="text-base">🚪</span> Đăng xuất
                   </button>
