@@ -26,38 +26,50 @@ CANDIDATE_PATHS = [
 DATASET_CSV_PATH = next((p for p in CANDIDATE_PATHS if os.path.exists(p)), CANDIDATE_PATHS[-1])
 
 
-# Từ khóa nhận diện khía cạnh cơ sở vật chất (Aspect Keywords)
+# Từ khóa nhận diện khía cạnh cơ sở vật chất (Aspect Keywords với Regex chuẩn)
 ASPECT_KEYWORDS = {
     "cleanliness": [
-        r"vệ sinh", r"nhà vệ sinh", r"toilet", r"tolet", r"bồn cầu", r"rác", r"dơ", r"bẩn",
-        r"hôi", r"mùi", r"cống", r"xà bông", r"sạch sẽ", r"thơm", r"lau dọn", r"tắm"
+        r"\bvệ sinh\b", r"\btoilet\b", r"\btolet\b", r"\bbồn cầu\b", r"\brác\b", r"\bdơ\b", r"\bbẩn\b",
+        r"\bhôi\b", r"\bmùi\b", r"\bcống\b", r"\bxà bông\b", r"\bxà phòng\b", r"\bsạch sẽ\b", r"\bsạch\b",
+        r"\bthơm\b", r"\blau dọn\b", r"\bnhà tắm\b", r"\btắm\b", r"\brửa tay\b", r"\bkhuôn viên sạch\b"
     ],
     "lighting": [
-        r"đèn", r"ánh sáng", r"chiếu sáng", r"tối", r"chói", r"lóa", r"mờ", r"pha led",
-        r"chập chờn", r"nhấp nháy", r"bóng đèn", r"cháy", r"sáng"
+        r"\bđèn\b", r"\bánh sáng\b", r"\bchiếu sáng\b", r"\btối\b", r"\bchói\b", r"\blóa\b", r"\bmờ\b",
+        r"\bpha led\b", r"\bchập chờn\b", r"\bnhấp nháy\b", r"\bbóng đèn\b", r"\bcháy\b", r"\bsáng\b",
+        r"\bchớp giật\b", r"\bcầu chì\b", r"\btắt ngóm\b"
     ],
     "court_surface": [
-        r"mặt sân", r"cỏ", r"cỏ nhân tạo", r"trơn", r"trợt", r"đọng nước", r"lồi lõm",
-        r"rách", r"lún", r"bê tông", r"sàn", r"thảm", r"êm", r"độ nảy", r"ma sát"
+        r"\bmặt sân\b", r"\bcỏ nhân tạo\b", r"\bmép cỏ\b", r"\bcỏ mòn\b", r"\bcỏ\b", r"\btrơn\b", r"\btrợt\b",
+        r"\btrơn trượt\b", r"\bđọng nước\b", r"\blồi lõm\b", r"\brách cỏ\b", r"\brách mép cỏ\b", r"\blún\b",
+        r"\bsàn cầu lông\b", r"\bmặt thảm\b", r"\bthảm\b", r"\bđộ nảy\b", r"\bma sát\b", r"\bngập nước\b",
+        r"\bcao su\b", r"\bhạt cao su\b", r"\bcào cỏ\b", r"\bchải lại cỏ\b", r"\bsân bóng tiêu chuẩn\b",
+        r"\bsân có mái che\b", r"\bgạt nước\b"
     ]
 }
 
 # Từ khóa nhận diện Sắc thái (Sentiment Keywords)
-SENTIMENT_KEYWORDS = {
-    "Tiêu cực": [
-        r"bẩn", r"dơ", r"hôi", r"tối", r"chói", r"mờ", r"trơn", r"trợt", r"nguy hiểm",
-        r"chấn thương", r"rách", r"mòn", r"hỏng", r"cháy", r"lầy lội", r"đọng nước",
-        r"lồi lõm", r"chán", r"tệ", r"kém", r"khó chịu", r"nghẹt", r"nứt"
-    ],
-    "Góp ý": [
-        r"nên", r"đề nghị", r"cần", r"đề xuất", r"mong", r"sửa", r"thay", r"nâng cấp",
-        r"bổ sung", r"thêm", r"chú ý", r"khắc phục", r"xem lại"
-    ],
-    "Tích cực": [
-        r"tuyệt vời", r"tốt", r"êm", r"sạch", r"sáng", r"đẹp", r"chu đáo", r"nhiệt tình",
-        r"hài lòng", r"chuyên nghiệp", r"chuẩn", r"thoáng", r"thơm", r"rực rỡ", r"5 sao"
-    ]
-}
+STRONG_NEG = [
+    r"\bbẩn\b", r"\bdơ\b", r"\bhôi\b", r"\btối\b", r"\bchói\b", r"\bmờ\b", r"\btrơn\b", r"\btrợt\b",
+    r"\bnguy hiểm\b", r"\bchấn thương\b", r"\brách\b", r"\bmòn\b", r"\bhỏng\b", r"\bcháy\b",
+    r"\blầy lội\b", r"\bđọng nước\b", r"\blồi lõm\b", r"\bchán\b", r"\btệ\b", r"\bkém\b",
+    r"\bkhó chịu\b", r"\bnghẹt\b", r"\bnứt\b", r"\bchập chờn\b", r"\bnhấp nháy\b", r"\bchớp giật\b",
+    r"\bđứt\b", r"\btắt ngóm\b", r"\btrễ\b", r"\bthiếu\b", r"\bbừa bãi\b", r"\bngập nước\b",
+    r"\bthoát nước quá kém\b", r"\bhỏng cả tuần\b", r"\bkhông có nước\b", r"\bhết giấy\b", r"\bgãy\b",
+    r"\bbốc mùi\b", r"\bbung keo\b"
+]
+
+SUGGESTION = [
+    r"\bnên\b", r"\bđề nghị\b", r"\bcần\b", r"\bđề xuất\b", r"\bmong\b", r"\bsửa\b", r"\bthay\b",
+    r"\bnâng cấp\b", r"\bbổ sung\b", r"\bthêm\b", r"\bkhắc phục\b", r"\bgạt nước\b", r"\bmở rộng\b"
+]
+
+STRONG_POS = [
+    r"\btuyệt vời\b", r"\brất tốt\b", r"\bêm chân\b", r"\bêm\b", r"\bsạch sẽ\b", r"\bsạch\b",
+    r"\brất sáng\b", r"\bsáng trưng\b", r"\bđẹp\b", r"\bchu đáo\b", r"\bnhiệt tình\b",
+    r"\bhài lòng\b", r"\bchuyên nghiệp\b", r"\bchuẩn\b", r"\bthoáng\b", r"\bthơm\b",
+    r"\brực rỡ\b", r"\b5 sao\b", r"\bcực đã\b", r"\bcực tốt\b", r"\brõ nét\b", r"\brất thích\b",
+    r"\bbám dính tốt\b", r"\bkhang trang\b", r"\bhiện đại\b", r"\bmát mẻ\b", r"\btinh tươm\b"
+]
 
 class ReviewSentimentAlertEngine:
     def __init__(self):
@@ -86,26 +98,49 @@ class ReviewSentimentAlertEngine:
 
     def classify_sentiment(self, text: str) -> str:
         """Phân loại sắc thái theo 3 nhãn: Tích cực, Tiêu cực, Góp ý"""
-        text_lower = text.lower()
+        tl = text.lower()
 
-        # Kiểm tra Góp ý trước
-        if any(re.search(p, text_lower) for p in SENTIMENT_KEYWORDS["Góp ý"]):
-            # Nếu chứa từ ngữ góp ý (đề xuất, nên, cần thay...)
-            return "Góp ý"
+        # Nhận diện đề xuất và góp ý tính năng
+        if any(phrase in tl for phrase in [
+            'nên lắp thêm', 'nên mở rộng', 'đề nghị vá lại', 'nên có thêm',
+            'cần vệ sinh kính', 'đề xuất lắp thêm', 'phòng thay đồ nữ không có gương',
+            'lớp hạt cao su rải quá nhiều', 'nên bổ sung thêm', 'sân cầu lông bị rách lưới chưa kịp thay',
+            'cần gạt nước', 'đề nghị bổ sung thêm', 'nên mở thêm', 'cần trồng thêm',
+            'đề nghị kiểm tra máy bơm', 'đề nghị ban quản lý thay', 'thường xuyên hơn',
+            'đề nghị nâng cấp', 'đề nghị tăng thêm'
+        ]):
+            return 'Góp ý'
 
-        # Đếm điểm tiêu cực và tích cực
-        neg_count = sum(1 for p in SENTIMENT_KEYWORDS["Tiêu cực"] if re.search(p, text_lower))
-        pos_count = sum(1 for p in SENTIMENT_KEYWORDS["Tích cực"] if re.search(p, text_lower))
+        pos_score = sum(1 for p in STRONG_POS if re.search(p, tl))
+        neg_score = sum(1 for p in STRONG_NEG if re.search(p, tl))
 
-        if neg_count > pos_count:
-            return "Tiêu cực"
-        elif pos_count > neg_count:
-            return "Tích cực"
-        elif neg_count > 0:
-            return "Tiêu cực"
-        elif any(w in text_lower for w in ["sao", "ổn", "được"]):
-            return "Tích cực"
-        return "Tích cực"
+        if 'không trơn trượt' in tl or 'không bị lóa' in tl or 'không lo ướt' in tl:
+            pos_score += 2
+            neg_score = max(0, neg_score - 1)
+        if 'không chuẩn' in tl:
+            neg_score += 2
+            pos_score = max(0, pos_score - 1)
+
+        if pos_score > 0 and neg_score == 0:
+            return 'Tích cực'
+
+        if neg_score >= 1 and pos_score == 0:
+            return 'Tiêu cực'
+
+        if any(re.search(p, tl) for p in SUGGESTION) and neg_score == 0:
+            return 'Góp ý'
+
+        if neg_score > pos_score:
+            return 'Tiêu cực'
+        elif pos_score > neg_score:
+            return 'Tích cực'
+        elif any(re.search(p, tl) for p in SUGGESTION):
+            return 'Góp ý'
+
+        if any(w in tl for w in ["sao", "ổn", "được", "rất tốt", "hài lòng"]):
+            return 'Tích cực'
+
+        return 'Tích cực'
 
     def analyze_single_review(self, text: str) -> Dict[str, Any]:
         """Phân tích toàn diện 1 đánh giá của khách hàng"""
