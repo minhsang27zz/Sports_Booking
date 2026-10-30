@@ -15,11 +15,86 @@ export class UsersService {
              u.full_name,
              ISNULL(u.is_locked, 0) as is_locked,
              u.avatar, u.favorite_sports, u.sport_types, u.age, u.position, u.favorite_position,
-             u.skill_level, ISNULL(u.fair_play, 100) as fair_play, r.name as role_name
+             u.skill_level, ISNULL(u.fair_play, 100) as fair_play, ISNULL(u.elo_rating, 1200) as elo_rating,
+             u.lat, u.lng, r.name as role_name
       FROM users u
       LEFT JOIN roles r ON u.role_id = r.id
       ORDER BY u.created_at DESC
     `);
+  }
+
+  /**
+   * Tra cứu chi tiết người dùng theo ID
+   */
+  async getUserById(id: number) {
+    const users = await executeQuery(`
+      SELECT u.id, u.username, u.phone, u.role_id, u.created_at, u.email,
+             ISNULL(u.full_name, ISNULL(u.fullname, u.username)) as fullname,
+             u.full_name,
+             ISNULL(u.is_locked, 0) as is_locked,
+             u.avatar, u.favorite_sports, u.sport_types, u.age, u.position, u.favorite_position,
+             u.skill_level, ISNULL(u.fair_play, 100) as fair_play, ISNULL(u.elo_rating, 1200) as elo_rating,
+             u.lat, u.lng, r.name as role_name
+      FROM users u
+      LEFT JOIN roles r ON u.role_id = r.id
+      WHERE u.id = @id
+    `, { id: { type: sql.Int, value: id } });
+    if (!users.length) throw new NotFoundException('Không tìm thấy người dùng!');
+    return { success: true, data: users[0] };
+  }
+
+  /**
+   * Tra cứu hồ sơ thể thao người dùng (Sport Profile & Matchmaking)
+   */
+  async getSportProfile(userId: number) {
+    const users = await executeQuery(`
+      SELECT u.id, u.username, ISNULL(u.full_name, ISNULL(u.fullname, u.username)) as name,
+             u.favorite_sports, u.sport_types, u.age, u.position, u.favorite_position,
+             u.skill_level, ISNULL(u.elo_rating, 1200) as elo_rating,
+             ISNULL(u.fair_play, 100) as fair_play, ISNULL(u.fair_play_score, 100.0) as fair_play_score,
+             u.lat, u.lng
+      FROM users u
+      WHERE u.id = @id
+    `, { id: { type: sql.Int, value: userId } });
+    if (!users.length) throw new NotFoundException('Không tìm thấy hồ sơ thể thao!');
+    return { success: true, data: users[0] };
+  }
+
+  /**
+   * Cập nhật hồ sơ thể thao người dùng
+   */
+  async updateSportProfile(userId: number, body: any) {
+    const { favorite_sports, sport_types, age, position, favorite_position, skill_level, elo_rating, fair_play, lat, lng } = body;
+    const sports = favorite_sports || sport_types;
+    const pos = position || favorite_position;
+
+    await executeQuery(`
+      UPDATE users
+      SET favorite_sports = ISNULL(@sports, favorite_sports),
+          sport_types = ISNULL(@sports, sport_types),
+          age = ISNULL(@age, age),
+          position = ISNULL(@position, position),
+          favorite_position = ISNULL(@position, favorite_position),
+          skill_level = ISNULL(@skillLevel, skill_level),
+          elo_rating = ISNULL(@elo, elo_rating),
+          fair_play = ISNULL(@fairPlay, fair_play),
+          lat = ISNULL(@lat, lat),
+          lng = ISNULL(@lng, lng),
+          updated_at = GETDATE()
+      WHERE id = @id
+    `, {
+      id: { type: sql.Int, value: userId },
+      sports: { type: sql.NVarChar, value: sports || null },
+      age: { type: sql.Int, value: age ? parseInt(age, 10) : null },
+      position: { type: sql.NVarChar, value: pos || null },
+      skillLevel: { type: sql.NVarChar, value: skill_level || null },
+      elo: { type: sql.Int, value: elo_rating ? parseInt(elo_rating, 10) : null },
+      fairPlay: { type: sql.Int, value: fair_play ? parseInt(fair_play, 10) : null },
+      lat: { type: sql.Float, value: lat !== undefined ? parseFloat(lat) : null },
+      lng: { type: sql.Float, value: lng !== undefined ? parseFloat(lng) : null },
+    });
+
+    return this.getSportProfile(userId);
   }
 
   /**

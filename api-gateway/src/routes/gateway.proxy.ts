@@ -93,6 +93,7 @@ export function gatewayProxyDispatcher(req: Request, res: Response, next: NextFu
   // Identity & Catalog Service Routes
   if (
     path.startsWith('/api/auth') ||
+    path.startsWith('/api/users') ||
     path.startsWith('/api/admin/users') ||
     path.startsWith('/api/admin/staff') ||
     path.startsWith('/api/branches') ||

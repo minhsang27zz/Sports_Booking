@@ -7,8 +7,8 @@ export default function ReportBookings({ data }) {
   const rowsPerPage = 10;
   
   const total = list.length;
-  const success = list.filter(x => x.booking_status === 'Đã duyệt' || x.booking_status === 'Đã đặt sân' || x.booking_status === 'Đã hoàn thành').length;
-  const cancelled = list.filter(x => x.booking_status === 'Đã huỷ').length;
+  const success = list.filter(x => x.booking_status === 'Đã duyệt' || x.booking_status === 'Đã đặt sân' || x.booking_status === 'Đã hoàn thành' || x.booking_status === 'Đã thanh toán').length;
+  const cancelled = list.filter(x => x.booking_status === 'Đã huỷ' || x.booking_status === 'Đã hủy').length;
   const pending = list.filter(x => x.booking_status === 'Chờ duyệt' || x.booking_status === 'Chờ thanh toán').length;
 
   const totalPages = Math.ceil(total / rowsPerPage) || 1;

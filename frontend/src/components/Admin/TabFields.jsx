@@ -170,7 +170,7 @@ export default function TabFields({ fields, setFields, branches }) {
 
       {/* ── Desktop Table View (hidden md:block) ── */}
       <div className="hidden md:flex flex-1 min-h-0 overflow-auto rounded-xl border border-white/10 bg-black/20 backdrop-blur-md touch-scroll">
-        <table className="w-full text-sm">
+        <table className="w-full min-w-[700px] text-sm">
           <thead>
             <tr className="border-b border-white/10 text-gray-400 text-xs sticky top-0 bg-[#0a0e18]/95 backdrop-blur-md z-10 whitespace-nowrap">
               <th className="text-left px-4 py-3">ID</th>
@@ -178,7 +178,7 @@ export default function TabFields({ fields, setFields, branches }) {
               <th className="text-left px-4 py-3">Loại sân</th>
               <th className="text-left px-4 py-3">Chi nhánh</th>
               <th className="text-left px-4 py-3">Giá/giờ</th>
-              <th className="text-left px-4 py-3">Trạng thái</th>
+              <th className="text-left px-4 py-3 min-w-[110px]">Trạng thái</th>
               <th className="text-right px-4 py-3">Thao tác</th>
             </tr>
           </thead>
@@ -193,8 +193,8 @@ export default function TabFields({ fields, setFields, branches }) {
                 <td className="px-4 py-3 text-gray-300 text-xs">{f.type || '—'}</td>
                 <td className="px-4 py-3 text-gray-300 text-xs">{getBranchName(f.branch_id, f.branch_name)}</td>
                 <td className="px-4 py-3 text-[#2ecc71] font-semibold text-xs">{Number(f.price || f.price_per_hour || 0).toLocaleString()}đ</td>
-                <td className="px-4 py-3">
-                  <span className={`text-[10px] font-bold px-2 py-0.5 rounded border whitespace-nowrap ${f.status === 'active' ? 'text-[#2ecc71] bg-[#2ecc71]/10 border-[#2ecc71]/20' : 'text-gray-400 bg-white/5 border-white/10'}`}>
+                <td className="px-4 py-3 whitespace-nowrap min-w-[110px]">
+                  <span className={`inline-block text-[10px] font-bold px-2.5 py-0.5 rounded border whitespace-nowrap ${f.status === 'active' ? 'text-[#2ecc71] bg-[#2ecc71]/10 border-[#2ecc71]/20' : 'text-gray-400 bg-white/5 border-white/10'}`}>
                     {f.status === 'active' ? 'Hoạt động' : f.status || 'N/A'}
                   </span>
                 </td>

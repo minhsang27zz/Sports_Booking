@@ -232,6 +232,8 @@ export async function initDatabase(): Promise<void> {
           created_at DATETIME2 DEFAULT GETDATE(),
           updated_at DATETIME2 DEFAULT GETDATE()
         );
+      END;
+
       -- Users migration bổ sung cho Matchmaking ELO và tọa độ
       IF NOT EXISTS (SELECT 1 FROM sys.columns WHERE object_id=OBJECT_ID('users') AND name='elo_rating')
         ALTER TABLE users ADD elo_rating INT DEFAULT 1200;
