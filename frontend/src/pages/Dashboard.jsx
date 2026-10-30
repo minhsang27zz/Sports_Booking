@@ -31,18 +31,20 @@ const Sparkline = ({ data, color }) => {
 };
 
 const StatCard = ({ title, value, pct, pos, icon: Icon, iconBg, color, spark }) => (
-  <div className="bg-black/30 backdrop-blur-md border border-white/10 rounded-xl px-4 py-3 flex flex-col gap-2 flex-1">
-    <div className="flex items-center justify-between">
-      <div className="flex items-center gap-2.5">
-        <div className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 ${iconBg}`}>
-          <Icon size={17} className="text-white" />
+  <div className="bg-black/30 backdrop-blur-md border border-white/10 rounded-xl px-3 sm:px-4 py-3 flex flex-col gap-2 flex-1 min-w-0">
+    <div className="flex items-center justify-between gap-1">
+      <div className="flex items-center gap-2 sm:gap-2.5 min-w-0 flex-1">
+        <div className={`w-8 h-8 sm:w-9 sm:h-9 rounded-full flex items-center justify-center shrink-0 ${iconBg}`}>
+          <Icon size={16} className="text-white" />
         </div>
-        <div>
-          <div className="text-[10px] text-gray-400 leading-none mb-0.5">{title}</div>
-          <div className="text-[18px] font-bold text-white leading-tight">{value}</div>
+        <div className="min-w-0 flex-1">
+          <div className="text-[10px] text-gray-400 leading-none mb-1 truncate">{title}</div>
+          <div className="text-[15px] sm:text-[18px] font-bold text-white leading-tight truncate">{value}</div>
         </div>
       </div>
-      <Sparkline data={spark} color={color} />
+      <div className="hidden sm:block shrink-0">
+        <Sparkline data={spark} color={color} />
+      </div>
     </div>
     {pct != null && (
       <div className="text-[10px] text-gray-500">
@@ -158,6 +160,26 @@ export default function Dashboard() {
     rev: ''
   }));
 
+  const getCurrentTabLabel = () => {
+    const found = NAV.find(n => n.id === tab);
+    if (found) return `${found.emoji} ${found.label}`;
+    if (tab.startsWith('report-')) {
+      const repLabels = {
+        'report-overview': '📊 Báo cáo Tổng quan',
+        'report-revenue': '💰 Báo cáo Doanh thu',
+        'report-bookings': '📅 Báo cáo Đặt sân',
+        'report-payments': '💳 Báo cáo Thanh toán',
+        'report-fields': '🏟️ Báo cáo Sân',
+        'report-branches': '📍 Báo cáo Chi nhánh',
+        'report-customers': '👥 Báo cáo Khách hàng',
+        'report-staff': '🧑‍💼 Báo cáo Nhân sự',
+        'report-detail': '📑 Báo cáo Chi tiết'
+      };
+      return repLabels[tab] || '📊 Báo cáo';
+    }
+    return 'Dashboard';
+  };
+
   if (!user) return null;
 
   return (
@@ -171,13 +193,13 @@ export default function Dashboard() {
       )}
 
       {/* ── Sidebar ── */}
-      <aside className={`fixed inset-y-0 left-0 z-50 w-[240px] lg:w-[200px] shrink-0 h-full flex flex-col bg-[#0a0e18]/95 backdrop-blur-md border-r border-white/5 transition-transform duration-300 lg:static lg:translate-x-0 ${sidebarOpen ? 'translate-x-0' : '-translate-x-full'}`}>
+      <aside className={`fixed inset-y-0 left-0 z-50 w-[260px] sm:w-[240px] lg:w-[200px] shrink-0 h-full flex flex-col bg-[#0a0e18]/95 backdrop-blur-md border-r border-white/5 transition-transform duration-300 lg:static lg:translate-x-0 ${sidebarOpen ? 'translate-x-0' : '-translate-x-full'}`}>
         <div className="h-14 flex items-center justify-between px-4 border-b border-white/5 shrink-0">
           <div className="flex items-center gap-2">
             <span className="text-lg">⚽</span>
             <span className="font-bold text-[16px] tracking-[3px] text-white">SPORTY</span>
           </div>
-          <button onClick={() => setSidebarOpen(false)} className="lg:hidden text-gray-400 hover:text-white p-1">
+          <button onClick={() => setSidebarOpen(false)} className="lg:hidden text-gray-400 hover:text-white p-1.5 rounded-lg hover:bg-white/10 transition-colors">
             <X size={18} />
           </button>
         </div>
@@ -243,17 +265,22 @@ export default function Dashboard() {
       {/* ── Main ── */}
       <div className="flex-1 flex flex-col h-full overflow-hidden">
         {/* Topbar */}
-        <div className="h-14 flex items-center justify-between px-3 md:px-5 gap-3 border-b border-white/5 shrink-0">
-          <div className="flex items-center gap-2">
+        <div className="h-14 flex items-center justify-between px-3 md:px-5 gap-3 border-b border-white/5 shrink-0 bg-[#0a0e18]/60 backdrop-blur-md">
+          <div className="flex items-center gap-2.5">
             <button 
               onClick={() => setSidebarOpen(true)}
-              className="lg:hidden p-1.5 text-gray-300 hover:text-white rounded-lg hover:bg-white/5"
+              className="lg:hidden p-2 text-gray-300 hover:text-white rounded-lg hover:bg-white/10 active:scale-95 transition-all"
               aria-label="Open sidebar"
             >
               <Menu size={20} />
             </button>
-            <div className="lg:hidden flex items-center gap-1.5 font-bold text-sm tracking-wider text-white">
-              <span>⚽</span> SPORTY
+            <div className="flex items-center gap-2">
+              <span className="lg:hidden text-lg">⚽</span>
+              <div className="flex items-center gap-1.5 font-bold text-sm tracking-wider text-white">
+                <span className="hidden sm:inline">SPORTY</span>
+                <span className="lg:hidden text-gray-500 font-normal">/</span>
+                <span className="lg:hidden text-emerald-400 font-medium text-xs sm:text-sm">{getCurrentTabLabel()}</span>
+              </div>
             </div>
           </div>
 
@@ -434,7 +461,7 @@ export default function Dashboard() {
         )}
 
         {tab !== 'overview' && (
-          <div className="flex-1 p-3 md:p-5 overflow-y-auto flex flex-col touch-scroll">
+          <div className="flex-1 min-h-0 p-3 md:p-5 flex flex-col overflow-hidden">
             {tab === 'users' && <TabUsers users={users} />}
             {tab === 'branches' && <TabBranches branches={branches} setBranches={setBranches} />}
             {tab === 'fields' && <TabFields fields={fields} setFields={setFields} branches={branches} />}

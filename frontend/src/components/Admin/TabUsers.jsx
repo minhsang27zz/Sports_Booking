@@ -37,7 +37,7 @@ export default function TabUsers({ users }) {
           />
         </div>
       </div>
-      <div className="flex-1 overflow-auto rounded-xl border border-white/10 bg-black/20 backdrop-blur-md touch-scroll">
+      <div className="flex-1 min-h-0 overflow-auto rounded-xl border border-white/10 bg-black/20 backdrop-blur-md touch-scroll">
         <table className="w-full text-sm" style={{ minWidth: '600px' }}>
           <thead>
             <tr className="border-b border-white/10 text-gray-400 text-xs sticky top-0 bg-[#0a0e18]/90 backdrop-blur-md">

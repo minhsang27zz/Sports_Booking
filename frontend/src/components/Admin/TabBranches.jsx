@@ -100,38 +100,58 @@ export default function TabBranches({ branches, setBranches }) {
           <Plus size={15} /> Thêm chi nhánh
         </button>
       </div>
-      <div className="flex-1 overflow-auto">
+      <div className="flex-1 min-h-0 overflow-y-auto touch-scroll pr-1">
         <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
           {branches.length === 0 && (
             <div className="col-span-2 text-center py-16 text-gray-500">Chưa có chi nhánh nào</div>
           )}
           {branches.map(b => (
-            <div key={b.id} className="bg-black/30 backdrop-blur-md border border-white/10 rounded-xl p-4 flex flex-col gap-3 hover:border-[#2ecc71]/30 transition-colors">
-              <div className="flex items-start justify-between">
-                <div className="flex items-center gap-3">
-                  <div className="w-10 h-10 rounded-full bg-[#2ecc71]/10 flex items-center justify-center text-[#2ecc71]">
+            <div key={b.id} className="bg-black/30 backdrop-blur-md border border-white/10 rounded-xl p-4 flex flex-col gap-3 hover:border-[#2ecc71]/30 transition-all hover:-translate-y-0.5 shadow-lg">
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex items-start gap-3 min-w-0 flex-1">
+                  <div className="w-10 h-10 rounded-full bg-[#2ecc71]/10 flex items-center justify-center text-[#2ecc71] shrink-0 mt-0.5">
                     <MapPin size={18} />
                   </div>
-                  <div>
-                    <p className="text-white font-semibold">{b.name}</p>
-                    <p className="text-gray-500 text-xs mt-0.5">{b.address}</p>
+                  <div className="min-w-0 flex-1">
+                    <p className="text-white font-semibold text-sm sm:text-base leading-snug truncate">{b.name}</p>
+                    <p className="text-gray-400 text-xs mt-1 line-clamp-2 leading-relaxed">{b.address}</p>
                   </div>
                 </div>
-                <div className="flex gap-1.5">
-                  <button onClick={() => setModal(b)} className="w-7 h-7 rounded-lg bg-white/5 hover:bg-[#3399ff]/20 text-gray-400 hover:text-[#3399ff] flex items-center justify-center transition-colors">
-                    <Pencil size={12} />
+                <div className="flex gap-1.5 shrink-0">
+                  <button onClick={() => setModal(b)} title="Chỉnh sửa" className="w-8 h-8 rounded-lg bg-white/5 hover:bg-[#3399ff]/20 text-gray-400 hover:text-[#3399ff] flex items-center justify-center transition-colors">
+                    <Pencil size={13} />
                   </button>
-                  <button onClick={() => setDelId(b.id)} className="w-7 h-7 rounded-lg bg-white/5 hover:bg-rose-500/20 text-gray-400 hover:text-rose-400 flex items-center justify-center transition-colors">
-                    <Trash2 size={12} />
+                  <button onClick={() => setDelId(b.id)} title="Xóa chi nhánh" className="w-8 h-8 rounded-lg bg-white/5 hover:bg-rose-500/20 text-gray-400 hover:text-rose-400 flex items-center justify-center transition-colors">
+                    <Trash2 size={13} />
                   </button>
                 </div>
               </div>
-              {b.phone && (
-                <div className="flex items-center gap-1.5 text-gray-400 text-xs">
-                  <Phone size={11} />
-                  {b.phone}
-                </div>
-              )}
+              
+              <div className="flex items-center justify-between gap-2 pt-2 border-t border-white/5 flex-wrap">
+                {b.phone ? (
+                  <a href={`tel:${b.phone}`} className="flex items-center gap-1.5 text-gray-300 hover:text-[#2ecc71] text-xs transition-colors">
+                    <Phone size={12} className="text-[#2ecc71]" />
+                    <span>{b.phone}</span>
+                  </a>
+                ) : (
+                  <span className="text-gray-500 text-xs italic">Chưa có SĐT</span>
+                )}
+
+                {b.mapEmbed || (b.lat && b.lng) ? (
+                  <button 
+                    onClick={() => {
+                      if (b.lat && b.lng) {
+                        window.open(`https://www.google.com/maps/search/?api=1&query=${b.lat},${b.lng}`, '_blank');
+                      } else if (b.address) {
+                        window.open(`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(b.address)}`, '_blank');
+                      }
+                    }}
+                    className="text-[11px] text-[#2ecc71] hover:underline flex items-center gap-1 font-medium ml-auto"
+                  >
+                    <span>Xem bản đồ</span> ↗
+                  </button>
+                ) : null}
+              </div>
             </div>
           ))}
         </div>

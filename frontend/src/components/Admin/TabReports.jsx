@@ -334,7 +334,7 @@ export default function TabReports({ currentSubTab, branches, fields }) {
       </div>
 
       {/* ── Report Content ── */}
-      <div id="report-dashboard-content" className="flex-1 overflow-y-auto p-3 md:p-4 bg-black/10 touch-scroll">
+      <div id="report-dashboard-content" className="flex-1 min-h-0 overflow-y-auto p-3 md:p-4 bg-black/10 touch-scroll">
         {renderContent()}
       </div>
     </div>
