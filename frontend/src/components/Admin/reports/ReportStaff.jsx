@@ -9,7 +9,7 @@ export default function ReportStaff({ data }) {
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="grid grid-cols-3 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 md:gap-4">
         <div className="bg-black/30 border border-white/10 rounded-xl p-4">
           <div className="text-gray-400 text-xs mb-1">Tổng nhân sự</div>
           <div className="text-white text-2xl font-bold">{total}</div>
@@ -26,8 +26,8 @@ export default function ReportStaff({ data }) {
 
       <div className="bg-black/30 border border-white/10 rounded-xl p-4 flex flex-col flex-1">
         <h3 className="text-white text-sm font-semibold mb-4">Danh sách nhân sự</h3>
-        <div className="flex-1 overflow-auto rounded-lg border border-white/5">
-          <table className="w-full text-left text-[13px] text-gray-300">
+        <div className="flex-1 overflow-auto rounded-lg border border-white/5 touch-scroll">
+          <table className="w-full text-left text-[13px] text-gray-300" style={{ minWidth: '600px' }}>
             <thead className="bg-[#1a1d27] text-[11px] uppercase text-gray-500 font-semibold">
               <tr>
                 <th className="px-4 py-3">Họ tên</th>

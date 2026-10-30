@@ -121,10 +121,10 @@ const Profile = () => {
   const isComplete = completionRate === 100;
 
   return (
-    <div style={{ minHeight: '100vh', paddingTop: '120px', background: theme === 'dark' ? '#0f1115' : '#f0f2f5', position: 'relative', zIndex: 10, paddingBottom: '80px', transition: 'all 0.3s ease' }}>
+    <div style={{ minHeight: '100vh', paddingTop: 'clamp(80px, 11vh, 120px)', background: theme === 'dark' ? '#0f1115' : '#f0f2f5', position: 'relative', zIndex: 10, paddingBottom: '60px', transition: 'all 0.3s ease' }}>
       
       {/* 1. Ultra Premium Hero Banner */}
-      <div className="w-100 position-relative" style={{ height: '320px', overflow: 'hidden' }}>
+      <div className="w-100 position-relative" style={{ height: 'clamp(180px, 25vw, 320px)', overflow: 'hidden' }}>
          <div className="position-absolute w-100 h-100" style={{
             backgroundImage: 'url("/hero_profile.png")',
             backgroundSize: 'cover',
@@ -139,8 +139,8 @@ const Profile = () => {
          }}></div>
       </div>
 
-      <div className="container position-relative" style={{ marginTop: '-120px' }}>
-         <div className="row g-5">
+      <div className="container px-3 px-sm-4 position-relative" style={{ marginTop: 'clamp(-60px, -8vw, -120px)' }}>
+         <div className="row g-4 g-lg-5">
             
             {/* LEFT COLUMN - Avatar & Identity Card */}
             <div className="col-lg-4">
@@ -213,14 +213,14 @@ const Profile = () => {
                   boxShadow: '0 10px 30px rgba(0,0,0,0.1)'
                }}>
                   
-                  <div className="d-flex mb-5 p-2 rounded-pill shadow-sm overflow-auto stylish-scrollbar" style={{ background: theme === 'dark' ? 'rgba(0,0,0,0.3)' : 'rgba(0,0,0,0.05)', gap: '10px', border: theme === 'dark' ? '1px solid rgba(255,255,255,0.05)' : '1px solid rgba(0,0,0,0.05)' }}>
-                     <button onClick={() => setActiveTab('overview')} className={`btn fw-bold rounded-pill px-4 py-2 flex-grow-1 ${activeTab === 'overview' ? (theme === 'dark' ? 'text-white' : 'text-primary') : 'text-muted'}`} style={{ background: activeTab === 'overview' ? 'rgba(255,255,255,0.1)' : 'transparent', transition: 'all 0.3s ease' }}>
+                  <div className="d-flex mb-4 mb-md-5 p-1.5 p-md-2 rounded-pill shadow-sm overflow-auto stylish-scrollbar touch-scroll" style={{ background: theme === 'dark' ? 'rgba(0,0,0,0.3)' : 'rgba(0,0,0,0.05)', gap: '8px', border: theme === 'dark' ? '1px solid rgba(255,255,255,0.05)' : '1px solid rgba(0,0,0,0.05)', whiteSpace: 'nowrap' }}>
+                     <button onClick={() => setActiveTab('overview')} className={`btn fw-bold rounded-pill px-3 px-md-4 py-2 flex-grow-1 ${activeTab === 'overview' ? (theme === 'dark' ? 'text-white' : 'text-primary') : 'text-muted'}`} style={{ background: activeTab === 'overview' ? 'rgba(255,255,255,0.1)' : 'transparent', transition: 'all 0.3s ease', fontSize: '0.9rem' }}>
                         {t('nav.profile')}
                      </button>
-                     <button onClick={() => setActiveTab('history')} className={`btn fw-bold rounded-pill px-4 py-2 flex-grow-1 ${activeTab === 'history' ? (theme === 'dark' ? 'text-white' : 'text-primary') : 'text-muted'}`} style={{ background: activeTab === 'history' ? 'rgba(255,255,255,0.1)' : 'transparent', transition: 'all 0.3s ease' }}>
+                     <button onClick={() => setActiveTab('history')} className={`btn fw-bold rounded-pill px-3 px-md-4 py-2 flex-grow-1 ${activeTab === 'history' ? (theme === 'dark' ? 'text-white' : 'text-primary') : 'text-muted'}`} style={{ background: activeTab === 'history' ? 'rgba(255,255,255,0.1)' : 'transparent', transition: 'all 0.3s ease', fontSize: '0.9rem' }}>
                         {t('profile.history')}
                      </button>
-                     <button onClick={() => setActiveTab('settings')} className={`btn fw-bold rounded-pill px-4 py-2 flex-grow-1 ${activeTab === 'settings' ? (theme === 'dark' ? 'text-white' : 'text-primary') : 'text-muted'}`} style={{ background: activeTab === 'settings' ? 'rgba(255,255,255,0.1)' : 'transparent', transition: 'all 0.3s ease' }}>
+                     <button onClick={() => setActiveTab('settings')} className={`btn fw-bold rounded-pill px-3 px-md-4 py-2 flex-grow-1 ${activeTab === 'settings' ? (theme === 'dark' ? 'text-white' : 'text-primary') : 'text-muted'}`} style={{ background: activeTab === 'settings' ? 'rgba(255,255,255,0.1)' : 'transparent', transition: 'all 0.3s ease', fontSize: '0.9rem' }}>
                         {t('profile.settings')}
                      </button>
                   </div>
@@ -262,8 +262,8 @@ const Profile = () => {
 
                   {activeTab === 'history' && (
                      <div className="auth-fade-in">
-                        <div className="table-responsive rounded-4 overflow-hidden shadow-sm">
-                          <table className={`table ${theme === 'dark' ? 'table-dark' : 'table-light'} align-middle m-0`}>
+                        <div className="table-responsive rounded-4 overflow-hidden shadow-sm touch-scroll">
+                          <table className={`table ${theme === 'dark' ? 'table-dark' : 'table-light'} align-middle m-0`} style={{ minWidth: '460px' }}>
                             <thead className={theme === 'dark' ? 'bg-black' : 'bg-light'}>
                               <tr>
                                 <th className="py-4 px-4">{t('profile.field_name') || 'Field'}</th>

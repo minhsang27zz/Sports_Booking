@@ -25,8 +25,8 @@ function FieldModal({ initial, branches, onClose, onSaved }) {
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm">
-      <div className="bg-[#0f1523] border border-white/15 rounded-2xl p-6 w-[440px] shadow-2xl">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4">
+      <div className="bg-[#0f1523] border border-white/15 rounded-2xl p-5 md:p-6 w-full max-w-[440px] shadow-2xl max-h-[92vh] overflow-y-auto touch-scroll">
         <div className="flex items-center justify-between mb-5">
           <h3 className="text-white font-bold text-lg">{isEdit ? 'Sửa sân bóng' : 'Thêm sân bóng'}</h3>
           <button onClick={onClose} className="text-gray-400 hover:text-white"><X size={18} /></button>
@@ -100,8 +100,8 @@ export default function TabFields({ fields, setFields, branches }) {
     <div className="flex flex-col h-full gap-4">
       {modal && <FieldModal initial={modal === 'new' ? null : modal} branches={branches} onClose={() => setModal(null)} onSaved={handleSaved} />}
       {delId && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm">
-          <div className="bg-[#0f1523] border border-white/15 rounded-2xl p-6 w-80 shadow-2xl text-center">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4">
+          <div className="bg-[#0f1523] border border-white/15 rounded-2xl p-6 w-full max-w-[340px] shadow-2xl text-center">
             <p className="text-white font-semibold mb-1">Xác nhận xoá?</p>
             <p className="text-gray-400 text-sm mb-5">Sân bóng này sẽ bị xoá vĩnh viễn.</p>
             <div className="flex gap-3 justify-center">
@@ -111,25 +111,25 @@ export default function TabFields({ fields, setFields, branches }) {
           </div>
         </div>
       )}
-      <div className="flex items-center justify-between shrink-0">
+      <div className="flex items-center justify-between shrink-0 flex-wrap gap-3">
         <div>
           <h2 className="text-white font-bold text-xl">Sân bóng</h2>
           <p className="text-gray-400 text-xs mt-0.5">Tổng cộng {fields.length} sân</p>
         </div>
-        <div className="flex items-center gap-2">
-          <div className="flex items-center gap-2 bg-black/30 border border-white/10 rounded-lg px-3 py-1.5">
-            <Search size={13} className="text-gray-400" />
+        <div className="flex items-center gap-2 flex-wrap w-full sm:w-auto">
+          <div className="flex items-center gap-2 bg-black/30 border border-white/10 rounded-lg px-3 py-1.5 flex-1 sm:flex-initial">
+            <Search size={13} className="text-gray-400 shrink-0" />
             <input value={q} onChange={e => setQ(e.target.value)} placeholder="Tìm kiếm..."
-              className="bg-transparent text-sm text-white outline-none w-36 placeholder-gray-500" />
+              className="bg-transparent text-sm text-white outline-none w-full sm:w-36 placeholder-gray-500" />
           </div>
           <button onClick={() => setModal('new')}
-            className="flex items-center gap-2 bg-[#2ecc71] text-black font-bold text-sm px-4 py-2 rounded-lg hover:bg-[#27ae60]">
+            className="flex items-center justify-center gap-2 bg-[#2ecc71] text-black font-bold text-sm px-4 py-2 rounded-lg hover:bg-[#27ae60] w-full sm:w-auto">
             <Plus size={15} /> Thêm sân
           </button>
         </div>
       </div>
-      <div className="flex-1 overflow-auto rounded-xl border border-white/10 bg-black/20 backdrop-blur-md">
-        <table className="w-full text-sm">
+      <div className="flex-1 overflow-auto rounded-xl border border-white/10 bg-black/20 backdrop-blur-md touch-scroll">
+        <table className="w-full text-sm" style={{ minWidth: '650px' }}>
           <thead>
             <tr className="border-b border-white/10 text-gray-400 text-xs">
               <th className="text-left px-4 py-3">ID</th>

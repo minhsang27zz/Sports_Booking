@@ -126,12 +126,12 @@ const FieldList = () => {
   );
 
   return (
-    <div style={{ paddingTop: '130px', paddingBottom: '80px', minHeight: '100vh', position: 'relative', zIndex: 5 }}>
+    <div style={{ paddingTop: 'clamp(90px, 12vh, 130px)', paddingBottom: '60px', minHeight: '100vh', position: 'relative', zIndex: 5 }}>
       {/* Hero Section */}
-      <div className="container mb-5">
-        <div className="d-flex flex-column flex-md-row justify-content-between align-items-start align-items-md-center gap-4">
+      <div className="container mb-4 mb-md-5 px-3 px-sm-4">
+        <div className="d-flex flex-column flex-md-row justify-content-between align-items-start align-items-md-center gap-3 gap-md-4">
           <div>
-            <div className="d-flex align-items-center gap-2 mb-3">
+            <div className="d-flex align-items-center gap-2 mb-2 mb-md-3">
               <span style={{
                 background: 'rgba(46,204,113,0.1)',
                 border: '1px solid rgba(46,204,113,0.3)',
@@ -144,7 +144,7 @@ const FieldList = () => {
               }}>KHÁM PHÁ TRẢI NGHIỆM</span>
               <span style={{ color: 'rgba(255,255,255,0.4)', fontSize: '0.85rem' }}>{fields.length} sân có sẵn</span>
             </div>
-            <h1 style={{ fontWeight: 900, fontSize: 'clamp(2rem, 5vw, 3.5rem)', letterSpacing: '-2px', lineHeight: 1.1 }}>
+            <h1 style={{ fontWeight: 900, fontSize: 'clamp(1.8rem, 5vw, 3.5rem)', letterSpacing: '-1.5px', lineHeight: 1.15 }}>
               DANH SÁCH{' '}
               <span style={{
                 background: 'linear-gradient(135deg, #2ecc71, #27ae60)',
@@ -157,7 +157,7 @@ const FieldList = () => {
           </div>
 
           {/* Search */}
-          <div style={{ position: 'relative', minWidth: '280px' }}>
+          <div style={{ position: 'relative', width: '100%', maxWidth: '340px' }}>
             <Search size={16} style={{ position: 'absolute', left: '16px', top: '50%', transform: 'translateY(-50%)', color: 'rgba(255,255,255,0.4)' }} />
             <input
               type="text"
@@ -180,8 +180,8 @@ const FieldList = () => {
       </div>
 
       {/* Date Selector */}
-      <div className="container mb-5">
-        <div style={{ display: 'flex', gap: '10px', overflowX: 'auto', paddingBottom: '8px' }}>
+      <div className="container mb-4 mb-md-5 px-3 px-sm-4">
+        <div className="touch-scroll" style={{ display: 'flex', gap: '10px', overflowX: 'auto', paddingBottom: '8px', scrollbarWidth: 'none' }}>
           {dates.map((d) => {
             const isActive = selectedDate === d.full;
             return (
@@ -189,9 +189,9 @@ const FieldList = () => {
                 key={d.full}
                 onClick={() => setSelectedDate(d.full)}
                 style={{
-                  minWidth: '90px',
+                  minWidth: '85px',
                   flexShrink: 0,
-                  padding: '12px 16px',
+                  padding: '10px 14px',
                   borderRadius: '16px',
                   border: isActive ? 'none' : '1px solid rgba(255,255,255,0.1)',
                   background: isActive ? '#2ecc71' : 'rgba(255,255,255,0.05)',
@@ -206,7 +206,7 @@ const FieldList = () => {
                 }}
               >
                 <span style={{ fontSize: '0.7rem', fontWeight: isActive ? 700 : 400, letterSpacing: '0.5px', textTransform: 'uppercase' }}>{d.name}</span>
-                <span style={{ fontSize: '1.3rem', fontWeight: 800, lineHeight: 1 }}>{d.day}</span>
+                <span style={{ fontSize: '1.25rem', fontWeight: 800, lineHeight: 1 }}>{d.day}</span>
                 <span style={{ fontSize: '0.7rem', opacity: 0.8 }}>Tháng {d.month}</span>
               </button>
             );
@@ -215,7 +215,7 @@ const FieldList = () => {
       </div>
 
       {/* Fields Grid */}
-      <div className="container">
+      <div className="container px-3 px-sm-4">
         {loading ? (
           <div style={{ textAlign: 'center', padding: '80px 0' }}>
             <div style={{

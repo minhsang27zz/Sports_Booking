@@ -16,7 +16,7 @@ export default function ReportPayments({ data }) {
   return (
     <div className="flex flex-col gap-4">
       {/* Cards */}
-      <div className="grid grid-cols-3 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 md:gap-4">
         <div className="bg-black/30 border border-white/10 rounded-xl p-4">
           <div className="text-gray-400 text-xs mb-1">Tổng tiền đã nhận</div>
           <div className="text-[#2ecc71] text-2xl font-bold">{fmtCurrency(totalAmount)}</div>
@@ -34,8 +34,8 @@ export default function ReportPayments({ data }) {
       {/* Table */}
       <div className="bg-black/30 border border-white/10 rounded-xl p-4 flex flex-col min-h-[400px]">
         <h3 className="text-white text-sm font-semibold mb-4">Lịch sử giao dịch</h3>
-        <div className="flex-1 overflow-auto rounded-lg border border-white/5">
-          <table className="w-full text-left text-[13px] text-gray-300">
+        <div className="flex-1 overflow-auto rounded-lg border border-white/5 touch-scroll">
+          <table className="w-full text-left text-[13px] text-gray-300" style={{ minWidth: '650px' }}>
             <thead className="bg-[#1a1d27] sticky top-0 z-10 text-[11px] uppercase text-gray-500 font-semibold">
               <tr>
                 <th className="px-4 py-3">Mã GD</th>

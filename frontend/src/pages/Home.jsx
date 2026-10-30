@@ -23,9 +23,9 @@ const Home = ({ bgIndex }) => {
   }, []);
 
   return (
-    <div className="container d-flex align-items-center hero-content-wrapper" style={{ minHeight: '100vh', paddingTop: '150px', paddingBottom: '80px', position: 'relative', zIndex: 5 }}>
-        <div className="row align-items-center w-100">
-          <div className="col-lg-7 text-start">
+    <div className="container d-flex align-items-center hero-content-wrapper px-3 px-sm-4" style={{ minHeight: '100vh', paddingTop: 'clamp(90px, 14vh, 150px)', paddingBottom: '60px', position: 'relative', zIndex: 5 }}>
+        <div className="row align-items-center w-100 m-0">
+          <div className="col-lg-7 text-start p-0">
             <span className="badge-text">{t('home.badge')}</span>
             <h1 className="hero-title">
               {t('home.title_1')}<br />
@@ -35,13 +35,13 @@ const Home = ({ bgIndex }) => {
               {t('home.subtitle')}
             </p>
             
-            <div className="d-flex mt-5">
+            <div className="d-flex flex-column flex-sm-row gap-3 mt-4 mt-sm-5" style={{ maxWidth: '420px' }}>
               <button className="btn-cta-primary shadow-lg" onClick={() => navigate('/fields')}>{t('fields.book_now')}</button>
               <button className="btn-cta-outline" onClick={() => navigate('/fields')}>{t('home.btn_list')}</button>
             </div>
 
             {/* Status Indicator */}
-            <div className="mt-5 small" style={{color: 'rgba(255,255,255,0.4)'}}>
+            <div className="mt-4 mt-sm-5 small" style={{color: 'rgba(255,255,255,0.4)'}}>
               Network: <span className={backendStatus.includes('Error') ? 'text-danger' : 'text-success fw-bold'}>{backendStatus}</span>
             </div>
           </div>

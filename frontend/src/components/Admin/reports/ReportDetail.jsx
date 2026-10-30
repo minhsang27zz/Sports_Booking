@@ -92,14 +92,14 @@ export default function ReportDetail({ data }) {
                     <div className="text-gray-500 text-[10px]">{field.branch}</div>
                   </div>
                 </div>
-                <div className="flex items-center gap-6 text-right">
+                <div className="flex items-center gap-3 sm:gap-6 text-right flex-wrap justify-end">
                   <div>
-                    <div className="text-gray-500 text-[10px]">Tổng lượt đặt</div>
+                    <div className="text-gray-500 text-[10px]">Lượt đặt</div>
                     <div className="text-white font-semibold text-[13px]">{field.totalBookings}</div>
                   </div>
                   <div>
-                    <div className="text-gray-500 text-[10px]">Tổng doanh thu</div>
-                    <div className="text-[#2ecc71] font-bold text-[14px]">{fmtCurrency(field.totalRevenue)}</div>
+                    <div className="text-gray-500 text-[10px]">Doanh thu</div>
+                    <div className="text-[#2ecc71] font-bold text-[13px] sm:text-[14px]">{fmtCurrency(field.totalRevenue)}</div>
                   </div>
                 </div>
               </div>
@@ -132,8 +132,8 @@ export default function ReportDetail({ data }) {
 
                       {/* Bookings Table */}
                       {expandedDates[day.compositeKey] && (
-                        <div className="p-0 border-t border-white/5">
-                          <table className="w-full text-left text-[11px] text-gray-300 bg-black/40">
+                        <div className="p-0 border-t border-white/5 overflow-x-auto touch-scroll">
+                          <table className="w-full text-left text-[11px] text-gray-300 bg-black/40" style={{ minWidth: '550px' }}>
                             <thead className="text-[10px] uppercase text-gray-500">
                               <tr>
                                 <th className="px-4 py-2">Khách hàng</th>

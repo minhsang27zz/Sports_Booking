@@ -280,36 +280,36 @@ export default function TabReports({ currentSubTab, branches, fields }) {
   return (
     <div className="flex flex-col h-full bg-[#0a0e18] rounded-xl border border-white/5 overflow-hidden">
       {/* ── Filter Bar ── */}
-      <div className="p-4 border-b border-white/5 bg-black/20 flex flex-wrap gap-3 items-end shrink-0">
+      <div className="p-3 md:p-4 border-b border-white/5 bg-black/20 flex flex-wrap gap-2.5 items-end shrink-0">
         
         {/* Date Filter */}
-        <div className="flex flex-col gap-1">
+        <div className="flex flex-col gap-1 flex-1 min-w-[130px]">
           <label className="text-[10px] text-gray-500 font-medium">Từ ngày</label>
-          <input type="date" value={startDate} onChange={e => setStartDate(e.target.value)} className="bg-[#1a1d27] border border-white/10 rounded-lg px-3 py-2 text-xs text-white outline-none" />
+          <input type="date" value={startDate} onChange={e => setStartDate(e.target.value)} className="bg-[#1a1d27] border border-white/10 rounded-lg px-2.5 py-1.5 text-xs text-white outline-none w-full" />
         </div>
-        <div className="flex flex-col gap-1">
+        <div className="flex flex-col gap-1 flex-1 min-w-[130px]">
           <label className="text-[10px] text-gray-500 font-medium">Đến ngày</label>
-          <input type="date" value={endDate} onChange={e => setEndDate(e.target.value)} className="bg-[#1a1d27] border border-white/10 rounded-lg px-3 py-2 text-xs text-white outline-none" />
+          <input type="date" value={endDate} onChange={e => setEndDate(e.target.value)} className="bg-[#1a1d27] border border-white/10 rounded-lg px-2.5 py-1.5 text-xs text-white outline-none w-full" />
         </div>
 
-        <div className="flex flex-col gap-1">
+        <div className="flex flex-col gap-1 flex-1 min-w-[120px]">
           <label className="text-[10px] text-gray-500 font-medium">Chi nhánh</label>
-          <select value={branchId} onChange={e => setBranchId(e.target.value)} className="bg-[#1a1d27] border border-white/10 rounded-lg px-3 py-2 text-xs text-white outline-none min-w-[120px]">
+          <select value={branchId} onChange={e => setBranchId(e.target.value)} className="bg-[#1a1d27] border border-white/10 rounded-lg px-2.5 py-1.5 text-xs text-white outline-none w-full">
             <option value="">Tất cả</option>
             {branches.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}
           </select>
         </div>
 
-        <div className="flex flex-col gap-1">
+        <div className="flex flex-col gap-1 flex-1 min-w-[120px]">
           <label className="text-[10px] text-gray-500 font-medium">Sân bóng</label>
-          <select value={fieldId} onChange={e => setFieldId(e.target.value)} className="bg-[#1a1d27] border border-white/10 rounded-lg px-3 py-2 text-xs text-white outline-none min-w-[120px]">
+          <select value={fieldId} onChange={e => setFieldId(e.target.value)} className="bg-[#1a1d27] border border-white/10 rounded-lg px-2.5 py-1.5 text-xs text-white outline-none w-full">
             <option value="">Tất cả</option>
             {fields.filter(f => !branchId || f.branch_id === parseInt(branchId)).map(f => <option key={f.id} value={f.id}>{f.name}</option>)}
           </select>
         </div>
 
         {/* Buttons */}
-        <div className="ml-auto flex items-center gap-2 relative">
+        <div className="w-full sm:w-auto sm:ml-auto flex items-center justify-end gap-2 relative mt-2 sm:mt-0">
           <button onClick={resetFilters} className="px-3 py-2 text-xs text-gray-400 hover:text-white bg-white/5 hover:bg-white/10 border border-white/10 rounded-lg flex items-center gap-1.5 transition-all">
             <RefreshCw size={12} /> Làm mới
           </button>
@@ -333,7 +333,7 @@ export default function TabReports({ currentSubTab, branches, fields }) {
       </div>
 
       {/* ── Report Content ── */}
-      <div id="report-dashboard-content" className="flex-1 overflow-auto p-4 bg-black/10">
+      <div id="report-dashboard-content" className="flex-1 overflow-y-auto p-3 md:p-4 bg-black/10 touch-scroll">
         {renderContent()}
       </div>
     </div>

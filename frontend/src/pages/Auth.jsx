@@ -64,7 +64,7 @@ const Auth = () => {
   };
 
   return (
-    <div className="container d-flex justify-content-center align-items-center" style={{ minHeight: '100vh', paddingTop: '100px', paddingBottom: '60px', position: 'relative', zIndex: 10 }}>
+    <div className="container d-flex justify-content-center align-items-center px-3 px-sm-4" style={{ minHeight: '100vh', paddingTop: 'clamp(80px, 12vh, 100px)', paddingBottom: '40px', position: 'relative', zIndex: 10 }}>
       <div className="auth-split-container auth-fade-in shadow-2xl">
         {/* Left Sidebar - Image Section */}
         <div className="auth-sidebar" style={{ backgroundImage: 'url(/auth_bg.png)' }}>
@@ -73,8 +73,8 @@ const Auth = () => {
             <div className="mb-3 d-inline-block px-3 py-1" style={{ background: 'var(--primary-neon)', color: '#000', borderRadius: '50px', fontSize: '0.75rem', fontWeight: 900, letterSpacing: '1px' }}>
               OFFICIAL PARTNER
             </div>
-            <h1 style={{ fontWeight: 900, fontSize: '4rem', margin: '0 0 10px 0', letterSpacing: '4px', textShadow: '0 0 30px rgba(46, 204, 113, 0.4)' }}>SPORTY</h1>
-            <p style={{ color: 'rgba(255,255,255,0.8)', fontSize: '1.2rem', fontWeight: 500, lineHeight: 1.4 }}>
+            <h1 style={{ fontWeight: 900, fontSize: 'clamp(2.5rem, 6vw, 4rem)', margin: '0 0 10px 0', letterSpacing: '2px', textShadow: '0 0 30px rgba(46, 204, 113, 0.4)' }}>SPORTY</h1>
+            <p style={{ color: 'rgba(255,255,255,0.8)', fontSize: '1.1rem', fontWeight: 500, lineHeight: 1.4 }}>
               Hệ thống quản lý & đặt sân <br /><span style={{ color: 'var(--primary-neon)' }}>chuyên nghiệp nhất</span> Việt Nam.
             </p>
           </div>
@@ -82,12 +82,12 @@ const Auth = () => {
 
         {/* Right Section - Form */}
         <div className="auth-form-section">
-          <div className="mb-5">
-            <h2 style={{ fontWeight: 900, letterSpacing: '-2px', color: '#fff', fontSize: '2.8rem', marginBottom: '10px' }}>
+          <div className="mb-4 mb-md-5">
+            <h2 style={{ fontWeight: 900, letterSpacing: '-1px', color: '#fff', fontSize: 'clamp(1.8rem, 5vw, 2.8rem)', marginBottom: '10px' }}>
                {isLogin ? 'Đăng nhập' : 'Đăng ký'}
             </h2>
-            <div style={{ width: '50px', height: '4px', background: 'var(--primary-neon)', borderRadius: '2px', marginBottom: '20px' }}></div>
-            <p className="text-muted" style={{ fontSize: '0.95rem' }}>
+            <div style={{ width: '50px', height: '4px', background: 'var(--primary-neon)', borderRadius: '2px', marginBottom: '16px' }}></div>
+            <p className="text-muted" style={{ fontSize: '0.9rem' }}>
               Chào mừng bạn trở lại! Vui lòng điền thông tin bên dưới để tiếp tục.
             </p>
             {error && <div className="alert alert-danger p-2 small">{error}</div>}

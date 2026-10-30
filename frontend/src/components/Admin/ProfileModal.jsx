@@ -49,9 +49,9 @@ export default function ProfileModal({ onClose }) {
   const completion = [user.name, user.username, user.phone, user.email].filter(Boolean).length * 25;
 
   return (
-    <div className="fixed inset-0 z-[200] flex items-center justify-center bg-black/70 backdrop-blur-sm"
+    <div className="fixed inset-0 z-[200] flex items-center justify-center bg-black/70 backdrop-blur-sm p-4"
       onClick={e => { if (e.target === e.currentTarget) onClose(); }}>
-      <div className="bg-[#0f1523] border border-white/15 rounded-2xl shadow-2xl w-[480px] max-h-[90vh] overflow-y-auto">
+      <div className="bg-[#0f1523] border border-white/15 rounded-2xl shadow-2xl w-full max-w-[480px] max-h-[90vh] overflow-y-auto touch-scroll">
         {/* Header */}
         <div className="flex items-center justify-between px-6 py-4 border-b border-white/10">
           <h3 className="text-white font-bold text-base flex items-center gap-2">
