@@ -239,10 +239,11 @@ async function runPhase7Tests() {
     assert(resBranches.status === 200 && (Array.isArray(branchesData) || Array.isArray(branchesData.data)), 'Lấy danh sách chi nhánh qua Gateway thành công');
 
     // 2. Giữ chỗ sân thời gian thực (2-booking-service qua Port 5000)
+    const randDay = 10 + Math.floor(Math.random() * 18);
     const randHour = 10 + Math.floor(Math.random() * 8);
     const holdPayload = {
       fieldId: 1,
-      date: '2027-11-25',
+      date: `2028-03-${String(randDay).padStart(2, '0')}`,
       startTime: `${randHour}:00`,
       endTime: `${randHour + 1}:00`,
       userId: 10,
