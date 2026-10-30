@@ -49,7 +49,8 @@ async function postJSON(urlStr, data) {
 }
 
 export async function runConcurrencyTest() {
-  const testDate = '2026-11-20';
+  const randDay = 10 + Math.floor(Math.random() * 18);
+  const testDate = `2027-02-${String(randDay).padStart(2, '0')}`;
   const randomHour = Math.floor(Math.random() * 8) + 14;
   const startTime = `${String(randomHour).padStart(2, '0')}:00`;
   const endTime = `${String(randomHour + 1).padStart(2, '0')}:00`;
