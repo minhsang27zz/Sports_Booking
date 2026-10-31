@@ -163,8 +163,9 @@ const NAV_GROUPS = [
     items: [
       { id: 'overview', label: 'Tổng quan hệ thống', icon: BarChart2 },
       { id: 'bookings', label: 'Quản lý Đặt sân', icon: Calendar, badgeKey: 'pendingBookings' },
+      { id: 'promotions', label: 'Quản lý Mã giảm giá', icon: Tag, isNew: true },
       { id: 'qr-scanner', label: 'Quét QR Check-in', icon: QrCode },
-      { id: 'matchmaking', label: 'Ghép đội & Chia tiền', icon: Swords, isNew: true },
+      { id: 'matchmaking', label: 'Ghép đội & Chia tiền', icon: Swords },
     ],
   },
   {
@@ -172,7 +173,6 @@ const NAV_GROUPS = [
     items: [
       { id: 'branches', label: 'Chi nhánh cơ sở', icon: Store },
       { id: 'fields', label: 'Danh sách Sân bóng', icon: Layers },
-      { id: 'promotions', label: 'Mã giảm giá & Voucher', icon: Tag },
       { id: 'users', label: 'Khách hàng & ELO', icon: Users },
       { id: 'staff', label: 'Nhân sự trực sân', icon: UserCheck },
     ],
@@ -475,7 +475,7 @@ export default function Dashboard() {
                       )}
                       {item.isNew && (
                         <span className="ml-auto text-[9px] bg-emerald-500 text-slate-950 font-extrabold px-1.5 py-0.5 rounded">
-                          B1
+                          MỚI
                         </span>
                       )}
                       {item.isAIHub && (
@@ -609,6 +609,15 @@ export default function Dashboard() {
             >
               <RefreshCw size={13} className={refreshing ? 'animate-spin text-emerald-400' : 'text-slate-400'} />
               <span className="hidden md:inline">Làm mới</span>
+            </button>
+
+            {/* Quick Promotions / Voucher Manager Button */}
+            <button
+              onClick={() => setTab('promotions')}
+              className="hidden sm:flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/30 text-amber-300 text-xs font-semibold transition-all"
+            >
+              <Tag size={13} />
+              <span>Mã giảm giá</span>
             </button>
 
             {/* Quick Scan QR Button */}

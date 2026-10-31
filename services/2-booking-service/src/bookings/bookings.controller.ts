@@ -58,6 +58,20 @@ export class BookingsController {
     return this.bookingsService.getPaymentStatus(parseInt(id, 10));
   }
 
+  @Post('bookings/:id/apply-promotion')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'Áp dụng mã giảm giá trực tiếp tại trang Thanh toán giao dịch (Payment.jsx)' })
+  async applyPromotionToBooking(@Param('id') id: string, @Body() body: { code: string }) {
+    return this.bookingsService.applyPromotionToBooking(parseInt(id, 10), body?.code);
+  }
+
+  @Post('bookings/:id/remove-promotion')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'Gỡ mã giảm giá khỏi đơn đặt sân tại trang Thanh toán giao dịch (Payment.jsx)' })
+  async removePromotionFromBooking(@Param('id') id: string) {
+    return this.bookingsService.removePromotionFromBooking(parseInt(id, 10));
+  }
+
   @Post('payment/cancel-booking/:id')
   @HttpCode(200)
   @ApiOperation({ summary: 'Hủy đơn đặt sân khi khách hàng bấm Hủy trên trang Payment' })

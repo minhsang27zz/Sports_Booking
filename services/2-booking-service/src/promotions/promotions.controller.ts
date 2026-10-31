@@ -8,7 +8,7 @@ export class PromotionsController {
   constructor(private readonly promotionsService: PromotionsService) {}
 
   @Get('promotions')
-  @ApiOperation({ summary: 'Lấy danh sách các voucher khuyến mãi đang có hiệu lực' })
+  @ApiOperation({ summary: 'Lấy danh sách các voucher khuyến mãi đang có hiệu lực và còn lượt sử dụng' })
   @ApiResponse({ status: 200, description: 'Trả về { success: true, data: [...] }' })
   async getActivePromotions() {
     return this.promotionsService.getAllActivePromotions();
@@ -17,7 +17,7 @@ export class PromotionsController {
   @Post('promotions/apply')
   @HttpCode(200)
   @ApiOperation({ summary: 'Kiểm tra và áp dụng voucher giảm giá' })
-  @ApiResponse({ status: 200, description: 'Áp dụng thành công, trả về số tiền giảm và giá cuối' })
+  @ApiResponse({ status: 200, description: 'Áp dụng thành công, trả về số tiền giảm, giá cuối và số lượt còn lại' })
   async applyPromotion(@Body() body: { code: string; price?: number; originalPrice?: number }) {
     const price = body.originalPrice || body.price || 0;
     return this.promotionsService.applyPromotion(body.code, price);
@@ -37,13 +37,20 @@ export class PromotionsController {
 
   @Post('admin/promotions')
   @HttpCode(200)
-  @ApiOperation({ summary: 'Tạo mã khuyến mãi mới' })
+  @ApiOperation({ summary: 'Tạo / Phát hành mã khuyến mãi mới' })
   async createPromotion(@Body() body: any) {
     return this.promotionsService.createPromotion(body);
   }
 
+  @Post('admin/promotions/issue-batch')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'Phát hành hàng loạt mã giảm giá (Batch Voucher Issuance) có giới hạn số lượng' })
+  async issueBatchPromotions(@Body() body: any) {
+    return this.promotionsService.issueBatchPromotions(body);
+  }
+
   @Put('admin/promotions/:id')
-  @ApiOperation({ summary: 'Cập nhật mã khuyến mãi' })
+  @ApiOperation({ summary: 'Cập nhật mã khuyến mãi, giới hạn số lượng hoặc trạng thái phát hành' })
   async updatePromotion(@Param('id') id: string, @Body() body: any) {
     return this.promotionsService.updatePromotion(parseInt(id, 10), body);
   }

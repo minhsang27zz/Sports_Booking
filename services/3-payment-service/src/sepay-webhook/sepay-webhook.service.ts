@@ -178,6 +178,16 @@ export class SepayWebhookService {
     this.logger.log(`[SePay Simulate] 🚀 Bắt đầu mô phỏng thanh toán cho mã đơn: ${bookingCode}`);
 
     const simTransactionId = `SIM_${Date.now()}_${Math.floor(Math.random() * 1000)}`;
+    let transferAmount = 160000;
+    try {
+      const existing = await executeQuery<any>(
+        `SELECT amount FROM payments WHERE booking_code = @code`,
+        { code: { type: sql.NVarChar, value: bookingCode } }
+      );
+      if (existing.length > 0 && Number(existing[0].amount) > 0) {
+        transferAmount = Number(existing[0].amount);
+      }
+    } catch {}
 
     const simPayload = {
       id: simTransactionId,
@@ -186,8 +196,8 @@ export class SepayWebhookService {
       accountNumber: '270320057979',
       subAccount: null,
       transferType: 'in',
-      transferAmount: 160000,
-      accumulated: 160000,
+      transferAmount,
+      accumulated: transferAmount,
       code: null,
       content: `${bookingCode} chuyen tien thue san`,
       referenceCode: simTransactionId,

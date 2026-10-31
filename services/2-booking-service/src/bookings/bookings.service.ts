@@ -79,14 +79,20 @@ export class BookingsService {
       finalPrice = Number(fieldInfo.price_per_hour);
     }
 
+    const originalPrice = finalPrice;
+    let discountAmount = 0;
+    let appliedPromoCode: string | null = null;
+
     // 3. Xử lý khuyến mãi nếu có
     let promotionId: number | null = null;
     if (promoCode) {
       try {
-        const promoRes = await this.promotionsService.applyPromotion(promoCode, finalPrice);
+        const promoRes = await this.promotionsService.applyPromotion(promoCode, originalPrice);
         if (promoRes.valid) {
           promotionId = promoRes.promotionId;
-          finalPrice = promoRes.finalPrice;
+          appliedPromoCode = promoRes.code;
+          discountAmount = Number(promoRes.discountAmount || 0);
+          finalPrice = Number(promoRes.finalPrice);
         }
       } catch (err: any) {
         this.logger.warn(`Không áp dụng được mã khuyến mãi ${promoCode}: ${err.message}`);
@@ -142,24 +148,27 @@ export class BookingsService {
     // 7. Chèn vào CSDL bảng bookings
     const insertResult = await executeQuery(`
       INSERT INTO bookings (
-        user_id, field_id, promotion_id, booking_code, booking_date, start_time, end_time,
-        total_price, booking_status, status, payment_status, payment_method,
+        user_id, field_id, promotion_id, promo_code, booking_code, booking_date, start_time, end_time,
+        original_price, discount_amount, total_price, booking_status, status, payment_status, payment_method,
         customer_name, customer_phone, field_name, branch_name, notes, created_at, updated_at
       )
       OUTPUT INSERTED.id
       VALUES (
-        @userId, @fieldId, @promoId, @bookingCode, @date, CAST(@startTime AS TIME), CAST(@endTime AS TIME),
-        @totalPrice, N'Chờ thanh toán', 'pending', 'pending_payment', N'QR_BANKING',
+        @userId, @fieldId, @promoId, @promoCode, @bookingCode, @date, CAST(@startTime AS TIME), CAST(@endTime AS TIME),
+        @originalPrice, @discountAmount, @totalPrice, N'Chờ thanh toán', 'pending', 'pending_payment', N'QR_BANKING',
         @customerName, @customerPhone, @fieldName, @branchName, @notes, GETDATE(), GETDATE()
       )
     `, {
       userId: { type: sql.Int, value: userId || 1 },
       fieldId: { type: sql.Int, value: fieldId },
       promoId: { type: sql.Int, value: promotionId },
+      promoCode: { type: sql.NVarChar, value: appliedPromoCode },
       bookingCode: { type: sql.NVarChar, value: bookingCode },
       date: { type: sql.Date, value: date },
       startTime: { type: sql.NVarChar, value: startTime },
       endTime: { type: sql.NVarChar, value: endTime },
+      originalPrice: { type: sql.Decimal(10, 2), value: originalPrice },
+      discountAmount: { type: sql.Decimal(10, 2), value: discountAmount },
       totalPrice: { type: sql.Decimal(10, 2), value: finalPrice },
       customerName: { type: sql.NVarChar, value: customerName || null },
       customerPhone: { type: sql.NVarChar, value: customerPhone || null },
@@ -169,6 +178,11 @@ export class BookingsService {
     });
 
     const bookingId = insertResult[0]?.id;
+
+    // Tăng bộ đếm sử dụng nếu có áp dụng mã khuyến mãi
+    if (promotionId) {
+      await this.promotionsService.incrementUsage(promotionId);
+    }
 
     // 8. Cập nhật booking_holds thành confirmed nếu có holdToken
     if (holdToken) {
@@ -184,6 +198,9 @@ export class BookingsService {
       fieldId,
       userId: userId || 1,
       totalPrice: finalPrice,
+      originalPrice,
+      discountAmount,
+      promoCode: appliedPromoCode,
       date,
       startTime: startTime.slice(0, 5),
       endTime: endTime.slice(0, 5),
@@ -206,6 +223,10 @@ export class BookingsService {
       message: 'Đặt sân thành công! Chuyển sang thanh toán.',
       bookingId,
       bookingCode,
+      originalPrice,
+      discountAmount,
+      finalPrice,
+      promoCode: appliedPromoCode,
       booking: {
         id: bookingId,
         booking_code: bookingCode,
@@ -214,6 +235,9 @@ export class BookingsService {
         booking_date: date,
         start_time: startTime.slice(0, 5),
         end_time: endTime.slice(0, 5),
+        original_price: originalPrice,
+        discount_amount: discountAmount,
+        promo_code: appliedPromoCode,
         total_price: finalPrice,
         booking_status: 'Chờ thanh toán',
         status: 'pending',
@@ -354,7 +378,8 @@ export class BookingsService {
    */
   async getPaymentStatus(bookingId: number) {
     const rows = await executeQuery(`
-      SELECT id, booking_code, payment_status, booking_status, status, total_price, paid_at,
+      SELECT id, booking_code, payment_status, booking_status, status,
+             original_price, discount_amount, promo_code, promotion_id, total_price, paid_at,
              field_name, booking_date, start_time, end_time
       FROM bookings
       WHERE id = @id
@@ -372,8 +397,140 @@ export class BookingsService {
       booking_status: b.booking_status,
       status: b.status,
       payment_status: b.payment_status,
-      total_price: b.total_price,
+      original_price: b.original_price ? Number(b.original_price) : Number(b.total_price),
+      discount_amount: b.discount_amount ? Number(b.discount_amount) : 0,
+      promo_code: b.promo_code || null,
+      promotion_id: b.promotion_id || null,
+      total_price: Number(b.total_price),
       paid_at: b.paid_at,
+    };
+  }
+
+  /**
+   * Áp dụng Mã giảm giá trực tiếp tại màn hình Thanh toán giao dịch (Payment.jsx)
+   */
+  async applyPromotionToBooking(bookingId: number, code: string) {
+    const rows = await executeQuery(`
+      SELECT id, booking_code, promotion_id, promo_code, original_price, discount_amount, total_price, payment_status
+      FROM bookings
+      WHERE id = @id
+    `, { id: { type: sql.Int, value: bookingId } });
+
+    if (!rows.length) {
+      throw new NotFoundException('Không tìm thấy đơn đặt sân!');
+    }
+
+    const b = rows[0];
+    if (b.payment_status === 'paid') {
+      throw new BadRequestException('Đơn đặt sân này đã thanh toán thành công, không thể thay đổi mã giảm giá!');
+    }
+
+    const basePrice =
+      b.original_price && Number(b.original_price) > 0
+        ? Number(b.original_price)
+        : Number(b.total_price || 0) + Number(b.discount_amount || 0);
+
+    // Kiểm tra tính hợp lệ và số lượng phát hành của mã giảm giá
+    const promoRes = await this.promotionsService.applyPromotion(code, basePrice);
+
+    // Nếu trước đó đơn đã áp 1 mã khác, hoàn lại lượt cho mã cũ
+    if (b.promotion_id && Number(b.promotion_id) !== Number(promoRes.promotionId)) {
+      await this.promotionsService.decrementUsage(Number(b.promotion_id));
+    }
+
+    // Nếu áp mã mới, tăng lượt sử dụng
+    if (Number(b.promotion_id) !== Number(promoRes.promotionId)) {
+      await this.promotionsService.incrementUsage(Number(promoRes.promotionId));
+    }
+
+    await executeQuery(`
+      UPDATE bookings SET
+        promotion_id = @promoId,
+        promo_code = @promoCode,
+        original_price = @origPrice,
+        discount_amount = @discountAmt,
+        total_price = @finalPrice,
+        updated_at = GETDATE()
+      WHERE id = @id
+    `, {
+      id: { type: sql.Int, value: bookingId },
+      promoId: { type: sql.Int, value: promoRes.promotionId },
+      promoCode: { type: sql.NVarChar, value: promoRes.code },
+      origPrice: { type: sql.Decimal(10, 2), value: basePrice },
+      discountAmt: { type: sql.Decimal(10, 2), value: promoRes.discountAmount },
+      finalPrice: { type: sql.Decimal(10, 2), value: promoRes.finalPrice },
+    });
+
+    return {
+      success: true,
+      bookingId: b.id,
+      bookingCode: b.booking_code,
+      promotionId: promoRes.promotionId,
+      promoCode: promoRes.code,
+      description: promoRes.description,
+      discountPercentage: promoRes.discountPercentage,
+      originalPrice: basePrice,
+      discountAmount: promoRes.discountAmount,
+      finalPrice: promoRes.finalPrice,
+      usageLimit: promoRes.usageLimit,
+      remainingCount:
+        promoRes.remainingCount !== null && promoRes.remainingCount !== undefined
+          ? Math.max(0, Number(promoRes.remainingCount) - (Number(b.promotion_id) === Number(promoRes.promotionId) ? 0 : 1))
+          : null,
+      message: promoRes.message,
+    };
+  }
+
+  /**
+   * Gỡ Mã giảm giá khỏi đơn đang chờ thanh toán (Payment.jsx)
+   */
+  async removePromotionFromBooking(bookingId: number) {
+    const rows = await executeQuery(`
+      SELECT id, booking_code, promotion_id, promo_code, original_price, discount_amount, total_price, payment_status
+      FROM bookings
+      WHERE id = @id
+    `, { id: { type: sql.Int, value: bookingId } });
+
+    if (!rows.length) {
+      throw new NotFoundException('Không tìm thấy đơn đặt sân!');
+    }
+
+    const b = rows[0];
+    if (b.payment_status === 'paid') {
+      throw new BadRequestException('Đơn đặt sân đã thanh toán, không thể gỡ mã giảm giá!');
+    }
+
+    const basePrice =
+      b.original_price && Number(b.original_price) > 0
+        ? Number(b.original_price)
+        : Number(b.total_price || 0) + Number(b.discount_amount || 0);
+
+    if (b.promotion_id) {
+      await this.promotionsService.decrementUsage(Number(b.promotion_id));
+    }
+
+    await executeQuery(`
+      UPDATE bookings SET
+        promotion_id = NULL,
+        promo_code = NULL,
+        original_price = @origPrice,
+        discount_amount = 0,
+        total_price = @origPrice,
+        updated_at = GETDATE()
+      WHERE id = @id
+    `, {
+      id: { type: sql.Int, value: bookingId },
+      origPrice: { type: sql.Decimal(10, 2), value: basePrice },
+    });
+
+    return {
+      success: true,
+      bookingId: b.id,
+      bookingCode: b.booking_code,
+      originalPrice: basePrice,
+      discountAmount: 0,
+      finalPrice: basePrice,
+      message: 'Đã gỡ mã giảm giá và khôi phục số tiền thanh toán gốc.',
     };
   }
 
@@ -399,7 +556,7 @@ export class BookingsService {
    * Hủy đơn đặt sân (Admin hoặc Khách hủy ở trang Payment)
    */
   async cancelBooking(id: number) {
-    const rows = await executeQuery('SELECT field_id, booking_date, start_time, end_time FROM bookings WHERE id = @id', {
+    const rows = await executeQuery('SELECT field_id, promotion_id, payment_status, booking_date, start_time, end_time FROM bookings WHERE id = @id', {
       id: { type: sql.Int, value: id },
     });
 
@@ -414,6 +571,9 @@ export class BookingsService {
 
     if (rows.length > 0) {
       const b = rows[0];
+      if (b.promotion_id && b.payment_status !== 'paid') {
+        await this.promotionsService.decrementUsage(Number(b.promotion_id));
+      }
       const dateStr = b.booking_date instanceof Date ? b.booking_date.toISOString().slice(0, 10) : String(b.booking_date);
       const startStr = typeof b.start_time === 'string' ? b.start_time.slice(0, 5) : '00:00';
       const endStr = typeof b.end_time === 'string' ? b.end_time.slice(0, 5) : '00:00';
