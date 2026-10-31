@@ -103,6 +103,11 @@ const Navbar = () => {
                       <Link onClick={() => setIsMenuOpen(false)} className={`nav-link ${location.pathname.startsWith('/fields') ? 'active' : ''}`} to="/fields">{t('nav.fields')}</Link>
                     </li>
                     <li className="nav-item">
+                      <Link onClick={() => setIsMenuOpen(false)} className={`nav-link ${location.pathname.startsWith('/matchmaking') ? 'active' : ''}`} to="/matchmaking">
+                        🤝 Ghép Đội
+                      </Link>
+                    </li>
+                    <li className="nav-item">
                       <Link onClick={() => setIsMenuOpen(false)} className={`nav-link ${location.pathname === '/contact' ? 'active' : ''}`} to="/contact">{t('nav.contact')}</Link>
                     </li>
                   </>

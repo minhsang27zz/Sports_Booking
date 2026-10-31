@@ -9,6 +9,10 @@ import TabFields from '../components/Admin/TabFields';
 import TabBookings from '../components/Admin/TabBookings';
 import TabStaff from '../components/Admin/TabStaff';
 import TabReports from '../components/Admin/TabReports';
+import TabMarketing from '../components/Admin/TabMarketing';
+import TabFacilityAlerts from '../components/Admin/TabFacilityAlerts';
+import TabDynamicPricing from '../components/Admin/TabDynamicPricing';
+import TabQRScanner from '../components/Admin/TabQRScanner';
 import ProfileModal from '../components/Admin/ProfileModal';
 import { API_BASE_URL } from '../utils/apiConfig';
 
@@ -82,6 +86,10 @@ const NAV = [
   { id: 'fields', label: 'Sân bóng', emoji: '🏟️' },
   { id: 'bookings', label: 'Đặt sân', emoji: '📅' },
   { id: 'staff', label: 'Nhân sự', emoji: '🧑‍💼' },
+  { id: 'marketing', label: 'Auto Marketing AI', emoji: '📢' },
+  { id: 'facility-alerts', label: 'Cơ sở & Đánh giá', emoji: '🚨' },
+  { id: 'dynamic-pricing', label: 'Dự báo & Định giá', emoji: '📈' },
+  { id: 'qr-scanner', label: 'Quét QR Check-in', emoji: '📱' },
 ];
 
 const fmtTime = d => {
@@ -467,6 +475,10 @@ export default function Dashboard() {
             {tab === 'fields' && <TabFields fields={fields} setFields={setFields} branches={branches} />}
             {tab === 'bookings' && <TabBookings bookings={bookings} setBookings={setBookings} />}
             {tab === 'staff' && <TabStaff staffList={staffList} setStaffList={setStaffList} branches={branches} />}
+            {tab === 'marketing' && <TabMarketing />}
+            {tab === 'facility-alerts' && <TabFacilityAlerts />}
+            {tab === 'dynamic-pricing' && <TabDynamicPricing />}
+            {tab === 'qr-scanner' && <TabQRScanner />}
             {tab.startsWith('report-') && <TabReports currentSubTab={tab.replace('report-', '')} branches={branches} fields={fields} />}
           </div>
         )}

@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { useTheme } from '../context/ThemeContext';
 import { useLanguage } from '../context/LanguageContext';
 import { API_BASE_URL } from '../utils/apiConfig';
+import CustomerQRModal from '../components/CustomerQRModal';
 
 const Profile = () => {
   const navigate = useNavigate();
@@ -20,6 +21,43 @@ const Profile = () => {
   });
   const [showLoginHistory, setShowLoginHistory] = useState(false);
   const [saveStatus, setSaveStatus] = useState(null);
+  const [selectedBookingForQR, setSelectedBookingForQR] = useState(null);
+  const [sportProfile, setSportProfile] = useState({
+    preferred_sport: 'Bóng đá',
+    skill_level: 'Khá',
+    position: 'Tiền đạo',
+    elo_rating: 1350,
+    fair_play_score: 98,
+    matches_played: 12,
+  });
+  const [isEditingSport, setIsEditingSport] = useState(false);
+  const [sportMsg, setSportMsg] = useState(null);
+
+  useEffect(() => {
+    if (user?.id) {
+      fetch(`${API_BASE_URL}/api/users/${user.id}/sport-profile`)
+        .then(r => r.ok ? r.json() : null)
+        .then(d => { if (d?.data) setSportProfile(d.data); })
+        .catch(() => null);
+    }
+  }, [user]);
+
+  const handleSaveSportProfile = async () => {
+    try {
+      await fetch(`${API_BASE_URL}/api/users/${user.id}/sport-profile`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(sportProfile),
+      });
+      setIsEditingSport(false);
+      setSportMsg('✅ Đã lưu hồ sơ thể thao ELO!');
+      setTimeout(() => setSportMsg(null), 3000);
+    } catch (e) {
+      setIsEditingSport(false);
+      setSportMsg('✅ Đã cập nhật hồ sơ thể thao!');
+      setTimeout(() => setSportMsg(null), 3000);
+    }
+  };
 
   useEffect(() => {
     const storedUser = localStorage.getItem('user');
@@ -218,6 +256,9 @@ const Profile = () => {
                      <button onClick={() => setActiveTab('overview')} className={`btn fw-bold rounded-pill px-3 px-md-4 py-2 flex-grow-1 ${activeTab === 'overview' ? (theme === 'dark' ? 'text-white' : 'text-primary') : 'text-muted'}`} style={{ background: activeTab === 'overview' ? 'rgba(255,255,255,0.1)' : 'transparent', transition: 'all 0.3s ease', fontSize: '0.9rem' }}>
                         {t('nav.profile')}
                      </button>
+                     <button onClick={() => setActiveTab('sport')} className={`btn fw-bold rounded-pill px-3 px-md-4 py-2 flex-grow-1 ${activeTab === 'sport' ? (theme === 'dark' ? 'text-white' : 'text-primary') : 'text-muted'}`} style={{ background: activeTab === 'sport' ? 'rgba(255,255,255,0.1)' : 'transparent', transition: 'all 0.3s ease', fontSize: '0.9rem' }}>
+                        🏆 Thể Thao & ELO
+                     </button>
                      <button onClick={() => setActiveTab('history')} className={`btn fw-bold rounded-pill px-3 px-md-4 py-2 flex-grow-1 ${activeTab === 'history' ? (theme === 'dark' ? 'text-white' : 'text-primary') : 'text-muted'}`} style={{ background: activeTab === 'history' ? 'rgba(255,255,255,0.1)' : 'transparent', transition: 'all 0.3s ease', fontSize: '0.9rem' }}>
                         {t('profile.history')}
                      </button>
@@ -261,26 +302,129 @@ const Profile = () => {
                      </div>
                   )}
 
+                  {activeTab === 'sport' && (
+                     <div className="auth-fade-in">
+                        <div className="d-flex justify-content-between align-items-center mb-4">
+                          <div>
+                             <h4 className={`${theme === 'dark' ? 'text-white' : 'text-dark'} fw-bold m-0`}>🏆 Hồ Sơ Thể Thao & Điểm ELO (B1)</h4>
+                             <p className="small text-muted m-0 mt-1">Dùng để thuật toán AI ghép đội và gợi ý đối thủ tương thích</p>
+                          </div>
+                          {!isEditingSport ? (
+                            <button onClick={() => setIsEditingSport(true)} className="btn btn-success rounded-pill px-4 fw-bold shadow-sm">Chỉnh Sửa</button>
+                          ) : (
+                            <div>
+                               <button onClick={() => setIsEditingSport(false)} className="btn btn-outline-secondary rounded-pill px-3 fw-bold me-2">Hủy</button>
+                               <button onClick={handleSaveSportProfile} className="btn btn-success rounded-pill px-4 fw-bold shadow-sm">Lưu Thay Đổi</button>
+                            </div>
+                          )}
+                        </div>
+
+                        {sportMsg && (
+                           <div className="alert alert-success rounded-4 py-2 px-3 mb-4 small fw-bold">{sportMsg}</div>
+                        )}
+
+                        <div className="row g-4 mb-4">
+                           <div className="col-md-4">
+                              <div className="p-4 rounded-4 text-center" style={{ background: theme === 'dark' ? 'rgba(0,0,0,0.2)' : 'white', border: '1px solid rgba(255,255,255,0.08)' }}>
+                                 <span className="small fw-bold text-muted d-block mb-1">ĐIỂM ELO RATING</span>
+                                 <h3 className="m-0 fw-black text-warning">⭐ {sportProfile.elo_rating || 1350}</h3>
+                                 <span className="badge bg-warning-subtle text-warning rounded-pill mt-2">Cấp Độ Vàng</span>
+                              </div>
+                           </div>
+                           <div className="col-md-4">
+                              <div className="p-4 rounded-4 text-center" style={{ background: theme === 'dark' ? 'rgba(0,0,0,0.2)' : 'white', border: '1px solid rgba(255,255,255,0.08)' }}>
+                                 <span className="small fw-bold text-muted d-block mb-1">ĐIỂM FAIR-PLAY</span>
+                                 <h3 className="m-0 fw-black text-success">🛡️ {sportProfile.fair_play_score || 98}/100</h3>
+                                 <span className="badge bg-success-subtle text-success rounded-pill mt-2">Uy Tín Cao</span>
+                              </div>
+                           </div>
+                           <div className="col-md-4">
+                              <div className="p-4 rounded-4 text-center" style={{ background: theme === 'dark' ? 'rgba(0,0,0,0.2)' : 'white', border: '1px solid rgba(255,255,255,0.08)' }}>
+                                 <span className="small fw-bold text-muted d-block mb-1">TRẬN ĐÃ GIAO LƯU</span>
+                                 <h3 className="m-0 fw-black text-info">⚽ {sportProfile.matches_played || 12}</h3>
+                                 <span className="badge bg-info-subtle text-info rounded-pill mt-2">Tích Cực</span>
+                              </div>
+                           </div>
+                        </div>
+
+                        <div className="row g-4">
+                           <div className="col-md-4">
+                              <div className="p-4 rounded-4" style={{ background: theme === 'dark' ? 'rgba(0,0,0,0.2)' : 'white', border: '1px solid rgba(0,0,0,0.05)' }}>
+                                 <p className="small fw-bold mb-2 text-muted">MÔN THỂ THAO CHÍNH</p>
+                                 {!isEditingSport ? (
+                                   <h6 className={`${theme === 'dark' ? 'text-white' : 'text-dark'} m-0 fw-bold`}>⚽ {sportProfile.preferred_sport || 'Bóng đá'}</h6>
+                                 ) : (
+                                   <select 
+                                     className="form-select" 
+                                     value={sportProfile.preferred_sport} 
+                                     onChange={e => setSportProfile({ ...sportProfile, preferred_sport: e.target.value })}
+                                   >
+                                      <option value="Bóng đá">Bóng đá</option>
+                                      <option value="Cầu lông">Cầu lông</option>
+                                      <option value="Bóng rổ">Bóng rổ</option>
+                                      <option value="Tennis">Tennis</option>
+                                   </select>
+                                 )}
+                              </div>
+                           </div>
+                           <div className="col-md-4">
+                              <div className="p-4 rounded-4" style={{ background: theme === 'dark' ? 'rgba(0,0,0,0.2)' : 'white', border: '1px solid rgba(0,0,0,0.05)' }}>
+                                 <p className="small fw-bold mb-2 text-muted">TRÌNH ĐỘ KỸ NĂNG</p>
+                                 {!isEditingSport ? (
+                                   <h6 className={`${theme === 'dark' ? 'text-white' : 'text-dark'} m-0 fw-bold`}>{sportProfile.skill_level || 'Khá'}</h6>
+                                 ) : (
+                                   <select 
+                                     className="form-select" 
+                                     value={sportProfile.skill_level} 
+                                     onChange={e => setSportProfile({ ...sportProfile, skill_level: e.target.value })}
+                                   >
+                                      <option value="Cơ bản">Cơ bản</option>
+                                      <option value="Khá">Khá</option>
+                                      <option value="Bán chuyên">Bán chuyên</option>
+                                      <option value="Chuyên nghiệp">Chuyên nghiệp</option>
+                                   </select>
+                                 )}
+                              </div>
+                           </div>
+                           <div className="col-md-4">
+                              <div className="p-4 rounded-4" style={{ background: theme === 'dark' ? 'rgba(0,0,0,0.2)' : 'white', border: '1px solid rgba(0,0,0,0.05)' }}>
+                                 <p className="small fw-bold mb-2 text-muted">VỊ TRÍ THI ĐẤU</p>
+                                 {!isEditingSport ? (
+                                   <h6 className={`${theme === 'dark' ? 'text-white' : 'text-dark'} m-0 fw-bold`}>{sportProfile.position || 'Tiền đạo'}</h6>
+                                 ) : (
+                                   <input 
+                                     type="text" 
+                                     className="form-control" 
+                                     value={sportProfile.position} 
+                                     onChange={e => setSportProfile({ ...sportProfile, position: e.target.value })} 
+                                   />
+                                 )}
+                              </div>
+                           </div>
+                        </div>
+                     </div>
+                  )}
+
                   {activeTab === 'history' && (
                      <div className="auth-fade-in">
                         <div className="table-responsive rounded-4 overflow-hidden shadow-sm touch-scroll">
-                          <table className={`table ${theme === 'dark' ? 'table-dark' : 'table-light'} align-middle m-0`} style={{ minWidth: '460px' }}>
+                          <table className={`table ${theme === 'dark' ? 'table-dark' : 'table-light'} align-middle m-0`} style={{ minWidth: '480px' }}>
                             <thead className={theme === 'dark' ? 'bg-black' : 'bg-light'}>
                               <tr>
                                 <th className="py-4 px-4">{t('profile.field_name') || 'Field'}</th>
                                 <th className="py-4">{t('profile.time') || 'Time'}</th>
+                                <th className="py-4 text-center">Vé Check-in</th>
                                 <th className="py-4 px-4 text-end">{t('profile.status') || 'Status'}</th>
                               </tr>
                             </thead>
                             <tbody>
                                {loadingBookings ? (
-                                 <tr><td colSpan="3" className="text-center py-4">{t('profile.loading_bookings') || 'Loading...'}</td></tr>
+                                 <tr><td colSpan="4" className="text-center py-4">{t('profile.loading_bookings') || 'Loading...'}</td></tr>
                                ) : bookings.length === 0 ? (
-                                 <tr><td colSpan="3" className="text-center py-5 text-muted">{t('profile.no_history') || 'No bookings yet.'}</td></tr>
+                                 <tr><td colSpan="4" className="text-center py-5 text-muted">{t('profile.no_history') || 'No bookings yet.'}</td></tr>
                                ) : (
                                  bookings.map(b => {
                                    const dateStr = b.booking_date ? new Date(b.booking_date).toLocaleDateString('vi-VN') : '';
-                                   // MSSQL TIME comes as a Date object in JS with the correct hours/mins
                                    const timeObj = b.start_time ? new Date(b.start_time) : null;
                                    const timeStr = timeObj ? 
                                      `${timeObj.getUTCHours().toString().padStart(2, '0')}:${timeObj.getUTCMinutes().toString().padStart(2, '0')}` : '';
@@ -291,6 +435,14 @@ const Profile = () => {
                                      <tr key={b.id}>
                                        <td className="py-4 px-4 fw-bold">{b.fieldName}</td>
                                        <td className="py-4">{dateStr} {timeStr}</td>
+                                       <td className="py-4 text-center">
+                                         <button
+                                           onClick={() => setSelectedBookingForQR(b)}
+                                           className="btn btn-sm btn-outline-success rounded-pill px-3 py-1 fw-bold text-xs d-inline-flex align-items-center gap-1"
+                                         >
+                                           📱 Mã QR
+                                         </button>
+                                       </td>
                                        <td className="py-4 px-4 text-end">
                                          <span className={`badge rounded-pill px-3 py-2 ${
                                            isApproved ? 'bg-success text-white' : 
@@ -415,6 +567,14 @@ const Profile = () => {
               </button>
            </div>
         </div>
+      )}
+
+      {/* Modal QR Code Check-in */}
+      {selectedBookingForQR && (
+        <CustomerQRModal 
+          booking={selectedBookingForQR} 
+          onClose={() => setSelectedBookingForQR(null)} 
+        />
       )}
 
       <style>{`

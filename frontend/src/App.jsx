@@ -8,6 +8,8 @@ import Contact from './pages/Contact';
 import Payment from './pages/Payment';
 import Dashboard from './pages/Dashboard';
 import Profile from './pages/Profile';
+import Matchmaking from './pages/Matchmaking';
+import FloatingChatWidget from './components/FloatingChatWidget';
 
 import { useTheme } from './context/ThemeContext';
 
@@ -100,8 +102,12 @@ function App() {
           <Route path="/payment" element={<Payment />} />
           <Route path="/dashboard" element={<Dashboard />} />
           <Route path="/profile" element={<Profile />} />
+          <Route path="/matchmaking" element={<Matchmaking />} />
         </Routes>
       </div>
+
+      {/* Floating AI Booking & Voice Assistant Widget */}
+      {!isDashboard && <FloatingChatWidget />}
     </div>
   );
 }
