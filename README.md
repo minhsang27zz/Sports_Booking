@@ -508,6 +508,180 @@ node datasets-and-tests/automated-tests/test_phase9_extensions.mjs
 
 ---
 
+## 🚀 Lộ trình Nâng cấp Giao diện Frontend (Frontend Upgrade Roadmap)
+
+Hệ thống Backend Microservices, Trí tuệ nhân tạo (AI/ML) cục bộ và Central API Gateway tại Port 5000 đã hoàn tất **100% chức năng Nhóm A (Cốt lõi) và Nhóm B (Mở rộng)**. Nhằm chuyển hóa toàn bộ sức mạnh phân tán này lên giao diện tương tác người dùng (`frontend/`) một cách bài bản, an toàn và trực quan, lộ trình nâng cấp giao diện được chuẩn hóa thành **08 Phân hệ chiến lược (Phases F1 – F8)**:
+
+### 🗺️ Sơ đồ Kiến trúc Điều hướng & Trải nghiệm Người dùng Nâng cấp
+
+```mermaid
+flowchart TD
+    subgraph Portal["Cổng Người Dùng & Khách Hàng (Customer Experience)"]
+        F1_UI["F1. Trang Ghép Đội & Kèo Giao Lưu<br/>(/matchmaking)"]
+        F2_UI["F2. Widget Đặt Sân Bằng Giọng Nói<br/>(Local Whisper Mic UI)"]
+        F7_UI["F7. Bong Bóng Trợ Lý AI Đặt Sân<br/>(Floating AI Chat Widget)"]
+        F6_User["F6. Thẻ Vé & Mã QR Check-in<br/>(/profile/my-bookings)"]
+        F1_Profile["F1. Hồ Sơ ELO & Thể Thao<br/>(/profile)"]
+    end
+
+    subgraph StaffPortal["Cổng Nhân Viên Điểm Danh (Staff Portal)"]
+        F6_Staff["F6. Trình Quét Camera QR Check-in<br/>(/staff/qr-scanner)"]
+    end
+
+    subgraph AdminPortal["Cổng Quản Trị Trung Tâm (Admin Dashboard Hub)"]
+        F3_UI["F3. Quản Trị Auto Marketing & Voucher<br/>(Tab Auto Marketing)"]
+        F4_UI["F4. Giám Sát Cơ Sở Vật Chất & Phản Hồi AI<br/>(Tab Facility Alerts)"]
+        F5_UI["F5. Bản Đồ Nhiệt Dự Báo & Định Giá Động<br/>(Tab Dynamic Pricing)"]
+    end
+
+    subgraph Gateway["Central API Gateway (Port 5000)"]
+        GW["Định tuyến bảo mật, JWT RBAC & Rate Limiting"]
+    end
+
+    Portal --> GW
+    StaffPortal --> GW
+    AdminPortal --> GW
+
+    subgraph BackendServices["Tầng 04 Microservices Độc Lập"]
+        S1["1-Identity-Catalog Service (Port 5001)<br/>Hồ sơ ELO, Kèo ghép đội, Chia tiền"]
+        S2["2-Booking Service (Port 5002)<br/>Giữ chỗ 10p, Khóa giá, QR Token 1 lần"]
+        S3["3-Payment Service (Port 5003)<br/>VietQR động, Webhook SePay"]
+        S4["4-AI Service (Port 5004)<br/>Local Whisper STT, Ollama LLM, ML Pricing"]
+    end
+
+    GW --> S1
+    GW --> S2
+    GW --> S3
+    GW --> S4
+```
+
+---
+
+### 📋 Chi tiết 08 Phân hệ Nâng cấp Frontend
+
+#### 🤝 1. Phân hệ F1: Ghép đội Thông minh & Chia tiền sân Tự động (Smart Matchmaking & Split Bill UI - B1)
+* **Vị trí tích hợp**: Thêm mục **"Ghép đội"** trên Navbar chính (`/matchmaking`) và mục **"Hồ sơ thể thao"** trong trang cá nhân (`/profile`).
+* **Các thành phần giao diện (UI Components)**:
+  * `MatchmakingList.jsx`: Hiển thị danh sách các bài đăng tìm đối thủ, có bộ lọc theo môn thể thao (Bóng đá, Cầu lông, Bóng rổ, Tennis), khu vực/chi nhánh và thời gian thi đấu.
+  * `MatchmakingCard.jsx`: Thẻ hiển thị kèo đấu với thông tin chủ kèo, địa điểm sân, giờ đá, số slot còn trống và huy hiệu ELO yêu cầu.
+  * `CreateMatchModal.jsx`: Modal cho phép người dùng đăng tin tìm bạn chơi, chọn sân đã đặt, đặt số người tối đa và nút gạt **"Bật chia đều tiền sân"** (`split_bill_enabled`).
+  * `SplitBillModal.jsx`: Modal popup hiển thị bảng phân bổ chi phí chi tiết (ví dụ: Tổng 320.000đ $\div$ 4 người = 80.000đ/người), danh sách người tham gia và trạng thái đóng tiền.
+  * `RecommendedMatchesWidget.jsx`: Khung gợi ý các kèo giao lưu phù hợp nhất với người dùng dựa trên thuật toán tích hợp ELO Rating, khoảng cách Haversine và điểm Fair-play.
+  * `SportProfileTab.jsx`: Cho phép người dùng cập nhật môn thể thao yêu thích, vị trí sở trường (Tiền đạo, Thủ môn, Đánh đơn, Đánh đôi), độ tuổi và tự động đồng bộ điểm ELO.
+* **REST API kết nối qua Gateway**:
+  * `GET /api/matchmaking`
+  * `POST /api/matchmaking`
+  * `POST /api/matchmaking/:id/join`
+  * `GET /api/matchmaking/:id/split-bill`
+  * `GET /api/matchmaking/recommendations/:userId`
+  * `GET /api/matchmaking/profile/:userId` & `PUT /api/matchmaking/profile/:userId`
+
+---
+
+#### 🎙️ 2. Phân hệ F2: Đặt sân bằng Giọng nói Tiếng Việt Cục bộ (Local Whisper Voice Booking Widget - B2)
+* **Vị trí tích hợp**: Nút Micro nổi bật tại thanh tìm kiếm trang chủ (`/`), trang danh sách sân (`/fields`) và tích hợp trong cửa sổ Trợ lý AI.
+* **Các thành phần giao diện (UI Components)**:
+  * `VoiceBookingButton.jsx`: Nút kích hoạt thu âm một chạm sử dụng Web Audio API (MediaRecorder) thu giọng nói người dùng với định dạng `.webm`/`.wav`.
+  * `AudioWaveformVisualizer.jsx`: Hiệu ứng sóng âm thanh động phát sáng neon khi người dùng đang nói để tăng trải nghiệm thị giác.
+  * `VoiceBookingConfirmModal.jsx`: Hộp thoại xem trước kết quả sau khi Local Whisper STT chuyển đổi giọng nói thành văn bản tiếng Việt và LLM trích xuất thực thể (Môn, Chi nhánh, Khung giờ, Ngày). Người dùng chỉ cần bấm nút *"Xác nhận giữ sân"* để chuyển tiếp thanh toán an toàn.
+* **REST API kết nối qua Gateway**:
+  * `POST /api/ai/stt/transcribe` (Whisper xử lý giọng nói cục bộ < 300ms)
+  * `POST /api/ai/stt/voice-booking` (Nối trực tiếp giọng nói vào AI Agent)
+
+---
+
+#### 📢 3. Phân hệ F3: Quản trị Tiếp thị Tự động & Phê duyệt Voucher AI (Auto Marketing Admin Panel - B2)
+* **Vị trí tích hợp**: Thêm Tab mới **"Auto Marketing AI"** trên thanh Sidebar của Dashboard Quản trị viên (`/dashboard`).
+* **Các thành phần giao diện (UI Components)**:
+  * `TabMarketingCampaigns.jsx`: Danh sách các chiến dịch tiếp thị được AI tự động đề xuất dựa trên phân tích các khung giờ vắng khách (giờ thấp điểm).
+  * `CampaignCard.jsx`: Thẻ hiển thị chi tiết chiến dịch gồm: Tên chiến dịch, Chi nhánh mục tiêu, Khung giờ thấp điểm, Tỷ lệ giảm giá đề xuất (Voucher 20% - 30%), Nội dung bài viết do Local LLM soạn thảo bằng tiếng Việt lôi cuốn và trạng thái kiểm duyệt (`pending_approval` / `approved_and_active`).
+  * `CampaignApprovalModal.jsx`: Cho phép Admin chỉnh sửa nhanh câu từ tiếp thị, điều chỉnh tỷ lệ chiết khấu voucher, và bấm nút *"Phê duyệt & Phát hành"* hoặc *"Hủy chiến dịch"*.
+  * `VoucherBroadcastSummary.jsx`: Biểu đồ thống kê số lượng voucher đã phát hành và tỷ lệ chuyển đổi lấp đầy giờ trống sau chiến dịch.
+* **REST API kết nối qua Gateway**:
+  * `POST /api/ai/marketing/generate`
+  * `GET /api/ai/marketing/campaigns`
+  * `PUT /api/ai/marketing/campaigns/:id/approve`
+
+---
+
+#### 🚨 4. Phân hệ F4: Trung tâm Giám sát Cơ sở vật chất & Phân tích Đánh giá (Review Sentiment & Facility Alert - B3)
+* **Vị trí tích hợp**: Thêm Tab **"Cơ sở vật chất & Đánh giá"** trong Dashboard Quản trị và Form gửi đánh giá sau trận đấu trên trang người dùng.
+* **Các thành phần giao diện (UI Components)**:
+  * `FacilityAlertsBanner.jsx`: Thanh thông báo khẩn cấp màu đỏ nhấp nháy ở đầu Dashboard khi phát hiện cảnh báo đỏ (`CRITICAL_ALERT` - ví dụ: Sân thi đấu nhận $\ge 3$ phàn nàn liên tiếp về cùng một khía cạnh).
+  * `SentimentAspectChart.jsx`: Biểu đồ cột chồng và biểu đồ Radar phân tích tỷ lệ hài lòng của khách hàng theo 3 khía cạnh: **Vệ sinh**, **Ánh sáng** và **Mặt sân** cho từng chi nhánh.
+  * `ReviewTimelineTable.jsx`: Bảng lịch sử đánh giá của khách hàng, gắn nhãn sắc thái tự động bằng AI (Xanh: Tích cực, Đỏ: Tiêu cực, Vàng: Góp ý) kèm trích xuất chính xác khía cạnh được nhắc đến.
+  * `PostMatchReviewModal.jsx`: Modal popup gửi đánh giá sau khi hoàn thành trận đấu, hỗ trợ khách hàng chấm sao và gắn tag nhanh khía cạnh.
+* **REST API kết nối qua Gateway**:
+  * `POST /api/ai/reviews/analyze`
+  * `GET /api/ai/reviews/facility-alerts`
+  * `GET /api/ai/reviews/evaluation-metrics`
+
+---
+
+#### 📈 5. Phân hệ F5: Bản đồ Nhiệt Dự báo Nhu cầu & Định giá Động (ML Demand Heatmap & Dynamic Pricing - A3)
+* **Vị trí tích hợp**: Thêm Tab **"Dự báo & Định giá AI"** trong Dashboard Admin và hiển thị nhãn giá linh hoạt trên trang chọn sân của khách hàng.
+* **Các thành phần giao diện (UI Components)**:
+  * `DemandForecastHeatmap.jsx`: Bản đồ nhiệt hiển thị tỷ lệ lấp đầy sân dự báo 7 ngày trong tuần từ 06:00 đến 23:00, trực quan hóa các khung giờ cao điểm (màu đỏ cam) và thấp điểm (màu xanh lá).
+  * `DynamicPricingRuleConfig.jsx`: Giao diện cấu hình bộ luật giá (Rule Engine) cho phép Admin bật/tắt định giá tự động, thiết lập mức giá sàn (an toàn tối thiểu 60%) và giá trần (tối đa 110%).
+  * `FlexiblePriceBadge.jsx`: Huy hiệu hiển thị giá thông minh trên lịch đặt sân của khách hàng (ví dụ: nhãn *"🔥 Khung giờ vàng"* hoặc *"🏷️ Ưu đãi giờ thấp điểm -20%"*).
+* **REST API kết nối qua Gateway**:
+  * `POST /api/ai/demand-forecast`
+  * `POST /api/ai/dynamic-pricing/recommend`
+  * `POST /api/ai/dynamic-pricing/apply`
+
+---
+
+#### 📱 6. Phân hệ F6: Quét mã QR Check-in Điểm danh Sân (Single-Use QR Scanner & Customer Ticket - A2)
+* **Vị trí tích hợp**: Trang vé đặt sân của khách hàng (`/profile/bookings`) và trang quét điểm danh của nhân viên quản lý sân (`/staff/check-in`).
+* **Các thành phần giao diện (UI Components)**:
+  * `CustomerQRCodeTicket.jsx`: Thẻ hiển thị mã QR check-in động có hiệu lực 1 lần duy nhất, mã hóa token bảo mật, kèm đồng hồ đếm ngược thời gian hết hạn và nút tải ảnh QR về điện thoại.
+  * `StaffCameraScanner.jsx`: Giao diện dành riêng cho nhân viên sân sử dụng Camera điện thoại hoặc máy quét mã vạch để điểm danh khách vào sân siêu tốc (< 1 giây).
+  * `ScanResultFeedbackModal.jsx`: Hộp thoại phản hồi âm thanh và hình ảnh tức thì khi quét:
+    * ✅ **Xanh lá**: Điểm danh hợp lệ $\rightarrow$ hiển thị tên khách, số sân, giờ đá và cập nhật `is_used = 1`.
+    * ❌ **Đỏ cảnh báo**: Phát hiện mã QR đã từng được quét trước đó hoặc mã giả mạo/hết hạn $\rightarrow$ từ chối vào sân.
+* **REST API kết nối qua Gateway**:
+  * `GET /api/bookings/:id/checkin-qr`
+  * `POST /api/check-ins/scan`
+
+---
+
+#### 🤖 7. Phân hệ F7: Bong bóng Trợ lý AI Đặt sân Cục bộ (Floating AI Booking Chat Widget - A1)
+* **Vị trí tích hợp**: Bong bóng chat tròn cố định ở góc dưới bên phải màn hình (toàn bộ các trang công khai).
+* **Các thành phần giao diện (UI Components)**:
+  * `FloatingChatButton.jsx`: Biểu tượng trợ lý AI bóng đá phát sáng kèm badge chào đón người dùng.
+  * `ChatWindowModal.jsx`: Cửa sổ hội thoại hiện đại hỗ trợ định dạng tin nhắn Markdown, thời gian thực và các nút gợi ý nhanh (*"Tìm sân bóng 7 người tối nay"*, *"Có sân cầu lông nào trống lúc 18h không?"*).
+  * `BookingPreviewCardInChat.jsx`: Thẻ đặt sân trực quan xuất hiện ngay trong dòng chat khi AI Agent tìm được sân phù hợp, có nút *"Xác nhận & Giữ chỗ ngay"* mà không cần rời trang.
+* **REST API kết nối qua Gateway**:
+  * `POST /api/ai/chat` (Hội thoại tự nhiên qua FastAPI + Ollama Qwen2.5 3B cục bộ)
+
+---
+
+#### ⚡ 8. Phân hệ F8: Ứng dụng Web Tiến bộ (PWA) & Trải nghiệm Đa nền tảng
+* **Vị trí tích hợp**: Tầng gốc ứng dụng (`frontend/public/` & `frontend/src/service-worker.js`).
+* **Các chức năng nâng cấp**:
+  * `manifest.json`: Cấu hình biểu tượng ứng dụng, tên ngắn "SPORTY", màu chủ đạo theme để người dùng có thể bấm **"Thêm vào Màn hình chính" (Add to Home Screen)** trên iOS và Android như một Native App thực thụ.
+  * `Service Worker Caching`: Tự động lưu cache giao diện tĩnh, đảm bảo ứng dụng tải trong nháy mắt (< 0.5s) ngay cả khi mạng chập chờn.
+  * `Push Notification Client`: Nhận thông báo thời gian thực qua WebSocket/Socket.io khi có người tham gia kèo ghép đội, khi đơn đặt sân được xác nhận hoặc khi ngân hàng hoàn tất thanh toán.
+
+---
+
+### 📊 Ma trận Định tuyến Màn hình (Route Matrix) & Phân quyền Truy cập
+
+| Mã Phân Hệ | Đường dẫn Route | Tên Component Chính | Đối tượng Sử dụng | Tích hợp Thanh Điều hướng |
+| :---: | :--- | :--- | :---: | :--- |
+| **F1** | `/matchmaking` | `MatchmakingPage.jsx` | Khách, Thành viên, Admin | Thêm nút **"Ghép Đội"** trên Navbar chính |
+| **F1** | `/profile` (Tab Sport) | `SportProfileTab.jsx` | Thành viên đăng nhập | Tích hợp vào trang Hồ sơ cá nhân hiện có |
+| **F2** | `/` & `/fields` | `VoiceBookingButton.jsx` | Mọi người dùng | Đặt tại ô tìm kiếm sân và trong cửa sổ Chatbot |
+| **F3** | `/dashboard` (Tab Marketing) | `TabMarketing.jsx` | Quản trị viên (Admin) | Thêm Tab **"Auto Marketing AI"** vào Sidebar Dashboard |
+| **F4** | `/dashboard` (Tab Alerts) | `TabFacilityAlerts.jsx` | Admin, Staff | Thêm Tab **"Cảnh báo Cơ sở vật chất"** vào Sidebar |
+| **F5** | `/dashboard` (Tab Pricing) | `TabDynamicPricing.jsx` | Quản trị viên (Admin) | Thêm Tab **"Dự báo & Định giá AI"** vào Sidebar |
+| **F6** | `/profile/bookings` | `CustomerQRCodeTicket.jsx`| Khách hàng đã đặt sân | Nút **"Xem mã QR"** trong danh sách đơn đặt sân |
+| **F6** | `/staff/scan` | `StaffCameraScanner.jsx` | Nhân viên sân (Staff, Admin)| Thêm nút **"Quét QR Check-in"** trên thanh Topbar |
+| **F7** | Toàn bộ ứng dụng | `FloatingChatWidget.jsx` | Mọi khách truy cập web | Nổi ở góc dưới bên phải màn hình (Bottom-Right) |
+| **F8** | Toàn bộ ứng dụng | `PwaInstallPrompt.jsx` | Người dùng di động | Banner gợi ý cài đặt ứng dụng lên màn hình chính |
+
+---
+
 ## 👥 Giao lưu, Phản hồi & Đóng góp
 
 Dự án luôn hoan nghênh những ý kiến đóng góp, phản hồi hoặc phát hiện lỗi để ngày càng hoàn thiện hơn:
