@@ -28,6 +28,7 @@ import {
   AlertTriangle,
   Swords,
   Bot,
+  Tag,
 } from 'lucide-react';
 import AdminLayout from '../components/Admin/AdminLayout';
 import { ComposedChart, Bar, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
@@ -36,6 +37,7 @@ import TabBranches from '../components/Admin/TabBranches';
 import TabFields from '../components/Admin/TabFields';
 import TabBookings from '../components/Admin/TabBookings';
 import TabStaff from '../components/Admin/TabStaff';
+import TabPromotions from '../components/Admin/TabPromotions';
 import TabReports from '../components/Admin/TabReports';
 import TabMarketing from '../components/Admin/TabMarketing';
 import TabFacilityAlerts from '../components/Admin/TabFacilityAlerts';
@@ -170,6 +172,7 @@ const NAV_GROUPS = [
     items: [
       { id: 'branches', label: 'Chi nhánh cơ sở', icon: Store },
       { id: 'fields', label: 'Danh sách Sân bóng', icon: Layers },
+      { id: 'promotions', label: 'Mã giảm giá & Voucher', icon: Tag },
       { id: 'users', label: 'Khách hàng & ELO', icon: Users },
       { id: 'staff', label: 'Nhân sự trực sân', icon: UserCheck },
     ],
@@ -1083,6 +1086,7 @@ export default function Dashboard() {
               <TabBookings bookings={bookings} setBookings={setBookings} fields={fields} branches={branches} />
             )}
             {tab === 'staff' && <TabStaff staffList={staffList} setStaffList={setStaffList} branches={branches} />}
+            {tab === 'promotions' && <TabPromotions />}
             {tab === 'matchmaking' && <TabMatchmakingAdmin fields={fields} branches={branches} />}
             {tab === 'marketing' && <TabMarketing branches={branches} fields={fields} />}
             {tab === 'facility-alerts' && <TabFacilityAlerts fields={fields} branches={branches} />}

@@ -351,14 +351,37 @@ export default function TabMarketing({ branches = [] }) {
   };
 
   const handleApprove = async (campaignId) => {
+    const targetCamp = campaigns.find((c) => c.id === campaignId);
     try {
       await fetch(`${API_BASE_URL}/api/ai/marketing/campaigns/${campaignId}/approve`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
       });
     } catch {}
+    if (targetCamp?.voucher_code) {
+      const todayStr = new Date().toISOString().slice(0, 10);
+      const endStr = new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10);
+      try {
+        await fetch(`${API_BASE_URL}/api/admin/promotions`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            code: targetCamp.voucher_code,
+            description: `[AI Marketing] ${targetCamp.campaign_name} (${targetCamp.target_hours})`,
+            discount_percentage: Number(targetCamp.discount_pct || 20),
+            max_discount: 100000,
+            start_date: todayStr,
+            end_date: endStr,
+            is_active: true,
+          }),
+        });
+      } catch {}
+    }
     setCampaigns((prev) => prev.map((c) => (c.id === campaignId ? { ...c, status: 'approved_and_active' } : c)));
-    showToast('success', '✅ Đã phê duyệt chiến dịch và kích hoạt mã Voucher trên hệ thống đặt sân!');
+    showToast(
+      'success',
+      `✅ Đã phê duyệt chiến dịch và đồng bộ mã "${targetCamp?.voucher_code || ''}" sang mục Quản lý Mã Giảm Giá!`
+    );
   };
 
   const handleDelete = async (campaignId) => {

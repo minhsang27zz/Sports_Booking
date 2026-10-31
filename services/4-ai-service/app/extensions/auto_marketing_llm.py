@@ -281,15 +281,20 @@ Chỉ trả về đoạn văn quảng cáo mới bằng tiếng Việt (khoảng
                 camp["approved_at"] = time.strftime("%Y-%m-%d %H:%M:%S")
 
                 voucher_info = camp["voucher"]
+                today_str = time.strftime("%Y-%m-%d")
+                end_str = (__import__("datetime").date.today() + __import__("datetime").timedelta(days=30)).strftime("%Y-%m-%d")
                 try:
                     async with httpx.AsyncClient(timeout=4.0) as client:
                         await client.post(
-                            f"{self.booking_service_url}/api/promotions",
+                            f"{self.booking_service_url}/api/admin/promotions",
                             json={
                                 "code": voucher_info["code"],
-                                "discount_percent": voucher_info["discount_percent"],
-                                "description": f"Voucher AI Marketing: {camp.get('campaign_name')}",
-                                "valid_until": voucher_info["valid_until"],
+                                "description": f"[AI Marketing] {camp.get('campaign_name')} ({camp.get('target_hours')})",
+                                "discount_percentage": int(voucher_info["discount_percent"]),
+                                "max_discount": 100000,
+                                "start_date": today_str,
+                                "end_date": end_str,
+                                "is_active": True,
                             },
                         )
                 except Exception:
