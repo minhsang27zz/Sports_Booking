@@ -1084,9 +1084,11 @@ export default function Dashboard() {
             )}
             {tab === 'staff' && <TabStaff staffList={staffList} setStaffList={setStaffList} branches={branches} />}
             {tab === 'matchmaking' && <TabMatchmakingAdmin fields={fields} branches={branches} />}
-            {tab === 'marketing' && <TabMarketing />}
-            {tab === 'facility-alerts' && <TabFacilityAlerts />}
-            {tab === 'dynamic-pricing' && <TabDynamicPricing />}
+            {tab === 'marketing' && <TabMarketing branches={branches} fields={fields} />}
+            {tab === 'facility-alerts' && <TabFacilityAlerts fields={fields} branches={branches} />}
+            {tab === 'dynamic-pricing' && (
+              <TabDynamicPricing branches={branches} fields={fields} bookings={bookings} />
+            )}
             {tab === 'ai-agent-config' && <TabAIAgentConfig />}
             {tab === 'qr-scanner' && <TabQRScanner />}
             {tab.startsWith('report-') && (

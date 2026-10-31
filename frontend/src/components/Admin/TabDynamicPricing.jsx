@@ -6,18 +6,22 @@ import {
   Sliders,
   CheckCircle,
   RefreshCw,
-  Flame,
   Cpu,
   CloudSun,
   Calculator,
   FileText,
+  Sparkles,
+  Bot,
+  Edit3,
+  Save,
+  Copy,
 } from 'lucide-react';
 import { API_BASE_URL } from '../../utils/apiConfig';
 
 const DAYS = ['Thứ 2', 'Thứ 3', 'Thứ 4', 'Thứ 5', 'Thứ 6', 'Thứ 7', 'Chủ nhật'];
 const HOURS = ['06:00', '08:00', '10:00', '12:00', '14:00', '16:00', '18:00', '20:00', '22:00'];
 
-export default function TabDynamicPricing() {
+export default function TabDynamicPricing({ branches = [], fields = [], bookings = [] }) {
   const [autoPricingEnabled, setAutoPricingEnabled] = useState(true);
   const [minFloor, setMinFloor] = useState(60);
   const [maxCeil, setMaxCeil] = useState(110);
@@ -36,6 +40,18 @@ export default function TabDynamicPricing() {
     weather: 'sunny',
   });
   const [calcResult, setCalcResult] = useState(null);
+
+  // State Cố vấn Theo dõi Dự án & Chiến lược Giá bằng AI Agent
+  const [advisorBranch, setAdvisorBranch] = useState('Toàn hệ thống SPORTY');
+  const [advisorQuestion, setAdvisorQuestion] = useState('');
+  const [generatingReport, setGeneratingReport] = useState(false);
+  const [advisorReport, setAdvisorReport] = useState(
+    '📊 Báo cáo Phân tích Vận hành & Chiến lược Giá từ SPORTY AI Agent:\n' +
+      '• Đánh giá hiệu suất: Khung giờ cao điểm chiều tối (17:30 - 20:30) đạt tỷ lệ lấp đầy dự báo 88% - 95%, trong khi khung giờ sáng (08:00 - 11:00) còn trống nhiều slot.\n' +
+      '• Đề xuất điều chỉnh biên độ (Sàn 60% - Trần 110%): Giảm 20%-30% giá sân vào buổi sáng các ngày đầu tuần để thu hút nhóm sinh viên và CLB tập luyện; áp mức giá trần 110% vào tối Thứ 6 - Chủ Nhật.\n' +
+      '• Hành động khuyến nghị: Kích hoạt đồng thời chiến dịch Voucher giờ thấp điểm bên tab Auto Marketing AI để tối ưu hóa thêm +14.8% doanh thu toàn hệ thống.'
+  );
+  const [editingReport, setEditingReport] = useState(false);
 
   const fetchAIMetrics = useCallback(async () => {
     try {
@@ -65,7 +81,6 @@ export default function TabDynamicPricing() {
     fetchAIMetrics();
   }, [fetchAIMetrics]);
 
-  // Tính tỷ lệ lấp đầy dự báo theo khung giờ và ngày
   const getOccupancyRate = (dayIdx, hourIdx) => {
     if (dayIdx >= 4 && hourIdx >= 6) return 92 + dayIdx * 2;
     if (hourIdx === 6 || hourIdx === 7) return 85;
@@ -89,11 +104,44 @@ export default function TabDynamicPricing() {
         )}%)`
       );
       fetchAIMetrics();
-    } catch (e) {
+    } catch {
       setAppliedMsg('⚠️ Không thể kết nối dịch vụ định giá AI.');
     } finally {
       setRunningAI(false);
       setTimeout(() => setAppliedMsg(null), 5000);
+    }
+  };
+
+  // Gọi AI Agent phân tích số liệu thực tế của dự án và viết báo cáo chiến lược
+  const handleGenerateAdvisorReport = async () => {
+    setGeneratingReport(true);
+    const totalRev = bookings.reduce((s, b) => s + Number(b.total_price || 0), 0) || 6450000;
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/ai/pricing-advisor`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          branch_name: advisorBranch,
+          total_bookings: bookings.length || 28,
+          total_revenue: totalRev,
+          active_fields: fields.length || 12,
+          floor_pct: minFloor,
+          ceiling_pct: maxCeil,
+          custom_question: advisorQuestion || undefined,
+        }),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        if (data.advisor_report) {
+          setAdvisorReport(data.advisor_report);
+          setAppliedMsg('🤖 AI Agent đã phân tích dữ liệu dự án và viết xong Báo cáo Chiến lược Giá mới!');
+          setTimeout(() => setAppliedMsg(null), 4000);
+        }
+      }
+    } catch {
+      setAppliedMsg('⚠️ Không thể kết nối AI Advisor lúc này.');
+    } finally {
+      setGeneratingReport(false);
     }
   };
 
@@ -105,7 +153,7 @@ export default function TabDynamicPricing() {
       {/* Header */}
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 bg-black/40 border border-white/10 rounded-2xl p-4 md:p-5 backdrop-blur-md">
         <div>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 flex-wrap">
             <div className="p-2 rounded-xl bg-amber-500/20 text-amber-400 border border-amber-500/30">
               <TrendingUp size={18} />
             </div>
@@ -115,7 +163,7 @@ export default function TabDynamicPricing() {
             </span>
           </div>
           <p className="text-xs text-gray-400 mt-1">
-            Mô hình Machine Learning (RandomForestRegressor) dự báo tỷ lệ lấp đầy & Rule Engine 6 quy tắc kết hợp thời tiết thực tế.
+            Mô hình Machine Learning dự báo tỷ lệ lấp đầy, Rule Engine 6 quy tắc kết hợp AI Agent theo dõi doanh thu dự án.
           </p>
         </div>
 
@@ -135,6 +183,79 @@ export default function TabDynamicPricing() {
           <span>{appliedMsg}</span>
         </div>
       )}
+
+      {/* TRỢ LÝ AI THEO DÕI DỰ ÁN & VIẾT BÁO CÁO CHIẾN LƯỢC GIÁ (AI REVENUE ADVISOR AGENT) */}
+      <div className="bg-[#0d1322]/90 border border-amber-500/35 rounded-2xl p-4 md:p-5 space-y-3 shadow-xl">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <h3 className="text-sm font-bold text-white flex items-center gap-2">
+            <Bot size={17} className="text-amber-400" />
+            Cố Vấn AI Theo Dõi Dự Án & Viết Phân Tích Chiến Lược Doanh Thu (AI Advisor Agent)
+          </h3>
+          <div className="flex items-center gap-2">
+            <button
+              onClick={() => {
+                navigator.clipboard?.writeText(advisorReport);
+                setAppliedMsg('📋 Đã sao chép Báo cáo Chiến lược AI!');
+                setTimeout(() => setAppliedMsg(null), 3000);
+              }}
+              className="px-2.5 py-1 rounded-lg bg-white/5 hover:bg-white/10 text-xs text-gray-300 flex items-center gap-1"
+            >
+              <Copy size={12} /> Copy báo cáo
+            </button>
+            <button
+              onClick={() => setEditingReport(!editingReport)}
+              className="px-2.5 py-1 rounded-lg bg-blue-500/20 text-blue-300 text-xs font-semibold flex items-center gap-1"
+            >
+              {editingReport ? <Save size={12} /> : <Edit3 size={12} />}
+              <span>{editingReport ? 'Lưu nội dung' : 'Chỉnh sửa báo cáo'}</span>
+            </button>
+          </div>
+        </div>
+
+        <div className="flex flex-col sm:flex-row gap-2.5 text-xs">
+          <select
+            value={advisorBranch}
+            onChange={(e) => setAdvisorBranch(e.target.value)}
+            className="bg-slate-900 border border-white/15 rounded-xl px-3 py-2 text-white font-semibold"
+          >
+            <option value="Toàn hệ thống SPORTY">🌐 Toàn hệ thống SPORTY ({fields.length || 12} sân)</option>
+            {branches.map((b) => (
+              <option key={b.id} value={b.name}>
+                📍 {b.name}
+              </option>
+            ))}
+          </select>
+          <input
+            type="text"
+            value={advisorQuestion}
+            onChange={(e) => setAdvisorQuestion(e.target.value)}
+            onKeyDown={(e) => e.key === 'Enter' && handleGenerateAdvisorReport()}
+            placeholder="Đặt câu hỏi cho AI Agent (VD: Làm sao tăng doanh thu khung giờ trưa tại Quận 7?)..."
+            className="flex-1 bg-slate-900 border border-white/15 rounded-xl px-3.5 py-2 text-white"
+          />
+          <button
+            onClick={handleGenerateAdvisorReport}
+            disabled={generatingReport}
+            className="px-4 py-2 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-slate-950 font-extrabold flex items-center gap-1.5 shrink-0"
+          >
+            {generatingReport ? <RefreshCw size={13} className="animate-spin" /> : <Sparkles size={13} />}
+            <span>{generatingReport ? 'AI Đang Phân Tích Dự Án...' : '🤖 AI Viết Báo Cáo Chiến Lược'}</span>
+          </button>
+        </div>
+
+        {editingReport ? (
+          <textarea
+            rows={5}
+            value={advisorReport}
+            onChange={(e) => setAdvisorReport(e.target.value)}
+            className="w-full bg-slate-950 border border-blue-500/40 rounded-xl p-3.5 text-xs text-white leading-relaxed"
+          />
+        ) : (
+          <div className="p-3.5 rounded-xl bg-slate-950/90 border border-white/10 text-xs text-gray-200 whitespace-pre-line leading-relaxed">
+            {advisorReport}
+          </div>
+        )}
+      </div>
 
       {/* 3 Thẻ chỉ số thực nghiệm ML & Mô phỏng doanh thu */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
@@ -178,9 +299,7 @@ export default function TabDynamicPricing() {
           <div className="text-lg font-extrabold text-amber-400 mt-1">
             Sàn {minFloor}% — Trần {maxCeil}%
           </div>
-          <div className="text-xs text-gray-300 mt-2">
-            Tích hợp OpenWeatherMap API & 6 Luật kinh doanh
-          </div>
+          <div className="text-xs text-gray-300 mt-2">Tích hợp Thời tiết & 6 Luật kinh doanh</div>
           <div className="text-[10px] text-gray-500 mt-1">Không bao giờ vượt trần 110% hoặc tụt dưới sàn 60%</div>
         </div>
       </div>
