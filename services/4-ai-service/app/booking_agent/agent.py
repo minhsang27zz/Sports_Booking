@@ -44,20 +44,7 @@ class BookingAgent:
                 last_entities[k] = v
         session["last_entities"] = last_entities
 
-        # Nếu Ollama trực tuyến, thử làm giàu phản hồi tự nhiên qua LLM
         llm_reply = None
-        try:
-            # Kiểm tra xem Ollama có sẵn sàng không
-            health = await ollama_client.check_health()
-            if health.get("status") == "connected":
-                llm_response = await ollama_client.generate_response(
-                    prompt=f"Người dùng nói: '{user_message}'. Hãy phản hồi ngắn gọn, thân thiện bằng tiếng Việt với vai trò nhân viên tư vấn đặt sân thể thao SPORTY.",
-                    system_prompt="Bạn là Trợ lý Đặt Sân SPORTY. Hãy phản hồi ngắn gọn dưới 3 câu, lịch sự và hữu ích."
-                )
-                if llm_response:
-                    llm_reply = llm_response
-        except Exception:
-            pass
 
         # -------------------------------------------------------------
         # BƯỚC 2: XỬ LÝ THEO Ý ĐỊNH (INTENT DISPATCHER)
@@ -232,6 +219,17 @@ class BookingAgent:
 
         # 2.6. CHÀO HỎI / CÂU HỎI CHUNG (GENERAL INQUIRY)
         else:
+            try:
+                health = await ollama_client.check_health()
+                if health.get("status") == "connected":
+                    llm_response = await ollama_client.generate_response(
+                        prompt=f"Người dùng nói: '{user_message}'. Hãy phản hồi ngắn gọn, thân thiện bằng tiếng Việt với vai trò nhân viên tư vấn đặt sân thể thao SPORTY.",
+                        system_prompt="Bạn là Trợ lý Đặt Sân SPORTY. Hãy phản hồi ngắn gọn dưới 3 câu, lịch sự và hữu ích."
+                    )
+                    if llm_response:
+                        llm_reply = llm_response
+            except Exception:
+                pass
             default_reply = (
                 llm_reply or
                 "Xin chào! Tôi là **Trợ lý Đặt Sân Thông Minh SPORTY AI** (chạy trên mô hình Qwen2.5 3B cục bộ).\n"

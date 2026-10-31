@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { MessageSquare, X, Send, Bot, Sparkles, Mic, User, ArrowRight, CheckCircle } from 'lucide-react';
+import { X, Send, Bot, Mic, CheckCircle } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { API_BASE_URL } from '../utils/apiConfig';
 import VoiceBookingModal from './VoiceBookingModal';
@@ -7,12 +7,14 @@ import VoiceBookingModal from './VoiceBookingModal';
 export default function FloatingChatWidget() {
   const navigate = useNavigate();
   const [isOpen, setIsOpen] = useState(false);
+  const [sessionId] = useState(() => `web_session_${Date.now()}`);
   const [messages, setMessages] = useState([
     {
       id: 1,
       sender: 'ai',
-      text: 'Xin chào! Tôi là Trợ lý AI SPORTY chạy cục bộ bằng mô hình Qwen2.5 3B. Tôi có thể giúp bạn tìm sân bóng, gợi ý kèo ghép đội hoặc đặt chỗ tự động. Bạn cần tìm sân gì hôm nay?',
+      text: 'Xin chào! Tôi là Trợ lý AI SPORTY chạy cục bộ (Local LLM Qwen2.5 3B + Hybrid NLU).\nTôi có thể giúp bạn:\n• Tìm sân bóng đá, cầu lông, tennis, bóng rổ, pickleball\n• Kiểm tra khung giờ trống & báo giá động\n• Giữ chỗ sân tức thì 10 phút hoặc gợi ý kèo ghép đội!',
       time: 'Vừa xong',
+      suggestions: ['Tìm sân bóng đá Quận 7 tối nay', 'Sân cầu lông trống lúc 18h', 'Xem bảng giá thuê sân'],
     },
   ]);
   const [inputVal, setInputVal] = useState('');
@@ -41,29 +43,57 @@ export default function FloatingChatWidget() {
       time: new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }),
     };
 
-    setMessages(prev => [...prev, userMsg]);
+    setMessages((prev) => [...prev, userMsg]);
     setInputVal('');
     setLoading(true);
+
+    let storedUser = null;
+    try {
+      storedUser = JSON.parse(localStorage.getItem('user') || 'null');
+    } catch {}
 
     try {
       const res = await fetch(`${API_BASE_URL}/api/ai/chat`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ message: query }),
+        body: JSON.stringify({
+          message: query,
+          session_id: sessionId,
+          user_id: storedUser?.id || 1,
+          user_role: storedUser?.role_id === 1 ? 'admin' : storedUser?.role_id === 2 ? 'staff' : 'user',
+        }),
       });
 
       if (res.ok) {
         const data = await res.json();
+        const rawCard = data.confirmation_payload || data.proposed_booking || data.booking_proposal || null;
+        const normalizedCard = rawCard
+          ? {
+              court: rawCard.field_name || rawCard.court || 'Sân thể thao SPORTY',
+              branch: rawCard.branch || (rawCard.date ? `Ngày ${rawCard.date}` : 'Chi nhánh trung tâm'),
+              time: rawCard.time_slot || rawCard.time || '18:00 - 19:00',
+              price:
+                typeof rawCard.price === 'number'
+                  ? `${rawCard.price.toLocaleString()}đ`
+                  : rawCard.price || '160.000đ',
+            }
+          : null;
+
         const aiMsg = {
           id: Date.now() + 1,
           sender: 'ai',
-          text: data.reply || data.response || data.message || 'Tôi đã tiếp nhận yêu cầu đặt sân của bạn!',
+          text:
+            data.reply_message ||
+            data.reply ||
+            data.response ||
+            data.message ||
+            'Tôi đã tiếp nhận yêu cầu đặt sân của bạn!',
           time: new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }),
-          bookingCard: data.booking_proposal || null,
+          bookingCard: normalizedCard,
+          suggestions: Array.isArray(data.suggestions) ? data.suggestions : [],
         };
-        setMessages(prev => [...prev, aiMsg]);
+        setMessages((prev) => [...prev, aiMsg]);
       } else {
-        // Fallback intelligent response
         generateFallbackResponse(query);
       }
     } catch (err) {
@@ -74,16 +104,27 @@ export default function FloatingChatWidget() {
   };
 
   const generateFallbackResponse = (query) => {
-    let replyText = 'Tôi đã kiểm tra hệ thống. Sân bóng đá mini cỏ nhân tạo tại Chi nhánh Quận 7 hiện đang còn trống khung giờ 19:00 - 20:30 tối nay!';
+    let replyText =
+      'Tôi đã kiểm tra hệ thống. Sân bóng đá mini cỏ nhân tạo tại Chi nhánh Quận 7 hiện đang còn trống khung giờ 19:00 - 20:30 tối nay!';
     let card = null;
 
     if (query.toLowerCase().includes('cầu lông')) {
       replyText = 'Hệ thống hiện có 2 sân cầu lông thảm PVC tiêu chuẩn tại Chi nhánh Quận 1 trống lúc 18h00!';
-      card = { sport: 'Cầu lông', court: 'Sân Cầu Lông Số 2', branch: 'Chi nhánh Quận 1', time: '18:00 - 19:30', price: '140.000đ/giờ' };
+      card = {
+        court: 'Sân Cầu Lông Số 2',
+        branch: 'Chi nhánh Quận 1',
+        time: '18:00 - 19:00',
+        price: '120.000đ/giờ',
+      };
     } else if (query.toLowerCase().includes('ghép') || query.toLowerCase().includes('kèo')) {
-      replyText = 'Hiện có 3 bài đăng tìm bạn chơi bóng đá và cầu lông đang chờ người tại mục Ghép Đội!';
+      replyText = 'Hiện có các bài đăng tìm bạn chơi bóng đá và cầu lông đang chờ người tại mục Ghép Đội!';
     } else {
-      card = { sport: 'Bóng đá', court: 'Sân Bóng Đá Mini 1', branch: 'Chi nhánh Quận 7', time: '19:00 - 20:30', price: '320.000đ/trận' };
+      card = {
+        court: 'Sân Bóng Đá Mini 1',
+        branch: 'Chi nhánh Quận 7',
+        time: '18:00 - 19:00',
+        price: '200.000đ/giờ',
+      };
     }
 
     const aiMsg = {
@@ -92,8 +133,9 @@ export default function FloatingChatWidget() {
       text: replyText,
       time: new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }),
       bookingCard: card,
+      suggestions: ['Xác nhận đặt sân', 'Xem bảng giá thuê sân'],
     };
-    setMessages(prev => [...prev, aiMsg]);
+    setMessages((prev) => [...prev, aiMsg]);
   };
 
   return (
@@ -117,7 +159,7 @@ export default function FloatingChatWidget() {
 
         {/* Chat Window Panel */}
         {isOpen && (
-          <div className="w-[90vw] sm:w-[380px] h-[520px] max-h-[85vh] bg-[#0c101c] border border-white/15 rounded-3xl shadow-2xl flex flex-col overflow-hidden animate-fade-in backdrop-blur-2xl">
+          <div className="w-[90vw] sm:w-[390px] h-[540px] max-h-[85vh] bg-[#0c101c] border border-white/15 rounded-3xl shadow-2xl flex flex-col overflow-hidden animate-fade-in backdrop-blur-2xl">
             {/* Header */}
             <div className="bg-gradient-to-r from-emerald-950/80 via-slate-900 to-[#0c101c] p-4 border-b border-white/10 flex items-center justify-between">
               <div className="flex items-center gap-3">
@@ -127,7 +169,7 @@ export default function FloatingChatWidget() {
                 <div>
                   <div className="flex items-center gap-1.5">
                     <h4 className="text-sm font-bold text-white leading-tight">SPORTY AI Agent</h4>
-                    <span className="px-1.5 py-0.2 rounded bg-emerald-500/20 text-emerald-400 text-[9px] font-bold uppercase">
+                    <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-400 text-[9px] font-bold uppercase">
                       Qwen2.5 3B
                     </span>
                   </div>
@@ -141,7 +183,7 @@ export default function FloatingChatWidget() {
                 <button
                   onClick={() => setShowVoiceModal(true)}
                   className="p-1.5 rounded-lg text-emerald-400 hover:text-white hover:bg-white/10 transition-colors"
-                  title="Nói giọng nói (Whisper STT)"
+                  title="Đặt sân bằng giọng nói (Whisper STT)"
                 >
                   <Mic size={16} />
                 </button>
@@ -157,16 +199,22 @@ export default function FloatingChatWidget() {
             {/* Quick Prompts Bar */}
             <div className="bg-black/30 px-3 py-2 border-b border-white/5 flex gap-1.5 overflow-x-auto scrollbar-none text-[11px]">
               <button
-                onClick={() => handleSendMessage('Tìm sân bóng đá 7 người tối nay')}
+                onClick={() => handleSendMessage('Đặt sân bóng đá Quận 7 lúc 18h tối nay')}
                 className="px-2.5 py-1 rounded-full bg-slate-800 hover:bg-emerald-500/20 text-gray-300 hover:text-emerald-300 border border-white/5 whitespace-nowrap transition-colors"
               >
-                ⚽ Sân bóng tối nay
+                ⚽ Đặt sân bóng 18h
               </button>
               <button
                 onClick={() => handleSendMessage('Sân cầu lông trống lúc 18h')}
                 className="px-2.5 py-1 rounded-full bg-slate-800 hover:bg-emerald-500/20 text-gray-300 hover:text-emerald-300 border border-white/5 whitespace-nowrap transition-colors"
               >
                 🏸 Cầu lông 18h
+              </button>
+              <button
+                onClick={() => handleSendMessage('Bảng giá thuê sân thể thao')}
+                className="px-2.5 py-1 rounded-full bg-slate-800 hover:bg-emerald-500/20 text-gray-300 hover:text-emerald-300 border border-white/5 whitespace-nowrap transition-colors"
+              >
+                💰 Bảng giá sân
               </button>
               <button
                 onClick={() => {
@@ -187,34 +235,60 @@ export default function FloatingChatWidget() {
                   className={`flex flex-col ${m.sender === 'user' ? 'items-end' : 'items-start'}`}
                 >
                   <div
-                    className={`max-w-[85%] rounded-2xl p-3 shadow-md ${
+                    className={`max-w-[88%] rounded-2xl p-3 shadow-md ${
                       m.sender === 'user'
-                        ? 'bg-gradient-to-r from-emerald-500 to-teal-500 text-slate-950 font-medium rounded-br-sm'
+                        ? 'bg-gradient-to-r from-emerald-500 to-teal-500 text-slate-950 font-semibold rounded-br-sm'
                         : 'bg-slate-900 border border-white/10 text-gray-200 rounded-bl-sm leading-relaxed'
                     }`}
                   >
                     <p className="whitespace-pre-line">{m.text}</p>
 
-                    {/* Booking Card in Chat */}
+                    {/* Booking Confirmation Card in Chat */}
                     {m.bookingCard && (
-                      <div className="mt-2.5 pt-2.5 border-t border-white/10 bg-black/40 p-2.5 rounded-xl text-[11px] text-gray-300 space-y-1">
-                        <div className="flex justify-between font-bold text-white">
-                          <span>{m.bookingCard.court}</span>
-                          <span className="text-emerald-400">{m.bookingCard.price}</span>
+                      <div className="mt-2.5 pt-2.5 border-t border-white/10 bg-black/50 p-3 rounded-xl text-[11px] text-gray-300 space-y-1.5">
+                        <div className="flex justify-between items-center font-bold text-white">
+                          <span className="truncate">{m.bookingCard.court}</span>
+                          <span className="text-emerald-400 shrink-0 ml-2">{m.bookingCard.price}</span>
                         </div>
-                        <div className="text-gray-400">{m.bookingCard.branch} • {m.bookingCard.time}</div>
-                        <button
-                          onClick={() => {
-                            setIsOpen(false);
-                            navigate('/fields');
-                          }}
-                          className="w-full mt-2 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs flex items-center justify-center gap-1 transition-all"
-                        >
-                          <CheckCircle size={13} /> Giữ Chỗ Ngay
-                        </button>
+                        <div className="text-gray-400">
+                          📅 {m.bookingCard.branch} • ⏰ {m.bookingCard.time}
+                        </div>
+                        <div className="flex gap-1.5 pt-1">
+                          <button
+                            onClick={() => handleSendMessage('Xác nhận đặt sân')}
+                            className="flex-1 py-1.5 px-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-[11px] flex items-center justify-center gap-1 transition-all"
+                          >
+                            <CheckCircle size={12} /> Xác nhận giữ chỗ (10p)
+                          </button>
+                          <button
+                            onClick={() => {
+                              setIsOpen(false);
+                              navigate('/fields');
+                            }}
+                            className="py-1.5 px-2.5 rounded-lg bg-white/10 hover:bg-white/15 text-white font-semibold text-[11px] transition-all"
+                          >
+                            Xem sân
+                          </button>
+                        </div>
                       </div>
                     )}
                   </div>
+
+                  {/* Quick Suggestions Chips */}
+                  {m.sender === 'ai' && Array.isArray(m.suggestions) && m.suggestions.length > 0 && (
+                    <div className="flex flex-wrap gap-1.5 mt-2 max-w-[92%]">
+                      {m.suggestions.map((sug, idx) => (
+                        <button
+                          key={idx}
+                          onClick={() => handleSendMessage(sug)}
+                          className="px-2.5 py-1 rounded-full bg-emerald-500/10 hover:bg-emerald-500/25 border border-emerald-500/30 text-emerald-300 text-[10.5px] font-medium transition-all"
+                        >
+                          {sug}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+
                   <span className="text-[9px] text-gray-500 mt-1 px-1">{m.time}</span>
                 </div>
               ))}
@@ -222,7 +296,7 @@ export default function FloatingChatWidget() {
               {loading && (
                 <div className="flex items-center gap-2 text-xs text-gray-400 bg-slate-900 p-2.5 rounded-2xl w-fit border border-white/10">
                   <div className="w-2 h-2 rounded-full bg-emerald-400 animate-ping" />
-                  <span>SPORTY AI đang suy nghĩ...</span>
+                  <span>SPORTY AI đang xử lý...</span>
                 </div>
               )}
               <div ref={messagesEndRef} />
@@ -248,7 +322,7 @@ export default function FloatingChatWidget() {
               <input
                 type="text"
                 value={inputVal}
-                onChange={e => setInputVal(e.target.value)}
+                onChange={(e) => setInputVal(e.target.value)}
                 placeholder="Nhắn tin cho AI đặt sân..."
                 className="flex-1 bg-slate-900 border border-white/10 rounded-xl px-3.5 py-2 text-xs text-white placeholder-gray-500 focus:outline-none focus:border-emerald-500 transition-colors"
               />
@@ -266,11 +340,7 @@ export default function FloatingChatWidget() {
       </div>
 
       {/* Voice Booking Modal Triggered from Chat */}
-      <VoiceBookingModal
-        isOpen={showVoiceModal}
-        onClose={() => setShowVoiceModal(false)}
-      />
+      <VoiceBookingModal isOpen={showVoiceModal} onClose={() => setShowVoiceModal(false)} />
     </>
   );
 }
-
