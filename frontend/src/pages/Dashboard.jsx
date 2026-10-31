@@ -265,7 +265,7 @@ export default function Dashboard() {
       {/* ── Main ── */}
       <div className="flex-1 flex flex-col h-full overflow-hidden">
         {/* Topbar */}
-        <div className="relative z-50 h-14 flex items-center justify-between px-3 md:px-5 gap-3 border-b border-white/5 shrink-0 bg-[#0a0e18]/80 backdrop-blur-md">
+        <div className="relative h-14 flex items-center justify-between px-3 md:px-5 gap-3 border-b border-white/5 shrink-0 bg-[#0a0e18]" style={{ zIndex: 100 }}>
           <div className="flex items-center gap-2.5">
             <button 
               onClick={() => setSidebarOpen(true)}
@@ -290,7 +290,7 @@ export default function Dashboard() {
             <Moon size={16} className="text-gray-400 cursor-pointer hover:text-white hidden sm:block" />
 
             {/* Avatar dropdown */}
-            <div className="relative z-50">
+            <div className="relative" style={{ zIndex: 101 }}>
               <button
                 onClick={() => setShowDropdown(d => !d)}
                 onBlur={() => setTimeout(() => setShowDropdown(false), 200)}
@@ -304,7 +304,7 @@ export default function Dashboard() {
 
               {/* Dropdown menu */}
               {showDropdown && (
-                <div className="absolute right-0 top-full mt-2 w-48 bg-[#0f1523] border border-white/15 rounded-xl shadow-2xl z-[100] overflow-hidden">
+                <div className="absolute right-0 top-full mt-2 w-48 bg-[#0f1523] border border-white/15 rounded-xl shadow-2xl overflow-hidden" style={{ zIndex: 102 }}>
                   <button
                     onMouseDown={(e) => { e.preventDefault(); setShowProfile(true); setShowDropdown(false); }}
                     className="w-full flex items-center gap-2.5 px-4 py-3 text-sm text-gray-300 hover:text-white hover:bg-white/5 transition-colors">
@@ -324,7 +324,7 @@ export default function Dashboard() {
 
         {/* Dashboard Content */}
         {tab === 'overview' && (
-          <div className="flex-1 flex flex-col gap-3 p-3 md:p-4 overflow-y-auto touch-scroll relative z-0 isolate">
+          <div className="flex-1 flex flex-col gap-3 p-3 md:p-4 overflow-y-auto touch-scroll relative" style={{ zIndex: 1 }}>
 
             {/* Header row */}
             <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2 shrink-0">
@@ -461,7 +461,7 @@ export default function Dashboard() {
         )}
 
         {tab !== 'overview' && (
-          <div className="flex-1 min-h-0 p-3 md:p-5 flex flex-col overflow-hidden relative z-0 isolate">
+          <div className="flex-1 min-h-0 p-3 md:p-5 flex flex-col overflow-hidden relative" style={{ zIndex: 1 }}>
             {tab === 'users' && <TabUsers users={users} />}
             {tab === 'branches' && <TabBranches branches={branches} setBranches={setBranches} />}
             {tab === 'fields' && <TabFields fields={fields} setFields={setFields} branches={branches} />}
