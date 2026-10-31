@@ -692,3 +692,4 @@ function SplitBillModal({ splitBill, onClose }) {
     </div>
   );
 }
+

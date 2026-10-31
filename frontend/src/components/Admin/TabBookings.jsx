@@ -1,224 +1,436 @@
 import React, { useState } from 'react';
-import { Search, Check, X, Trash2, ChevronDown } from 'lucide-react';
-import { API_BASE_URL as API } from '../../utils/apiConfig';
+import {
+  Search,
+  Check,
+  X,
+  Trash2,
+  Calendar,
+  Clock,
+  CheckCircle2,
+  DollarSign,
+  Plus,
+  QrCode,
+} from 'lucide-react';
+import { API_BASE_URL } from '../../utils/apiConfig';
+import CustomerQRModal from '../CustomerQRModal';
 
-const fmtTime = d => {
-  try {
-    const dt = new Date(d);
-    return `${String(dt.getDate()).padStart(2,'0')}/${String(dt.getMonth()+1).padStart(2,'0')}/${dt.getFullYear()} ${String(dt.getHours()).padStart(2,'0')}:${String(dt.getMinutes()).padStart(2,'0')}`;
-  } catch { return ''; }
-};
-
-const StatusBadge = ({ s, ps }) => {
-  const v  = (s  || '').toLowerCase();
-  const pv = (ps || '').toLowerCase();
-  // payment_status mới
-  if (pv === 'paid')            return <span className="text-[10px] font-bold px-2 py-0.5 rounded border text-[#2ecc71] bg-[#2ecc71]/10 border-[#2ecc71]/20">Đã thanh toán</span>;
-  if (pv === 'expired')         return <span className="text-[10px] font-bold px-2 py-0.5 rounded border text-gray-400 bg-gray-400/10 border-gray-400/20">Hết hạn</span>;
-  if (pv === 'pending_payment') return <span className="text-[10px] font-bold px-2 py-0.5 rounded border text-amber-400 bg-amber-400/10 border-amber-400/20">Chờ TT</span>;
-  // booking_status cũ
-  if (v.includes('đặt sân'))   return <span className="text-[10px] font-bold px-2 py-0.5 rounded border text-[#2ecc71] bg-[#2ecc71]/10 border-[#2ecc71]/20">Đã đặt sân</span>;
-  if (v.includes('duyệt'))     return <span className="text-[10px] font-bold px-2 py-0.5 rounded border text-[#3399ff] bg-[#3399ff]/10 border-[#3399ff]/20">Đã duyệt</span>;
-  if (v.includes('huỷ') || v.includes('cancel')) return <span className="text-[10px] font-bold px-2 py-0.5 rounded border text-rose-400 bg-rose-400/10 border-rose-400/20">Đã huỷ</span>;
-  if (v.includes('hết hạn'))   return <span className="text-[10px] font-bold px-2 py-0.5 rounded border text-gray-400 bg-gray-400/10 border-gray-400/20">Hết hạn</span>;
-  if (v.includes('chờ'))       return <span className="text-[10px] font-bold px-2 py-0.5 rounded border text-amber-400 bg-amber-400/10 border-amber-400/20">Chờ TT</span>;
-  return <span className="text-[10px] font-bold px-2 py-0.5 rounded border text-gray-500 bg-gray-500/10 border-gray-500/20">{s || '—'}</span>;
-};
-
-export default function TabBookings({ bookings, setBookings }) {
+export default function TabBookings({ bookings = [], setBookings, fields = [] }) {
   const [q, setQ] = useState('');
-  const [filter, setFilter] = useState('all');
-  const [delId, setDelId] = useState(null);
-
-  const filtered = bookings.filter(b => {
-    const matchQ = (b.fieldName || '').toLowerCase().includes(q.toLowerCase()) || (b.username || '').toLowerCase().includes(q.toLowerCase());
-    if (filter === 'all') return matchQ;
-    const v  = (b.status || b.booking_status || '').toLowerCase();
-    const pv = (b.payment_status || '').toLowerCase();
-    if (filter === 'pending')   return matchQ && (pv === 'pending_payment' || v.includes('chờ'));
-    if (filter === 'paid')      return matchQ && (pv === 'paid' || v.includes('đặt sân'));
-    if (filter === 'approved')  return matchQ && v.includes('duyệt');
-    if (filter === 'cancelled') return matchQ && (v.includes('huỷ') || pv === 'expired' || v.includes('hết hạn'));
-    return matchQ;
+  const [statusFilter, setStatusFilter] = useState('ALL');
+  const [fieldFilter, setFieldFilter] = useState('ALL');
+  const [qrBooking, setQrBooking] = useState(null);
+  const [showWalkInModal, setShowWalkInModal] = useState(false);
+  const [walkInForm, setWalkInForm] = useState({
+    username: '',
+    phone: '',
+    field_id: '',
+    booking_date: new Date().toISOString().split('T')[0],
+    time_slot: '18:00 - 19:00',
+    total_price: 200000,
   });
 
-  const approve = async (id) => {
-    try {
-      await fetch(`${API}/api/admin/bookings/${id}/approve`, { method: 'POST' });
-      setBookings(prev => prev.map(b => b.id === id ? { ...b, status: 'Đã duyệt', booking_status: 'Đã duyệt' } : b));
-    } catch { alert('Lỗi!'); }
+  const updateStatus = async (id, status) => {
+    const r = await fetch(`${API_BASE_URL}/api/admin/bookings/${id}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ status }),
+    });
+    if (r.ok) {
+      setBookings(bookings.map((b) => (b.id === id ? { ...b, status } : b)));
+    }
   };
 
-  const cancel = async (id) => {
-    try {
-      await fetch(`${API}/api/admin/bookings/${id}/cancel`, { method: 'POST' });
-      setBookings(prev => prev.map(b => b.id === id ? { ...b, status: 'Đã huỷ', booking_status: 'Đã huỷ' } : b));
-    } catch { alert('Lỗi!'); }
+  const del = async (id) => {
+    if (!window.confirm('Xóa lịch đặt sân này?')) return;
+    const r = await fetch(`${API_BASE_URL}/api/admin/bookings/${id}`, { method: 'DELETE' });
+    if (r.ok) setBookings(bookings.filter((b) => b.id !== id));
   };
 
-  const handleDelete = async (id) => {
+  const handleCreateWalkIn = async (e) => {
+    e.preventDefault();
+    const chosenField = fields.find((f) => String(f.id) === String(walkInForm.field_id)) || fields[0];
+    const startHour = (walkInForm.time_slot || '18:00').split('-')[0].trim();
+    const isoDate = `${walkInForm.booking_date}T${startHour}:00`;
     try {
-      await fetch(`${API}/api/admin/bookings/${id}`, { method: 'DELETE' });
-      setBookings(prev => prev.filter(b => b.id !== id));
-    } catch { alert('Lỗi xoá!'); }
-    setDelId(null);
+      const r = await fetch(`${API_BASE_URL}/api/bookings`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          user_id: 1,
+          field_id: chosenField?.id || 1,
+          booking_date: isoDate,
+          time_slot: walkInForm.time_slot,
+          total_price: Number(walkInForm.total_price || chosenField?.price_per_hour || 200000),
+          CustomerPhone: walkInForm.phone || '0900000000',
+          Note: `Khách tại quầy: ${walkInForm.username}`,
+        }),
+      });
+      const d = await r.json().catch(() => ({}));
+      const newBk = {
+        id: d?.booking?.id || d?.id || Date.now(),
+        username: walkInForm.username || 'Khách tại quầy',
+        fieldName: chosenField?.name || 'Sân bóng tiêu chuẩn',
+        field_id: chosenField?.id || 1,
+        booking_date: isoDate,
+        total_price: Number(walkInForm.total_price || chosenField?.price_per_hour || 200000),
+        status: 'Đã xác nhận',
+      };
+      setBookings([newBk, ...bookings]);
+      setShowWalkInModal(false);
+    } catch (err) {
+      console.error(err);
+    }
   };
 
-  const FILTERS = [
-    { k: 'all',       l: 'Tất cả' },
-    { k: 'pending',   l: 'Chờ thanh toán' },
-    { k: 'paid',      l: 'Đã thanh toán' },
-    { k: 'approved',  l: 'Đã duyệt' },
-    { k: 'cancelled', l: 'Hết hạn / Huỷ' },
-  ];
+  const filtered = bookings.filter((b) => {
+    const kw = q.toLowerCase();
+    const matchQ =
+      !kw ||
+      String(b.id).includes(kw) ||
+      (b.username || '').toLowerCase().includes(kw) ||
+      (b.fieldName || '').toLowerCase().includes(kw) ||
+      (b.status || '').toLowerCase().includes(kw);
+
+    const s = (b.status || '').toLowerCase();
+    const matchStatus =
+      statusFilter === 'ALL' ||
+      (statusFilter === 'PENDING' && (s.includes('chờ') || s.includes('pending') || s.includes('hold'))) ||
+      (statusFilter === 'CONFIRMED' && (s.includes('xác nhận') || s.includes('confirmed') || s.includes('paid'))) ||
+      (statusFilter === 'CANCELLED' && (s.includes('huỷ') || s.includes('hủy') || s.includes('cancel')));
+
+    const matchField =
+      fieldFilter === 'ALL' ||
+      String(b.field_id) === String(fieldFilter) ||
+      (b.fieldName || '') === fieldFilter;
+
+    return matchQ && matchStatus && matchField;
+  });
+
+  const pendingCount = bookings.filter((b) => {
+    const s = (b.status || '').toLowerCase();
+    return s.includes('chờ') || s.includes('pending') || s.includes('hold');
+  }).length;
+
+  const confirmedCount = bookings.filter((b) => {
+    const s = (b.status || '').toLowerCase();
+    return s.includes('xác nhận') || s.includes('confirmed') || s.includes('paid');
+  }).length;
+
+  const filteredRevenue = filtered.reduce((acc, b) => {
+    const s = (b.status || '').toLowerCase();
+    if (s.includes('huỷ') || s.includes('hủy') || s.includes('cancel')) return acc;
+    return acc + Number(b.total_price || 0);
+  }, 0);
 
   return (
-    <div className="flex flex-col h-full gap-4">
-      {delId && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4">
-          <div className="bg-[#0f1523] border border-white/15 rounded-2xl p-6 w-full max-w-[340px] shadow-2xl text-center">
-            <p className="text-white font-semibold mb-1">Xác nhận xoá?</p>
-            <p className="text-gray-400 text-sm mb-5">Lịch đặt sân này sẽ bị xoá vĩnh viễn.</p>
-            <div className="flex gap-3 justify-center">
-              <button onClick={() => setDelId(null)} className="px-4 py-2 text-sm border border-white/10 rounded-lg text-gray-300 hover:text-white">Huỷ</button>
-              <button onClick={() => handleDelete(delId)} className="px-4 py-2 text-sm bg-rose-500 text-white font-bold rounded-lg hover:bg-rose-600">Xoá</button>
-            </div>
+    <div className="flex-1 flex flex-col gap-4 min-h-0 overflow-hidden">
+      {/* 4 KPI Summary Cards */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 shrink-0">
+        <div className="bg-[#0d1322]/90 border border-white/10 rounded-2xl p-3.5 flex items-center justify-between">
+          <div>
+            <div className="text-slate-400 text-[11px]">Tổng đơn đặt sân</div>
+            <div className="text-white font-extrabold text-xl mt-0.5">{bookings.length} đơn</div>
+          </div>
+          <div className="w-10 h-10 rounded-xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-emerald-400">
+            <Calendar size={18} />
           </div>
         </div>
-      )}
-      <div className="flex items-center justify-between shrink-0 flex-wrap gap-3">
-        <div>
-          <h2 className="text-white font-bold text-xl">Đặt sân</h2>
-          <p className="text-gray-400 text-xs mt-0.5">Tổng cộng {bookings.length} lịch đặt</p>
+        <div className="bg-[#0d1322]/90 border border-white/10 rounded-2xl p-3.5 flex items-center justify-between">
+          <div>
+            <div className="text-slate-400 text-[11px]">Đang chờ xác nhận</div>
+            <div className="text-amber-400 font-extrabold text-xl mt-0.5">{pendingCount} đơn</div>
+          </div>
+          <div className="w-10 h-10 rounded-xl bg-amber-500/15 border border-amber-500/30 flex items-center justify-center text-amber-400">
+            <Clock size={18} />
+          </div>
         </div>
-        <div className="flex items-center gap-2 flex-wrap w-full sm:w-auto">
-          <div className="flex bg-black/30 border border-white/10 rounded-lg overflow-x-auto touch-scroll max-w-full">
-            {FILTERS.map(f => (
-              <button key={f.k} onClick={() => setFilter(f.k)}
-                className={`px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${filter === f.k ? 'bg-[#2ecc71] text-black' : 'text-gray-400 hover:text-white'}`}>
-                {f.l}
+        <div className="bg-[#0d1322]/90 border border-white/10 rounded-2xl p-3.5 flex items-center justify-between">
+          <div>
+            <div className="text-slate-400 text-[11px]">Đã duyệt & Thanh toán</div>
+            <div className="text-emerald-400 font-extrabold text-xl mt-0.5">{confirmedCount} đơn</div>
+          </div>
+          <div className="w-10 h-10 rounded-xl bg-blue-500/15 border border-blue-500/30 flex items-center justify-center text-blue-400">
+            <CheckCircle2 size={18} />
+          </div>
+        </div>
+        <div className="bg-[#0d1322]/90 border border-white/10 rounded-2xl p-3.5 flex items-center justify-between">
+          <div>
+            <div className="text-slate-400 text-[11px]">Doanh thu theo bộ lọc</div>
+            <div className="text-purple-400 font-extrabold text-xl mt-0.5">{filteredRevenue.toLocaleString()}đ</div>
+          </div>
+          <div className="w-10 h-10 rounded-xl bg-purple-500/15 border border-purple-500/30 flex items-center justify-center text-purple-400">
+            <DollarSign size={18} />
+          </div>
+        </div>
+      </div>
+
+      {/* Main Content Box */}
+      <div className="flex-1 min-h-0 bg-[#0d1322]/90 backdrop-blur-xl border border-white/10 rounded-2xl p-4 flex flex-col">
+        {/* Filter & Action Bar */}
+        <div className="flex flex-col lg:flex-row justify-between items-stretch lg:items-center gap-3 mb-4 shrink-0">
+          <div className="flex items-center gap-1.5 flex-wrap">
+            {[
+              { id: 'ALL', label: `Tất cả (${bookings.length})` },
+              { id: 'PENDING', label: `Chờ duyệt (${pendingCount})` },
+              { id: 'CONFIRMED', label: `Đã xác nhận (${confirmedCount})` },
+              { id: 'CANCELLED', label: 'Đã huỷ' },
+            ].map((st) => (
+              <button
+                key={st.id}
+                onClick={() => setStatusFilter(st.id)}
+                className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-all ${
+                  statusFilter === st.id
+                    ? 'bg-emerald-500 text-slate-950 shadow'
+                    : 'bg-white/5 text-slate-400 hover:text-white hover:bg-white/10'
+                }`}
+              >
+                {st.label}
               </button>
             ))}
+
+            <select
+              value={fieldFilter}
+              onChange={(e) => setFieldFilter(e.target.value)}
+              className="bg-slate-900 border border-white/10 rounded-xl px-3 py-1.5 text-xs text-slate-200 focus:outline-none"
+            >
+              <option value="ALL">Tất cả sân thể thao</option>
+              {fields.map((f) => (
+                <option key={f.id} value={f.name}>
+                  {f.name}
+                </option>
+              ))}
+            </select>
           </div>
-          <div className="flex items-center gap-2 bg-black/30 border border-white/10 rounded-lg px-3 py-1.5 flex-1 sm:flex-initial">
-            <Search size={13} className="text-gray-400 shrink-0" />
-            <input value={q} onChange={e => setQ(e.target.value)} placeholder="Tìm kiếm..."
-              className="bg-transparent text-sm text-white outline-none w-full sm:w-36 placeholder-gray-500" />
+
+          <div className="flex items-center gap-2">
+            <div className="relative flex-1 sm:w-60">
+              <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" />
+              <input
+                value={q}
+                onChange={(e) => setQ(e.target.value)}
+                placeholder="Tìm mã đơn, khách hàng, sân..."
+                className="w-full bg-slate-900/90 border border-white/10 rounded-xl pl-8 pr-3 py-1.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500/50"
+              />
+            </div>
+            <button
+              onClick={() => {
+                setWalkInForm((prev) => ({
+                  ...prev,
+                  field_id: fields[0]?.id || '',
+                  total_price: fields[0]?.price_per_hour || 200000,
+                }));
+                setShowWalkInModal(true);
+              }}
+              className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-400 hover:to-teal-500 text-slate-950 font-bold text-xs shadow-lg shadow-emerald-500/20 shrink-0 transition-all"
+            >
+              <Plus size={14} /> Đặt sân tại quầy
+            </button>
           </div>
         </div>
-      </div>
-      {/* ── Mobile Card View (md:hidden) ── */}
-      <div className="md:hidden flex-1 min-h-0 overflow-y-auto touch-scroll flex flex-col gap-2.5 pr-1">
-        {filtered.length === 0 && (
-          <div className="text-center py-12 text-gray-500 bg-black/20 rounded-xl border border-white/10">Không có dữ liệu đặt sân</div>
-        )}
-        {filtered.map(bk => {
-          const st = (bk.status || bk.booking_status || '').toLowerCase();
-          const isPending = st.includes('chờ');
-          return (
-            <div key={bk.id} className="bg-black/30 backdrop-blur-md border border-white/10 rounded-xl p-3.5 flex flex-col gap-2.5 shadow-md">
-              <div className="flex items-start justify-between gap-2">
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-1.5 mb-1">
-                    <span className="text-gray-400 text-[10px]">#{bk.id}</span>
-                    {bk.booking_code && (
-                      <span className="text-[10px] font-mono text-[#2ecc71] bg-[#2ecc71]/10 px-1.5 py-0.5 rounded border border-[#2ecc71]/20 font-bold">{bk.booking_code}</span>
-                    )}
-                  </div>
-                  <h4 className="text-white font-semibold text-sm truncate">{bk.fieldName || 'Sân bóng'}</h4>
-                  <p className="text-gray-400 text-xs mt-0.5 truncate">👤 {bk.username || 'Khách vãng lai'}</p>
-                </div>
-                <div className="shrink-0 flex flex-col items-end gap-1">
-                  <StatusBadge s={bk.status || bk.booking_status} ps={bk.payment_status} />
-                </div>
-              </div>
 
-              <div className="flex items-center justify-between text-xs text-gray-400 pt-2 border-t border-white/5">
-                <div>
-                  <span className="text-[10px] text-gray-500">Lịch: </span>
-                  <span className="text-gray-300 font-medium">{fmtTime(bk.booking_date)}</span>
-                </div>
-                <div className="text-[#2ecc71] font-bold text-sm">
-                  {Number(bk.total_price || 0).toLocaleString()}đ
-                </div>
-              </div>
-
-              <div className="flex items-center justify-end gap-2 pt-2 border-t border-white/5">
-                {(isPending || (bk.payment_status === 'pending_payment')) && (
-                  <>
-                    <button onClick={() => approve(bk.id)} className="px-3 py-1.5 rounded-lg bg-[#2ecc71]/15 hover:bg-[#2ecc71]/30 text-[#2ecc71] text-xs font-semibold flex items-center gap-1 transition-colors">
-                      <Check size={13} /> Duyệt
-                    </button>
-                    <button onClick={() => cancel(bk.id)} className="px-3 py-1.5 rounded-lg bg-amber-400/15 hover:bg-amber-400/30 text-amber-400 text-xs font-semibold flex items-center gap-1 transition-colors">
-                      <X size={13} /> Huỷ
-                    </button>
-                  </>
-                )}
-                <button onClick={() => setDelId(bk.id)} className="px-3 py-1.5 rounded-lg bg-white/5 hover:bg-rose-500/20 text-gray-400 hover:text-rose-400 text-xs font-semibold flex items-center gap-1 transition-colors">
-                  <Trash2 size={13} /> Xóa
-                </button>
-              </div>
-            </div>
-          );
-        })}
-      </div>
-
-      {/* ── Desktop Table View (hidden md:block) ── */}
-      <div className="hidden md:flex flex-1 min-h-0 overflow-auto rounded-xl border border-white/10 bg-black/20 backdrop-blur-md touch-scroll">
-        <table className="w-full text-sm">
-          <thead>
-            <tr className="border-b border-white/10 text-gray-400 text-xs sticky top-0 bg-[#0a0e18]/95 backdrop-blur-md z-10 whitespace-nowrap">
-              <th className="text-left px-4 py-3">ID</th>
-              <th className="text-left px-4 py-3">Sân</th>
-              <th className="text-left px-4 py-3">Khách hàng</th>
-              <th className="text-left px-4 py-3">Thời gian đặt</th>
-              <th className="text-left px-4 py-3">Tổng tiền</th>
-              <th className="text-left px-4 py-3">Trạng thái</th>
-              <th className="text-right px-4 py-3">Thao tác</th>
-            </tr>
-          </thead>
-          <tbody>
-            {filtered.length === 0 && (
-              <tr><td colSpan={7} className="text-center py-10 text-gray-500">Không có dữ liệu</td></tr>
-            )}
-            {filtered.map((bk, i) => {
-              const st = (bk.status || bk.booking_status || '').toLowerCase();
-              const isPending = st.includes('chờ');
-              const isCancelled = st.includes('huỷ');
-              return (
-                <tr key={bk.id} className={`border-b border-white/5 hover:bg-white/5 transition-colors whitespace-nowrap ${i % 2 === 0 ? '' : 'bg-white/[0.02]'}`}>
-                  <td className="px-4 py-3 text-gray-400 text-[10px]">#{bk.id}{bk.booking_code && <span className="ml-1.5 text-[#2ecc71]/70">{bk.booking_code}</span>}</td>
-                  <td className="px-4 py-3 text-white font-medium text-xs">{bk.fieldName || '—'}</td>
-                  <td className="px-4 py-3 text-gray-300 text-xs">{bk.username || '—'}</td>
-                  <td className="px-4 py-3 text-gray-400 text-xs">{fmtTime(bk.booking_date)}</td>
-                  <td className="px-4 py-3 text-[#2ecc71] font-semibold text-xs">{Number(bk.total_price || 0).toLocaleString()}đ</td>
-                  <td className="px-4 py-3"><StatusBadge s={bk.status || bk.booking_status} ps={bk.payment_status} /></td>
-                  <td className="px-4 py-3">
-                    <div className="flex items-center justify-end gap-1.5">
-                      {(isPending || (bk.payment_status === 'pending_payment')) && (
-                        <>
-                          <button onClick={() => approve(bk.id)} title="Duyệt"
-                            className="w-7 h-7 rounded-lg bg-[#2ecc71]/10 hover:bg-[#2ecc71]/30 text-[#2ecc71] flex items-center justify-center transition-colors">
-                            <Check size={12} />
-                          </button>
-                          <button onClick={() => cancel(bk.id)} title="Huỷ"
-                            className="w-7 h-7 rounded-lg bg-amber-400/10 hover:bg-amber-400/20 text-amber-400 flex items-center justify-center transition-colors">
-                            <X size={12} />
-                          </button>
-                        </>
-                      )}
-                      <button onClick={() => setDelId(bk.id)} title="Xoá"
-                        className="w-7 h-7 rounded-lg bg-white/5 hover:bg-rose-500/20 text-gray-400 hover:text-rose-400 flex items-center justify-center transition-colors">
-                        <Trash2 size={12} />
-                      </button>
-                    </div>
+        {/* Bookings Table */}
+        <div className="flex-1 min-h-0 overflow-auto rounded-xl border border-white/[0.07]">
+          <table className="w-full text-left border-collapse min-w-[780px]">
+            <thead>
+              <tr className="text-slate-400 text-[11px] uppercase tracking-wider border-b border-white/10 bg-slate-900/90 sticky top-0 z-10">
+                <th className="py-3 px-4 font-semibold">Mã đơn</th>
+                <th className="py-3 px-3 font-semibold">Khách hàng</th>
+                <th className="py-3 px-3 font-semibold">Sân thể thao</th>
+                <th className="py-3 px-3 font-semibold">Thời gian nhận sân</th>
+                <th className="py-3 px-3 font-semibold">Tổng tiền</th>
+                <th className="py-3 px-3 font-semibold">Trạng thái</th>
+                <th className="py-3 px-4 font-semibold text-right">Thao tác vận hành</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-white/5 text-xs">
+              {filtered.length === 0 ? (
+                <tr>
+                  <td colSpan={7} className="py-10 text-center text-slate-500">
+                    Không có lịch đặt sân nào khớp với bộ lọc hiện tại.
                   </td>
                 </tr>
-              );
-            })}
-          </tbody>
-        </table>
+              ) : (
+                filtered.map((b) => {
+                  const s = (b.status || '').toLowerCase();
+                  const isCancel = s.includes('huỷ') || s.includes('hủy') || s.includes('cancel');
+                  const isPend = s.includes('chờ') || s.includes('pending') || s.includes('hold');
+                  return (
+                    <tr key={b.id} className="hover:bg-white/[0.03] transition-colors">
+                      <td className="py-3 px-4 text-slate-400 font-mono font-bold">#{b.id}</td>
+                      <td className="py-3 px-3">
+                        <div className="text-white font-semibold">{b.username || `Khách hàng #${b.user_id || 1}`}</div>
+                        <div className="text-[10px] text-slate-500">Đặt trực tuyến / VietQR</div>
+                      </td>
+                      <td className="py-3 px-3 text-slate-200 font-medium">{b.fieldName || `Sân #${b.field_id || 1}`}</td>
+                      <td className="py-3 px-3 text-slate-300">{new Date(b.booking_date).toLocaleString('vi-VN')}</td>
+                      <td className="py-3 px-3 text-emerald-400 font-extrabold">
+                        {Number(b.total_price || 0).toLocaleString()}đ
+                      </td>
+                      <td className="py-3 px-3">
+                        <span
+                          className={`px-2.5 py-0.5 rounded-md border text-[10px] font-bold ${
+                            isCancel
+                              ? 'text-rose-300 bg-rose-500/15 border-rose-500/30'
+                              : isPend
+                              ? 'text-amber-300 bg-amber-500/15 border-amber-500/30'
+                              : 'text-emerald-300 bg-emerald-500/15 border-emerald-500/30'
+                          }`}
+                        >
+                          {b.status || 'Đã xác nhận'}
+                        </span>
+                      </td>
+                      <td className="py-3 px-4 text-right">
+                        <div className="inline-flex items-center gap-1.5">
+                          <button
+                            onClick={() => setQrBooking(b)}
+                            title="Xem mã QR Check-in của đơn này"
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-indigo-500/15 hover:bg-indigo-500/25 text-indigo-300 border border-indigo-500/30 text-[11px] font-semibold transition-colors"
+                          >
+                            <QrCode size={12} /> QR
+                          </button>
+                          {b.status !== 'Đã xác nhận' && (
+                            <button
+                              onClick={() => updateStatus(b.id, 'Đã xác nhận')}
+                              title="Xác nhận đơn"
+                              className="p-1.5 bg-emerald-500/15 hover:bg-emerald-500/30 rounded-lg text-emerald-300 border border-emerald-500/30 transition-colors"
+                            >
+                              <Check size={13} />
+                            </button>
+                          )}
+                          {b.status !== 'Đã huỷ' && (
+                            <button
+                              onClick={() => updateStatus(b.id, 'Đã huỷ')}
+                              title="Huỷ đơn"
+                              className="p-1.5 bg-amber-500/15 hover:bg-amber-500/30 rounded-lg text-amber-300 border border-amber-500/30 transition-colors"
+                            >
+                              <X size={13} />
+                            </button>
+                          )}
+                          <button
+                            onClick={() => del(b.id)}
+                            title="Xoá đơn"
+                            className="p-1.5 bg-rose-500/15 hover:bg-rose-500/30 rounded-lg text-rose-300 border border-rose-500/30 transition-colors"
+                          >
+                            <Trash2 size={13} />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
+        </div>
       </div>
+
+      {/* Customer QR Modal for Admin Inspection */}
+      {qrBooking && <CustomerQRModal booking={qrBooking} onClose={() => setQrBooking(null)} />}
+
+      {/* Walk-in Booking Modal */}
+      {showWalkInModal && (
+        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+          <form
+            onSubmit={handleCreateWalkIn}
+            className="bg-[#0f1628] border border-white/15 rounded-2xl max-w-md w-full p-5 shadow-2xl space-y-3 text-xs"
+          >
+            <div className="flex justify-between items-center pb-2 border-b border-white/10">
+              <h3 className="text-white font-bold text-base">Tạo Đơn Đặt Sân Trực Tiếp Tại Quầy</h3>
+              <button type="button" onClick={() => setShowWalkInModal(false)} className="text-slate-400 hover:text-white">
+                <X size={18} />
+              </button>
+            </div>
+            <div>
+              <label className="text-slate-300 block mb-1">Tên khách hàng *</label>
+              <input
+                required
+                value={walkInForm.username}
+                onChange={(e) => setWalkInForm({ ...walkInForm, username: e.target.value })}
+                placeholder="VD: Anh Minh (Khách đặt tại quầy)"
+                className="w-full bg-slate-900 border border-white/15 rounded-xl px-3 py-2 text-white"
+              />
+            </div>
+            <div>
+              <label className="text-slate-300 block mb-1">Số điện thoại liên hệ</label>
+              <input
+                value={walkInForm.phone}
+                onChange={(e) => setWalkInForm({ ...walkInForm, phone: e.target.value })}
+                placeholder="0909 888 999"
+                className="w-full bg-slate-900 border border-white/15 rounded-xl px-3 py-2 text-white"
+              />
+            </div>
+            <div>
+              <label className="text-slate-300 block mb-1">Chọn sân thể thao *</label>
+              <select
+                value={walkInForm.field_id}
+                onChange={(e) => {
+                  const f = fields.find((x) => String(x.id) === String(e.target.value));
+                  setWalkInForm({
+                    ...walkInForm,
+                    field_id: e.target.value,
+                    total_price: f?.price_per_hour || walkInForm.total_price,
+                  });
+                }}
+                className="w-full bg-slate-900 border border-white/15 rounded-xl px-3 py-2 text-white"
+              >
+                {fields.map((f) => (
+                  <option key={f.id} value={f.id}>
+                    {f.name} ({Number(f.price_per_hour || 0).toLocaleString()}đ/h)
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="grid grid-cols-2 gap-2.5">
+              <div>
+                <label className="text-slate-300 block mb-1">Ngày nhận sân</label>
+                <input
+                  type="date"
+                  value={walkInForm.booking_date}
+                  onChange={(e) => setWalkInForm({ ...walkInForm, booking_date: e.target.value })}
+                  className="w-full bg-slate-900 border border-white/15 rounded-xl px-3 py-2 text-white"
+                />
+              </div>
+              <div>
+                <label className="text-slate-300 block mb-1">Khung giờ</label>
+                <select
+                  value={walkInForm.time_slot}
+                  onChange={(e) => setWalkInForm({ ...walkInForm, time_slot: e.target.value })}
+                  className="w-full bg-slate-900 border border-white/15 rounded-xl px-3 py-2 text-white"
+                >
+                  <option>06:00 - 07:00</option>
+                  <option>07:00 - 08:00</option>
+                  <option>16:00 - 17:00</option>
+                  <option>17:00 - 18:00</option>
+                  <option>18:00 - 19:00</option>
+                  <option>19:00 - 20:00</option>
+                  <option>20:00 - 21:00</option>
+                </select>
+              </div>
+            </div>
+            <div>
+              <label className="text-slate-300 block mb-1">Tổng thanh toán (VNĐ)</label>
+              <input
+                type="number"
+                value={walkInForm.total_price}
+                onChange={(e) => setWalkInForm({ ...walkInForm, total_price: Number(e.target.value) })}
+                className="w-full bg-slate-900 border border-white/15 rounded-xl px-3 py-2 text-emerald-400 font-bold"
+              />
+            </div>
+            <div className="pt-3 border-t border-white/10 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setShowWalkInModal(false)}
+                className="px-4 py-2 rounded-xl bg-white/5 text-slate-300"
+              >
+                Huỷ
+              </button>
+              <button type="submit" className="px-4 py-2 rounded-xl bg-emerald-500 text-slate-950 font-bold">
+                Xác nhận đặt sân
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
     </div>
   );
 }

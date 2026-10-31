@@ -12,6 +12,7 @@
   --text-main: #ffffff;
   --text-muted: rgba(255, 255, 255, 0.6);
   --bg-app: var(--dark-base);
+  --bs-border-color: rgba(255, 255, 255, 0.08);
 }
 
 /* Light Mode Variables */
@@ -23,6 +24,7 @@
   --text-main: #212529;
   --text-muted: #6c757d;
   --bg-app: #f0f2f5;
+  --bs-border-color: rgba(0, 0, 0, 0.1);
 }
 
 html,

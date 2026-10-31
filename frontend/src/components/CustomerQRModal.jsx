@@ -89,3 +89,4 @@ export default function CustomerQRModal({ booking, onClose }) {
     </div>
   );
 }
+
