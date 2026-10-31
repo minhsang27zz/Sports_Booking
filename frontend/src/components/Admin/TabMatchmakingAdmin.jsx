@@ -53,14 +53,23 @@ const TabMatchmakingAdmin = ({ fields = [], branches = [] }) => {
   const handleCreatePost = async (e) => {
     e.preventDefault();
     try {
+      const isTeamMode = (form.matchType || 'team_vs_team') === 'team_vs_team';
       const res = await fetch(`${API_BASE_URL}/api/matchmaking`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          ...form,
-          hostName: 'Ban Quản Lý Sân (Admin)',
-          hostElo: 1350,
-          autoSplitBill: true,
+          user_id: 1,
+          title: form.title,
+          sport_type: form.sportType,
+          match_type: form.matchType || 'team_vs_team',
+          team_a_name: form.teamAName || 'FC Chủ Sân SPORTY',
+          cost_split_ratio: isTeamMode ? 'Chia đôi 50-50' : 'Chia đều đầu người',
+          needed_positions: isTeamMode ? null : 'Đá lẻ tự do (Mọi vị trí)',
+          match_date: form.matchDate,
+          play_time: form.timeSlot,
+          required_players: isTeamMode ? 2 : Number(form.maxPlayers || 5),
+          total_court_price: Number(form.estimatedCost || 400000),
+          target_elo: Number(form.minElo || 1250),
         }),
       });
       if (res.ok) {
@@ -79,12 +88,13 @@ const TabMatchmakingAdmin = ({ fields = [], branches = [] }) => {
       !q ||
       (p.title || '').toLowerCase().includes(q) ||
       (p.hostName || p.host_name || '').toLowerCase().includes(q) ||
+      (p.team_a_name || '').toLowerCase().includes(q) ||
       (p.fieldName || p.field_name || '').toLowerCase().includes(q);
     return matchSport && matchSearch;
   });
 
-  const totalCostPool = posts.reduce((s, p) => s + Number(p.estimatedCost || p.estimated_cost || 300000), 0);
-  const openCount = posts.filter((p) => (p.status || 'OPEN') === 'OPEN').length;
+  const totalCostPool = posts.reduce((s, p) => s + Number(p.total_court_price || p.estimatedCost || p.estimated_cost || 300000), 0);
+  const openCount = posts.filter((p) => (p.status || 'open').toLowerCase() === 'open').length;
 
   return (
     <div className="flex-1 flex flex-col gap-4 min-h-0 overflow-y-auto pr-1">
@@ -209,16 +219,30 @@ const TabMatchmakingAdmin = ({ fields = [], branches = [] }) => {
                 </tr>
               ) : (
                 filtered.map((p) => {
+                  const isTeamVsTeam = (p.match_type || (p.required_players <= 2 ? 'team_vs_team' : 'solo_recruit')) === 'team_vs_team';
                   const cur = Number(p.currentPlayers || p.current_players || 1);
-                  const max = Number(p.maxPlayers || p.max_players || 10);
-                  const cost = Number(p.estimatedCost || p.estimated_cost || 300000);
-                  const perPerson = Math.round(cost / Math.max(cur, 1));
+                  const max = Number(p.required_players || p.maxPlayers || p.max_players || (isTeamVsTeam ? 2 : 5));
+                  const cost = Number(p.total_court_price || p.estimatedCost || p.estimated_cost || 300000);
+                  const perShare = Number(p.split_price_per_player || Math.round(cost / Math.max(max, 1)));
+                  const isMatched = p.status === 'matched' || Boolean(p.team_b_name) || cur >= max;
                   return (
                     <tr key={p.id} className="hover:bg-white/[0.03] transition-colors">
                       <td className="py-3 px-4">
+                        <div className="flex items-center gap-1.5 mb-1">
+                          <span
+                            className={`px-2 py-0.5 rounded text-[10px] font-bold border ${
+                              isTeamVsTeam
+                                ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
+                                : 'bg-cyan-500/15 text-cyan-300 border-cyan-500/30'
+                            }`}
+                          >
+                            {isTeamVsTeam ? '⚔️ Cáp Kèo 2 Đội (1v1)' : '🤝 Tuyển Người Đá Chung'}
+                          </span>
+                          <span className="text-[10px] text-slate-400">{p.field_size || 'Sân 7'}</span>
+                        </div>
                         <div className="font-semibold text-white">{p.title || `Kèo thể thao #${p.id}`}</div>
                         <div className="text-[11px] text-slate-400 mt-0.5">
-                          Chủ kèo: <span className="text-emerald-400">{p.hostName || p.host_name || 'Người chơi #1'}</span>
+                          Chủ kèo: <span className="text-emerald-400">{p.team_a_name || p.hostName || p.host_name || 'Chủ kèo'}</span>
                         </div>
                       </td>
                       <td className="py-3 px-3">
@@ -227,43 +251,54 @@ const TabMatchmakingAdmin = ({ fields = [], branches = [] }) => {
                         </span>
                         <div className="text-slate-300 text-[11px] flex items-center gap-1">
                           <MapPin size={11} className="text-slate-500 shrink-0" />
-                          <span className="truncate max-w-[160px]">{p.fieldName || p.field_name || 'Sân trung tâm SPORTY'}</span>
+                          <span className="truncate max-w-[160px]">{p.branch_name || p.fieldName || p.field_name || 'SPORTY Quận 1'}</span>
                         </div>
                       </td>
                       <td className="py-3 px-3 text-slate-300">
-                        <div className="flex items-center gap-1">
-                          <Calendar size={11} className="text-emerald-400" />
-                          <span>{p.matchDate || p.match_date || 'Hôm nay'}</span>
-                        </div>
-                        <div className="flex items-center gap-1 text-slate-400 text-[11px] mt-0.5">
-                          <Clock size={11} />
-                          <span>{p.timeSlot || p.time_slot || '18:00 - 19:30'}</span>
+                        <div className="flex items-center gap-1 text-[11px]">
+                          <Clock size={11} className="text-emerald-400" />
+                          <span>{p.play_time || p.timeSlot || '19:00 - 20:30'}</span>
                         </div>
                       </td>
                       <td className="py-3 px-3">
-                        <div className="flex items-center gap-2">
-                          <span className="text-white font-bold">
-                            {cur}/{max}
-                          </span>
-                          <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
-                            {cur >= max ? 'Đủ người' : `Cần +${max - cur}`}
-                          </span>
-                        </div>
-                        <div className="w-24 h-1.5 bg-slate-800 rounded-full overflow-hidden mt-1">
-                          <div
-                            className="h-full bg-emerald-500 rounded-full"
-                            style={{ width: `${Math.min(100, Math.round((cur / max) * 100))}%` }}
-                          />
-                        </div>
+                        {isTeamVsTeam ? (
+                          <div className="space-y-1">
+                            <span
+                              className={`inline-block text-[10px] px-2 py-0.5 rounded font-bold border ${
+                                isMatched
+                                  ? 'bg-amber-500/20 text-amber-300 border-amber-400/40'
+                                : 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30'
+                              }`}
+                            >
+                              {isMatched ? `🔥 Đủ 2 Đội (${p.team_a_name} vs ${p.team_b_name})` : '🎯 Chờ 1 Đội B nhận kèo'}
+                            </span>
+                          </div>
+                        ) : (
+                          <div>
+                            <div className="flex items-center gap-2">
+                              <span className="text-white font-bold">
+                                {cur}/{max} bạn lẻ
+                              </span>
+                              <span className="text-[10px] px-1.5 py-0.5 rounded bg-cyan-500/15 text-cyan-300 border border-cyan-500/30">
+                                {cur >= max ? 'Đủ nhóm' : `Cần +${max - cur} người`}
+                              </span>
+                            </div>
+                            <div className="text-[10px] text-slate-400 mt-0.5">
+                              {p.needed_positions || 'Đá lẻ tự do'}
+                            </div>
+                          </div>
+                        )}
                       </td>
                       <td className="py-3 px-3">
                         <span className="px-2 py-1 rounded-lg bg-amber-500/10 border border-amber-500/25 text-amber-300 font-semibold text-[11px]">
-                          ⚡ {p.minElo || p.min_elo || 1000} – {p.maxElo || p.max_elo || 1600}
+                          ⚡ ELO ~{p.required_elo || p.target_elo || 1250}
                         </span>
                       </td>
                       <td className="py-3 px-3">
-                        <div className="text-emerald-400 font-bold">{cost.toLocaleString()}đ</div>
-                        <div className="text-[10px] text-slate-400">~{perPerson.toLocaleString()}đ / người</div>
+                        <div className="text-emerald-400 font-bold">{cost.toLocaleString('vi-VN')}đ</div>
+                        <div className="text-[10px] text-slate-400">
+                          {p.cost_split_ratio || `~${perShare.toLocaleString('vi-VN')}đ`}
+                        </div>
                       </td>
                       <td className="py-3 px-4 text-right">
                         <button

@@ -9,8 +9,8 @@ export class MatchmakingController {
 
   @Get()
   @ApiOperation({ summary: 'Lấy danh sách các bài đăng tìm đối thủ/ghép đội' })
-  async getPosts(@Query('sport') sport?: string) {
-    const list = await this.matchmakingService.getPosts(sport);
+  async getPosts(@Query('sport') sport?: string, @Query('match_type') matchType?: string) {
+    const list = await this.matchmakingService.getPosts(sport, matchType);
     return { success: true, count: list.length, data: list };
   }
 
@@ -21,15 +21,15 @@ export class MatchmakingController {
   }
 
   @Put(':id/join')
-  @ApiOperation({ summary: 'Tham gia vào kèo giao lưu thể thao (PUT)' })
-  async joinMatchPut(@Param('id') id: string, @Body('userId') userId?: number) {
-    return this.matchmakingService.joinMatch(parseInt(id, 10), userId || 1);
+  @ApiOperation({ summary: 'Tham gia vào kèo giao lưu thể thao / Đại diện nhận kèo (PUT)' })
+  async joinMatchPut(@Param('id') id: string, @Body() body: any) {
+    return this.matchmakingService.joinMatch(parseInt(id, 10), body);
   }
 
   @Post(':id/join')
-  @ApiOperation({ summary: 'Tham gia vào kèo giao lưu thể thao (POST)' })
-  async joinMatchPost(@Param('id') id: string, @Body('userId') userId?: number) {
-    return this.matchmakingService.joinMatch(parseInt(id, 10), userId || 1);
+  @ApiOperation({ summary: 'Tham gia vào kèo giao lưu thể thao / Đại diện nhận kèo (POST)' })
+  async joinMatchPost(@Param('id') id: string, @Body() body: any) {
+    return this.matchmakingService.joinMatch(parseInt(id, 10), body);
   }
 
   @Get('recommendations/:userId')

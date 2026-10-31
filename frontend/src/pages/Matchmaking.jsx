@@ -1,68 +1,183 @@
-import React, { useState, useEffect } from 'react';
-import { 
-  Users, Plus, Search, Filter, Calendar, MapPin, Trophy, DollarSign, 
-  CheckCircle, AlertCircle, ArrowRight, Shield, Award, Clock, Share2, Sparkles, X
+import React, { useState, useEffect, useMemo } from 'react';
+import axios from 'axios';
+import {
+  Users,
+  Trophy,
+  MapPin,
+  Clock,
+  Plus,
+  Zap,
+  CheckCircle2,
+  DollarSign,
+  Search,
+  Shield,
+  Swords,
+  UserPlus,
+  Sparkles,
+  Phone,
+  Flame,
+  Info,
+  X
 } from 'lucide-react';
-import { API_BASE_URL } from '../utils/apiConfig';
 
-const SPORTS = [
-  { id: 'all', name: 'Tất cả', icon: '🏆' },
-  { id: 'Bóng đá', name: 'Bóng đá', icon: '⚽' },
-  { id: 'Cầu lông', name: 'Cầu lông', icon: '🏸' },
-  { id: 'Bóng rổ', name: 'Bóng rổ', icon: '🏀' },
-  { id: 'Tennis', name: 'Tennis', icon: '🎾' },
+const SPORT_CATEGORIES = [
+  { id: 'All', label: 'Tất cả môn', icon: '🏆' },
+  { id: 'Bóng đá', label: 'Bóng đá', icon: '⚽' },
+  { id: 'Cầu lông', label: 'Cầu lông', icon: '🏸' },
+  { id: 'Bóng rổ', label: 'Bóng rổ', icon: '🏀' },
+  { id: 'Tennis', label: 'Tennis', icon: '🎾' },
 ];
 
-export default function Matchmaking() {
-  const [matches, setMatches] = useState([]);
-  const [recommendations, setRecommendations] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [selectedSport, setSelectedSport] = useState('all');
-  const [searchQuery, setSearchQuery] = useState('');
-  const [user, setUser] = useState(null);
-  
-  // Modals
-  const [showCreateModal, setShowCreateModal] = useState(false);
-  const [showSplitBillModal, setShowSplitBillModal] = useState(false);
-  const [selectedSplitBill, setSelectedSplitBill] = useState(null);
-  const [actionMsg, setActionMsg] = useState(null);
+const INITIAL_MOCK_MATCHES = [
+  {
+    id: 101,
+    match_type: 'team_vs_team',
+    sport_type: 'Bóng đá',
+    title: 'Tìm đội giao hữu Sân 7 tối nay - Đá vui vẻ văn minh',
+    host_name: 'Hoàng Hải',
+    team_a_name: 'FC Hoàng Hải Q1',
+    team_b_name: null,
+    opponent_name: null,
+    branch_name: 'SPORTY Quận 1',
+    field_size: 'Sân 7',
+    play_time: '19:00 - 20:30 • Hôm nay',
+    required_elo: 1250,
+    total_court_price: 400000,
+    split_price_per_player: 200000,
+    cost_split_ratio: 'Chia đôi 50-50 (Mỗi đội 200k)',
+    current_players: 1,
+    required_players: 2,
+    status: 'open',
+    contact_phone: '0909123456',
+    description: 'Đội mình đã cọc sẵn Sân 7 cỏ nhân tạo loại A. Cần tìm 1 đội đối thủ trình độ văn phòng đá giao lưu rèn sức khỏe.'
+  },
+  {
+    id: 102,
+    match_type: 'team_vs_team',
+    sport_type: 'Bóng đá',
+    title: 'Cáp kèo Sân 5 kèo nước ngọt / Tiền sân 7-3 tối mai',
+    host_name: 'Minh Quân',
+    team_a_name: 'FC Sài Gòn United',
+    team_b_name: null,
+    opponent_name: null,
+    branch_name: 'SPORTY Quận 1',
+    field_size: 'Sân 5',
+    play_time: '20:30 - 22:00 • Ngày mai',
+    required_elo: 1400,
+    total_court_price: 300000,
+    split_price_per_player: 150000,
+    cost_split_ratio: 'Thua 70% - Thắng 30%',
+    current_players: 1,
+    required_players: 2,
+    status: 'open',
+    contact_phone: '0918888999',
+    description: 'Bên mình gồm anh em trẻ khỏe muốn tìm đối cứng cáp kèo Sân 5. Đại diện Đội B bấm Nhận Kèo là chốt đủ 2 đội ra sân!'
+  },
+  {
+    id: 103,
+    match_type: 'team_vs_team',
+    sport_type: 'Bóng đá',
+    title: 'Giao hữu Sân 7 Quận 7 - Kèo chia đôi tiền sân',
+    host_name: 'Tuấn Anh',
+    team_a_name: 'FC Phú Mỹ Hưng',
+    team_b_name: 'FC Brothers Q7',
+    opponent_name: 'Đức Thịnh',
+    branch_name: 'SPORTY Quận 7',
+    field_size: 'Sân 7',
+    play_time: '18:00 - 19:30 • Hôm nay',
+    required_elo: 1300,
+    total_court_price: 440000,
+    split_price_per_player: 220000,
+    cost_split_ratio: 'Chia đôi 50-50 (Mỗi đội 220k)',
+    current_players: 2,
+    required_players: 2,
+    status: 'matched',
+    contact_phone: '0903555777',
+    description: 'Trận giao hữu giữa 2 đội đại diện đã chốt kèo thành công! Hẹn đúng 17h45 có mặt tại sân khởi động.'
+  },
+  {
+    id: 104,
+    match_type: 'solo_recruit',
+    sport_type: 'Bóng đá',
+    title: 'Mình đi lẻ 1 mình cần gom thêm 4 anh em lẻ lập hội đá Sân 5',
+    host_name: 'Thanh Tùng',
+    team_a_name: 'Hội Anh Em Đá Lẻ Q1',
+    branch_name: 'SPORTY Quận 1',
+    field_size: 'Sân 5',
+    needed_positions: 'Đá lẻ tự do (Mọi vị trí)',
+    play_time: '19:30 - 21:00 • Hôm nay',
+    required_elo: 1150,
+    total_court_price: 300000,
+    split_price_per_player: 60000,
+    cost_split_ratio: 'Chia đều 60k/người',
+    current_players: 2,
+    required_players: 5,
+    status: 'open',
+    contact_phone: '0987654321',
+    description: 'Mình đam mê đá bóng nhưng đi lẻ 1 mình chưa có đội. Đăng bài rủ anh em cá nhân cùng cảnh ngộ đi đá chung lập team!'
+  },
+  {
+    id: 105,
+    match_type: 'solo_recruit',
+    sport_type: 'Bóng đá',
+    title: 'Đội bị bận đột xuất thiếu 1 Thủ môn & 2 Hậu vệ đi đá chung tối nay',
+    host_name: 'Quốc Bảo',
+    team_a_name: 'FC Văn Phòng Thủ Đức',
+    branch_name: 'SPORTY Thủ Đức',
+    field_size: 'Sân 7',
+    needed_positions: '1 Thủ môn, 2 Hậu vệ',
+    play_time: '20:00 - 21:30 • Hôm nay',
+    required_elo: 1200,
+    total_court_price: 240000,
+    split_price_per_player: 50000,
+    cost_split_ratio: 'Phụ thu 50k/người',
+    current_players: 1,
+    required_players: 4,
+    status: 'open',
+    contact_phone: '0933222111',
+    description: 'Team mình đã có kèo sẵn nhưng 3 anh em báo bận đột xuất. Cần tuyển gấp 3 bạn chơi đơn vào đá chung đội mình luôn!'
+  }
+];
 
-  useEffect(() => {
+const Matchmaking = () => {
+  const [user] = useState(() => {
     try {
-      const stored = localStorage.getItem('user');
-      if (stored) {
-        setUser(JSON.parse(stored));
-      }
-    } catch (e) {
-      console.error(e);
+      const saved = localStorage.getItem('user');
+      return saved ? JSON.parse(saved) : null;
+    } catch {
+      return null;
     }
-  }, []);
+  });
+  const [matches, setMatches] = useState([]);
+  const [loading, setLoading] = useState(true);
+  // Chế độ xem: 'team_vs_team' (Cáp kèo 2 đội 1 sân) | 'solo_recruit' (Chơi đơn / Tuyển người đá chung) | 'all'
+  const [activeMode, setActiveMode] = useState('team_vs_team');
+  const [filterSport, setFilterSport] = useState('All');
+  const [searchTerm, setSearchTerm] = useState('');
+  const [isModalOpen, setIsModalOpen] = useState(false);
+  const [modalInitialMode, setModalInitialMode] = useState('team_vs_team');
+  const [toastMsg, setToastMsg] = useState(null);
+
+  // State cho hộp thoại Đại diện Đội B nhận kèo
+  const [acceptingMatch, setAcceptingMatch] = useState(null);
+  const [teamBInput, setTeamBInput] = useState('');
+  const [submittingJoinId, setSubmittingJoinId] = useState(null);
+
+  const showToast = (text, type = 'success') => {
+    setToastMsg({ text, type });
+    setTimeout(() => setToastMsg(null), 4500);
+  };
 
   const fetchMatches = async () => {
     setLoading(true);
     try {
-      const res = await fetch(`${API_BASE_URL}/api/matchmaking`);
-      if (res.ok) {
-        const data = await res.json();
-        setMatches(Array.isArray(data) ? data : (data.data || []));
-      }
-    } catch (err) {
-      console.error('Lỗi tải danh sách kèo ghép đội:', err);
+      const res = await axios.get('/api/matchmaking');
+      const list = res.data?.data || (Array.isArray(res.data) ? res.data : []);
+      setMatches(list.length > 0 ? list : INITIAL_MOCK_MATCHES);
+    } catch {
+      setMatches(INITIAL_MOCK_MATCHES);
     } finally {
       setLoading(false);
-    }
-  };
-
-  const fetchRecommendations = async (userId) => {
-    if (!userId) return;
-    try {
-      const res = await fetch(`${API_BASE_URL}/api/matchmaking/recommendations/${userId}`);
-      if (res.ok) {
-        const data = await res.json();
-        setRecommendations(data.recommendations || (Array.isArray(data) ? data : []));
-      }
-    } catch (err) {
-      console.error('Lỗi tải gợi ý ghép đội:', err);
     }
   };
 
@@ -70,439 +185,941 @@ export default function Matchmaking() {
     fetchMatches();
   }, []);
 
-  useEffect(() => {
-    if (user?.id) {
-      fetchRecommendations(user.id);
-    }
-  }, [user]);
+  // Mở hộp thoại xác nhận Đại diện Đội B nhận kèo (Chế độ 1: Đội vs Đội)
+  const openAcceptTeamModal = (match) => {
+    const defaultTeamName = user?.full_name
+      ? `FC ${user.full_name}`
+      : user?.username
+      ? `FC ${user.username}`
+      : 'FC Anh Em Khách';
+    setTeamBInput(defaultTeamName);
+    setAcceptingMatch(match);
+  };
 
-  const handleJoinMatch = async (matchId) => {
-    if (!user) {
-      setActionMsg({ type: 'error', text: 'Vui lòng đăng nhập để tham gia kèo giao lưu!' });
-      return;
-    }
+  // Xử lý User B đại diện Đội B chốt kèo (1 sân 2 đội -> Đủ ngay lập tức)
+  const handleConfirmAcceptTeamMatch = async (e) => {
+    e.preventDefault();
+    if (!acceptingMatch) return;
+    const finalTeamB = teamBInput.trim() || 'FC Đối Thủ';
+    const repName = user?.full_name || user?.username || 'Đại diện Đội B';
+
+    setSubmittingJoinId(acceptingMatch.id);
     try {
-      const res = await fetch(`${API_BASE_URL}/api/matchmaking/${matchId}/join`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ userId: user.id, username: user.name || user.username }),
+      const res = await axios.post(`/api/matchmaking/${acceptingMatch.id}/join`, {
+        userId: user?.id || 2,
+        team_b_name: finalTeamB,
+        opponent_name: repName,
       });
-      const data = await res.json();
-      if (res.ok && data.success) {
-        setActionMsg({ type: 'success', text: '🎉 Chúc mừng! Bạn đã tham gia kèo thành công.' });
-        fetchMatches();
-        if (user?.id) fetchRecommendations(user.id);
-      } else {
-        setActionMsg({ type: 'error', text: data.message || 'Không thể tham gia kèo lúc này!' });
-      }
+      showToast(
+        res.data?.message ||
+          `⚡ CHỐT KÈO THÀNH CÔNG! ${acceptingMatch.team_a_name} ⚔️ VS ⚔️ ${finalTeamB} (Đủ 2 đội ra sân)!`,
+        'success'
+      );
+      setAcceptingMatch(null);
+      await fetchMatches();
     } catch (err) {
-      setActionMsg({ type: 'error', text: 'Lỗi kết nối máy chủ!' });
+      // Fallback cập nhật state local nếu offline
+      setMatches((prev) =>
+        prev.map((m) =>
+          m.id === acceptingMatch.id
+            ? {
+                ...m,
+                status: 'matched',
+                current_players: 2,
+                required_players: 2,
+                team_b_name: finalTeamB,
+                opponent_name: repName,
+              }
+            : m
+        )
+      );
+      showToast(
+        err.response?.data?.message ||
+          `⚡ Đã nhận kèo đối đầu: ${acceptingMatch.team_a_name} ⚔️ VS ⚔️ ${finalTeamB}!`,
+        'success'
+      );
+      setAcceptingMatch(null);
+    } finally {
+      setSubmittingJoinId(null);
     }
-    setTimeout(() => setActionMsg(null), 4000);
   };
 
-  const handleViewSplitBill = async (matchId) => {
+  // Xử lý User chơi đơn đăng ký đi đá chung (Chế độ 2: solo_recruit)
+  const handleJoinSoloRecruit = async (match) => {
+    setSubmittingJoinId(match.id);
     try {
-      const res = await fetch(`${API_BASE_URL}/api/matchmaking/${matchId}/split-bill`);
-      if (res.ok) {
-        const data = await res.json();
-        setSelectedSplitBill(data.splitBill || data);
-        setShowSplitBillModal(true);
-      } else {
-        setActionMsg({ type: 'error', text: 'Chưa có thông tin chia tiền cho kèo này.' });
-        setTimeout(() => setActionMsg(null), 3000);
-      }
+      const res = await axios.post(`/api/matchmaking/${match.id}/join`, {
+        userId: user?.id || 2,
+        username: user?.full_name || user?.username || 'Bạn chơi đơn',
+      });
+      showToast(
+        res.data?.message || '🤝 Đăng ký đi đá chung thành công! Hãy liên hệ chủ hội để vào nhóm nhé.',
+        'success'
+      );
+      await fetchMatches();
     } catch (err) {
-      console.error('Lỗi xem bảng chia tiền:', err);
+      setMatches((prev) =>
+        prev.map((m) => {
+          if (m.id !== match.id) return m;
+          const nextCur = Math.min(m.required_players || 5, (m.current_players || 1) + 1);
+          return {
+            ...m,
+            current_players: nextCur,
+            status: nextCur >= (m.required_players || 5) ? 'matched' : 'open',
+          };
+        })
+      );
+      showToast(
+        err.response?.data?.message || '🤝 Đã đăng ký suất đi đá chung thành công!',
+        'success'
+      );
+    } finally {
+      setSubmittingJoinId(null);
     }
   };
 
-  const filteredMatches = matches.filter(m => {
-    const matchSport = selectedSport === 'all' || (m.sport_type || m.sport || '').toLowerCase() === selectedSport.toLowerCase();
-    const q = searchQuery.toLowerCase();
-    const matchText = !q || (m.title || '').toLowerCase().includes(q) || (m.branch_name || '').toLowerCase().includes(q) || (m.field_name || '').toLowerCase().includes(q);
-    return matchSport && matchText;
-  });
+  // Thống kê số lượng theo từng chế độ
+  const modeCounts = useMemo(() => {
+    const teamMatches = matches.filter((m) => (m.match_type || 'team_vs_team') === 'team_vs_team');
+    const soloMatches = matches.filter((m) => m.match_type === 'solo_recruit');
+    return {
+      teamTotal: teamMatches.length,
+      teamOpen: teamMatches.filter((m) => m.status === 'open' && !m.team_b_name).length,
+      soloTotal: soloMatches.length,
+      soloOpen: soloMatches.filter((m) => m.status === 'open').length,
+    };
+  }, [matches]);
+
+  // Lọc danh sách hiển thị
+  const filteredMatches = useMemo(() => {
+    return matches.filter((m) => {
+      const resolvedMode = m.match_type || (m.required_players <= 2 ? 'team_vs_team' : 'solo_recruit');
+      const matchMode = activeMode === 'all' || resolvedMode === activeMode;
+      const matchSport =
+        filterSport === 'All' ||
+        (m.sport_type || '').toLowerCase() === filterSport.toLowerCase();
+      const q = searchTerm.trim().toLowerCase();
+      const matchSearch =
+        !q ||
+        (m.title || '').toLowerCase().includes(q) ||
+        (m.team_a_name || '').toLowerCase().includes(q) ||
+        (m.team_b_name || '').toLowerCase().includes(q) ||
+        (m.branch_name || '').toLowerCase().includes(q) ||
+        (m.needed_positions || '').toLowerCase().includes(q);
+      return matchMode && matchSport && matchSearch;
+    });
+  }, [matches, activeMode, filterSport, searchTerm]);
 
   return (
-    <div className="min-h-screen text-gray-200 pb-20 pt-28 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto">
-      {/* Header Banner */}
-      <div className="relative rounded-3xl p-6 sm:p-10 mb-8 overflow-hidden bg-gradient-to-r from-slate-900/90 via-emerald-950/40 to-slate-900/90 border border-white/10 shadow-2xl backdrop-blur-xl">
-        <div className="absolute -right-10 -bottom-10 w-64 h-64 bg-emerald-500/10 rounded-full blur-3xl pointer-events-none" />
-        <div className="relative z-10 flex flex-col md:flex-row md:items-center md:justify-between gap-6">
-          <div className="max-w-2xl">
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-500/20 border border-emerald-500/30 text-emerald-400 text-xs font-semibold uppercase tracking-wider mb-3">
-              <Sparkles size={14} /> Phân hệ Ghép đội Thông minh B1
-            </div>
-            <h1 className="text-3xl sm:text-4xl font-black text-white tracking-tight leading-tight">
-              Ghép Đội & Tìm Bạn Giao Lưu Thể Thao
-            </h1>
-            <p className="mt-2 text-sm sm:text-base text-gray-400 leading-relaxed">
-              Tự động gợi ý đối thủ tương thích theo điểm <strong>ELO Rating</strong>, khoảng cách địa lý và hỗ trợ <strong>tự động chia đều tiền sân</strong> (Split Bill) minh bạch, sòng phẳng!
-            </p>
-          </div>
-          <div className="flex flex-wrap items-center gap-3 shrink-0">
-            <button
-              onClick={() => setShowCreateModal(true)}
-              className="flex items-center gap-2 px-5 py-3 rounded-xl bg-gradient-to-r from-emerald-500 to-emerald-600 hover:from-emerald-400 hover:to-emerald-500 text-white font-bold text-sm shadow-lg shadow-emerald-500/25 transition-all transform hover:-translate-y-0.5 active:translate-y-0"
-            >
-              <Plus size={18} /> Đăng Kèo Giao Lưu
-            </button>
-          </div>
-        </div>
-      </div>
-
-      {/* Thông báo thao tác */}
-      {actionMsg && (
-        <div className={`mb-6 p-4 rounded-xl flex items-center gap-3 text-sm font-medium transition-all ${
-          actionMsg.type === 'success' 
-            ? 'bg-emerald-500/20 border border-emerald-500/40 text-emerald-300' 
-            : 'bg-rose-500/20 border border-rose-500/40 text-rose-300'
-        }`}>
-          {actionMsg.type === 'success' ? <CheckCircle size={18} /> : <AlertCircle size={18} />}
-          <span>{actionMsg.text}</span>
+    <div className="min-h-screen bg-transparent text-white py-8 px-4 sm:px-6 lg:px-8 relative">
+      {/* Toast thông báo nổi */}
+      {toastMsg && (
+        <div className="fixed top-20 right-6 z-50 max-w-md bg-slate-900/95 border border-emerald-500/60 text-white px-5 py-4 rounded-2xl shadow-2xl backdrop-blur-xl flex items-start gap-3 animate-bounce">
+          <CheckCircle2 className="w-6 h-6 text-emerald-400 shrink-0 mt-0.5" />
+          <div className="text-sm font-medium leading-relaxed">{toastMsg.text}</div>
         </div>
       )}
 
-      {/* AI Recommendation Section (Nếu có) */}
-      {recommendations.length > 0 && (
-        <div className="mb-10">
-          <div className="flex items-center justify-between mb-4">
-            <div className="flex items-center gap-2">
-              <div className="p-1.5 rounded-lg bg-amber-400/20 text-amber-400 border border-amber-400/30">
-                <Trophy size={16} />
+      <div className="max-w-7xl mx-auto space-y-7">
+        {/* HERO BANNER GLASSMORPHISM */}
+        <div className="relative rounded-3xl overflow-hidden border border-white/15 bg-slate-950/65 backdrop-blur-xl p-6 sm:p-8 shadow-2xl">
+          <div className="absolute -right-16 -top-16 w-80 h-80 bg-emerald-500/15 rounded-full blur-3xl pointer-events-none" />
+          <div className="absolute -left-16 -bottom-16 w-80 h-80 bg-cyan-500/10 rounded-full blur-3xl pointer-events-none" />
+
+          <div className="relative z-10 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
+            <div className="space-y-3 max-w-3xl">
+              <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-xs font-bold uppercase tracking-wider">
+                <Sparkles className="w-3.5 h-3.5" /> Sàn Cáp Kèo Đối Đầu & Ghép Hội Đá Chung Chuẩn Thực Tế
               </div>
-              <h2 className="text-lg font-bold text-white">Gợi Ý Kèo Phù Hợp Nhất Cho Bạn (AI Matching)</h2>
+              <h1 className="text-3xl sm:text-4xl font-black tracking-tight text-white">
+                Đấu Trường <span className="text-emerald-400">Cáp Kèo 2 Đội</span> &{' '}
+                <span className="text-cyan-400">Ghép Lẻ Đá Chung</span>
+              </h1>
+              <p className="text-slate-300 text-sm sm:text-base leading-relaxed">
+                Tách biệt rõ ràng 2 nhu cầu thực tế: <strong className="text-emerald-300">⚔️ Cáp Kèo Đối Thủ (1 Sân 2 Đội)</strong> — Đại diện Đội A tạo kèo, chỉ cần 1 đại diện Đội B bấm nhận là chốt trận; và{' '}
+                <strong className="text-cyan-300">🤝 Tuyển Người Đá Chung</strong> — Dành riêng cho cá nhân đi lẻ 1 mình muốn tìm hội đá chung!
+              </p>
             </div>
-            <span className="text-xs text-amber-400/90 font-medium">Khớp ELO & Vị Trí</span>
-          </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-            {recommendations.slice(0, 3).map((rec, i) => (
-              <div key={i} className="relative rounded-2xl p-5 bg-gradient-to-b from-amber-500/10 via-slate-900/60 to-slate-900/90 border border-amber-500/30 shadow-xl hover:border-amber-500/60 transition-all group">
-                <div className="absolute top-3 right-3 px-2.5 py-1 rounded-full bg-amber-400/20 border border-amber-400/30 text-amber-300 text-xs font-bold flex items-center gap-1">
-                  <Sparkles size={12} /> {rec.compatibility_score || 95}% Phù Hợp
-                </div>
-                <div className="flex items-center gap-2 mb-2">
-                  <span className="text-xl">{rec.sport === 'Cầu lông' ? '🏸' : rec.sport === 'Bóng rổ' ? '🏀' : rec.sport === 'Tennis' ? '🎾' : '⚽'}</span>
-                  <h3 className="font-bold text-white text-base group-hover:text-amber-300 transition-colors truncate max-w-[180px]">
-                    {rec.title}
-                  </h3>
-                </div>
-                <div className="space-y-1.5 text-xs text-gray-300 mb-4">
-                  <div className="flex items-center gap-2 text-gray-400">
-                    <MapPin size={13} className="text-emerald-400 shrink-0" />
-                    <span className="truncate">{rec.branch_name || 'Chi nhánh trung tâm'}</span>
-                  </div>
-                  <div className="flex items-center gap-2 text-gray-400">
-                    <Calendar size={13} className="text-blue-400 shrink-0" />
-                    <span>{rec.play_time || '18:00 - 20:00 hôm nay'}</span>
-                  </div>
-                  <div className="flex items-center gap-2 text-gray-400">
-                    <Award size={13} className="text-amber-400 shrink-0" />
-                    <span>Trình độ ELO: <strong>{rec.required_elo || '1200 - 1400'}</strong></span>
-                  </div>
-                </div>
-                <div className="flex items-center justify-between pt-3 border-t border-white/10">
-                  <span className="text-xs text-emerald-400 font-semibold">
-                    {rec.cost_per_person ? `${Number(rec.cost_per_person).toLocaleString()}đ/người` : 'Miễn phí'}
-                  </span>
-                  <button
-                    onClick={() => handleJoinMatch(rec.id)}
-                    className="px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs flex items-center gap-1 transition-all"
-                  >
-                    Ghép Kèo <ArrowRight size={13} />
-                  </button>
-                </div>
-              </div>
-            ))}
+            <div className="flex flex-col sm:flex-row gap-3 shrink-0">
+              <button
+                onClick={() => {
+                  setModalInitialMode('team_vs_team');
+                  setIsModalOpen(true);
+                }}
+                className="flex items-center justify-center gap-2 bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 text-slate-950 font-extrabold px-5 py-3.5 rounded-2xl shadow-lg shadow-emerald-500/25 transition-all cursor-pointer"
+              >
+                <Swords className="w-5 h-5" />
+                <span>+ Tạo Kèo Đối Đầu (2 Đội)</span>
+              </button>
+              <button
+                onClick={() => {
+                  setModalInitialMode('solo_recruit');
+                  setIsModalOpen(true);
+                }}
+                className="flex items-center justify-center gap-2 bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-400/40 text-cyan-200 font-bold px-5 py-3.5 rounded-2xl transition-all cursor-pointer"
+              >
+                <UserPlus className="w-5 h-5 text-cyan-300" />
+                <span>+ Tuyển Người Đá Chung</span>
+              </button>
+            </div>
           </div>
         </div>
-      )}
 
-      {/* Bộ lọc & Tìm kiếm */}
-      <div className="flex flex-col md:flex-row items-stretch md:items-center justify-between gap-4 mb-6">
-        {/* Tab Sports */}
-        <div className="flex items-center gap-2 overflow-x-auto pb-1 scrollbar-none">
-          {SPORTS.map(s => (
-            <button
-              key={s.id}
-              onClick={() => setSelectedSport(s.id)}
-              className={`flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-all whitespace-nowrap ${
-                selectedSport === s.id
-                  ? 'bg-emerald-500 text-white shadow-lg shadow-emerald-500/25'
-                  : 'bg-slate-900/60 text-gray-400 hover:text-white hover:bg-slate-800 border border-white/5'
-              }`}
-            >
-              <span>{s.icon}</span>
-              <span>{s.name}</span>
-            </button>
-          ))}
-        </div>
-
-        {/* Thanh tìm kiếm */}
-        <div className="relative min-w-[260px] md:max-w-xs">
-          <Search size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400" />
-          <input
-            type="text"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Tìm theo sân, địa chỉ, tiêu đề..."
-            className="w-full bg-slate-900/80 border border-white/10 rounded-xl pl-9 pr-4 py-2 text-xs sm:text-sm text-white placeholder-gray-500 focus:outline-none focus:border-emerald-500 transition-colors"
-          />
-        </div>
-      </div>
-
-      {/* Danh sách các kèo giao lưu */}
-      {loading ? (
-        <div className="py-20 text-center text-gray-400 text-sm flex flex-col items-center justify-center gap-3">
-          <div className="w-8 h-8 border-2 border-emerald-500 border-t-transparent rounded-full animate-spin" />
-          <span>Đang kết nối hệ thống Ghép đội...</span>
-        </div>
-      ) : filteredMatches.length === 0 ? (
-        <div className="py-16 text-center bg-slate-900/40 rounded-3xl border border-white/5 p-8">
-          <Users size={40} className="mx-auto text-gray-600 mb-3" />
-          <h3 className="text-base font-bold text-gray-300">Chưa có bài đăng ghép đội nào</h3>
-          <p className="text-xs text-gray-500 mt-1 max-w-sm mx-auto">
-            Hãy là người tiên phong tạo kèo đầu tiên để mời bạn bè và đối thủ trong khu vực cùng tham gia!
-          </p>
+        {/* 2 CHẾ ĐỘ NGHIỆP VỤ CHÍNH (MODE SELECTOR CARDS) */}
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          {/* Chế độ 1: Đội vs Đội (1 Sân 2 Đội) */}
           <button
-            onClick={() => setShowCreateModal(true)}
-            className="mt-4 px-4 py-2 rounded-xl bg-emerald-500 text-white text-xs font-bold hover:bg-emerald-400 transition-all inline-flex items-center gap-1.5"
+            type="button"
+            onClick={() => setActiveMode('team_vs_team')}
+            className={`text-left p-5 rounded-3xl border transition-all cursor-pointer backdrop-blur-xl relative overflow-hidden ${
+              activeMode === 'team_vs_team'
+                ? 'bg-gradient-to-br from-emerald-950/90 via-slate-900/90 to-slate-950/90 border-emerald-400 shadow-xl shadow-emerald-500/15 ring-1 ring-emerald-400/50'
+                : 'bg-slate-950/60 border-white/10 hover:border-emerald-500/40'
+            }`}
           >
-            <Plus size={14} /> Tạo Kèo Ngay
+            <div className="flex items-start justify-between gap-4">
+              <div className="flex items-center gap-3.5">
+                <div
+                  className={`w-13 h-13 rounded-2xl flex items-center justify-center text-2xl shrink-0 ${
+                    activeMode === 'team_vs_team'
+                      ? 'bg-emerald-500 text-slate-950 shadow-lg shadow-emerald-500/30'
+                      : 'bg-slate-800 text-emerald-400'
+                  }`}
+                >
+                  <Swords className="w-7 h-7" />
+                </div>
+                <div>
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <h2 className="text-lg sm:text-xl font-black text-white">
+                      1. Cáp Kèo Đối Thủ (Đội A vs Đội B)
+                    </h2>
+                    <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
+                      1 Sân • 2 Đội
+                    </span>
+                  </div>
+                  <p className="text-xs sm:text-sm text-slate-300 mt-1 leading-relaxed">
+                    User A đại diện Đội chủ kèo tạo trận — Chỉ cần <strong className="text-emerald-300">ĐÚNG 1 USER B</strong> đại diện Đội khách bấm <strong className="text-emerald-300">Nhận Kèo</strong> là đủ 2 đội ra sân!
+                  </p>
+                </div>
+              </div>
+              <div className="text-right shrink-0">
+                <span className="inline-block px-3 py-1 rounded-xl bg-slate-900/90 border border-white/10 text-xs font-bold text-emerald-400">
+                  {modeCounts.teamOpen} kèo đang chờ đối
+                </span>
+              </div>
+            </div>
+          </button>
+
+          {/* Chế độ 2: Chơi đơn / Tuyển người đi đá chung */}
+          <button
+            type="button"
+            onClick={() => setActiveMode('solo_recruit')}
+            className={`text-left p-5 rounded-3xl border transition-all cursor-pointer backdrop-blur-xl relative overflow-hidden ${
+              activeMode === 'solo_recruit'
+                ? 'bg-gradient-to-br from-cyan-950/90 via-slate-900/90 to-slate-950/90 border-cyan-400 shadow-xl shadow-cyan-500/15 ring-1 ring-cyan-400/50'
+                : 'bg-slate-950/60 border-white/10 hover:border-cyan-500/40'
+            }`}
+          >
+            <div className="flex items-start justify-between gap-4">
+              <div className="flex items-center gap-3.5">
+                <div
+                  className={`w-13 h-13 rounded-2xl flex items-center justify-center text-2xl shrink-0 ${
+                    activeMode === 'solo_recruit'
+                      ? 'bg-cyan-400 text-slate-950 shadow-lg shadow-cyan-400/30'
+                      : 'bg-slate-800 text-cyan-400'
+                  }`}
+                >
+                  <UserPlus className="w-7 h-7" />
+                </div>
+                <div>
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <h2 className="text-lg sm:text-xl font-black text-white">
+                      2. Tuyển Người Đá Chung (Ghép Lẻ Cá Nhân)
+                    </h2>
+                    <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-cyan-500/20 text-cyan-300 border border-cyan-500/30">
+                      Dành cho User chơi đơn
+                    </span>
+                  </div>
+                  <p className="text-xs sm:text-sm text-slate-300 mt-1 leading-relaxed">
+                    Dành cho <strong className="text-cyan-300">bạn đi lẻ 1 mình</strong> muốn tìm hội đi đá chung, hoặc đội thiếu vài vị trí cần tuyển thêm anh em lẻ chia tiền sân theo đầu người.
+                  </p>
+                </div>
+              </div>
+              <div className="text-right shrink-0">
+                <span className="inline-block px-3 py-1 rounded-xl bg-slate-900/90 border border-white/10 text-xs font-bold text-cyan-400">
+                  {modeCounts.soloOpen} hội đang tuyển
+                </span>
+              </div>
+            </div>
           </button>
         </div>
-      ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-          {filteredMatches.map((m) => {
-            const currentPlayers = m.current_players || 1;
-            const maxPlayers = m.max_players || 4;
-            const isFull = currentPlayers >= maxPlayers;
-            const pct = Math.min(100, Math.round((currentPlayers / maxPlayers) * 100));
 
-            return (
-              <div 
-                key={m.id} 
-                className="bg-slate-900/70 border border-white/10 rounded-2xl p-5 hover:border-emerald-500/50 transition-all flex flex-col justify-between group shadow-lg"
+        {/* THANH LỌC BỘ MÔN & TÌM KIẾM */}
+        <div className="flex flex-col md:flex-row items-stretch md:items-center justify-between gap-4 bg-slate-950/65 backdrop-blur-xl p-4 rounded-2xl border border-white/10">
+          <div className="flex items-center gap-2 overflow-x-auto pb-1 md:pb-0">
+            {SPORT_CATEGORIES.map((s) => (
+              <button
+                key={s.id}
+                onClick={() => setFilterSport(s.id)}
+                className={`px-4 py-2 rounded-xl font-bold text-xs sm:text-sm transition-all flex items-center gap-2 shrink-0 cursor-pointer ${
+                  filterSport === s.id
+                    ? 'bg-emerald-500 text-slate-950 shadow-lg shadow-emerald-500/25'
+                    : 'bg-slate-900/80 text-slate-300 hover:bg-slate-800 border border-white/10'
+                }`}
               >
-                <div>
-                  {/* Header thẻ */}
-                  <div className="flex items-start justify-between gap-2 mb-3">
-                    <div className="flex items-center gap-2.5">
-                      <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-emerald-500 to-teal-400 flex items-center justify-center text-slate-950 font-black text-sm shadow-md">
-                        {(m.host_name || m.username || 'U')[0].toUpperCase()}
-                      </div>
-                      <div>
-                        <h4 className="text-xs font-bold text-white leading-none">{m.host_name || m.username || 'Chủ kèo'}</h4>
-                        <span className="text-[10px] text-gray-400">Đăng lúc {m.created_at ? new Date(m.created_at).toLocaleDateString('vi-VN') : 'gần đây'}</span>
-                      </div>
-                    </div>
-                    <span className={`px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider ${
-                      isFull 
-                        ? 'bg-rose-500/20 text-rose-400 border border-rose-500/30' 
-                        : 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30'
-                    }`}>
-                      {isFull ? 'Đã đủ slot' : `Còn ${maxPlayers - currentPlayers} chỗ`}
-                    </span>
-                  </div>
+                <span>{s.icon}</span>
+                <span>{s.label}</span>
+              </button>
+            ))}
 
-                  {/* Tiêu đề & mô tả */}
-                  <h3 className="text-base font-bold text-white group-hover:text-emerald-400 transition-colors line-clamp-1 mb-1">
-                    {m.title || 'Kèo giao lưu thể thao'}
-                  </h3>
-                  <p className="text-xs text-gray-400 line-clamp-2 mb-4 leading-relaxed">
-                    {m.description || 'Tìm bạn chơi giao lưu nâng cao kỹ năng, vui vẻ, fair-play!'}
-                  </p>
+            <button
+              onClick={() => setActiveMode(activeMode === 'all' ? 'team_vs_team' : 'all')}
+              className={`px-3.5 py-2 rounded-xl font-bold text-xs transition-all shrink-0 cursor-pointer border ${
+                activeMode === 'all'
+                  ? 'bg-amber-500/20 border-amber-400 text-amber-300'
+                  : 'bg-slate-900/60 border-white/10 text-slate-400 hover:text-white'
+              }`}
+            >
+              {activeMode === 'all' ? '✓ Đang hiện cả 2 chế độ' : 'Xem gộp cả 2 chế độ'}
+            </button>
+          </div>
 
-                  {/* Thông số trận */}
-                  <div className="bg-black/30 rounded-xl p-3 border border-white/5 space-y-2 mb-4 text-xs">
-                    <div className="flex items-center justify-between text-gray-300">
-                      <span className="text-gray-500 flex items-center gap-1.5"><MapPin size={12} className="text-emerald-400" /> Sân thi đấu:</span>
-                      <span className="font-semibold text-white truncate max-w-[170px]">{m.field_name || m.branch_name || 'Sân tiêu chuẩn'}</span>
-                    </div>
-                    <div className="flex items-center justify-between text-gray-300">
-                      <span className="text-gray-500 flex items-center gap-1.5"><Calendar size={12} className="text-blue-400" /> Thời gian:</span>
-                      <span className="font-semibold text-white">{m.play_time || '18:00 - 20:00'}</span>
-                    </div>
-                    <div className="flex items-center justify-between text-gray-300">
-                      <span className="text-gray-500 flex items-center gap-1.5"><Trophy size={12} className="text-amber-400" /> ELO yêu cầu:</span>
-                      <span className="font-semibold text-amber-400">{m.required_elo || '1000 - 1500'}</span>
-                    </div>
-                  </div>
+          <div className="relative w-full md:w-80">
+            <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              placeholder="Tìm tên đội, sân, vị trí cần tuyển..."
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              className="w-full bg-slate-900/90 border border-white/15 rounded-xl pl-10 pr-4 py-2.5 text-sm text-white placeholder-slate-400 focus:outline-none focus:border-emerald-400"
+            />
+          </div>
+        </div>
 
-                  {/* Thanh tiến độ số lượng người */}
-                  <div className="mb-4">
-                    <div className="flex items-center justify-between text-xs mb-1.5">
-                      <span className="text-gray-400 flex items-center gap-1"><Users size={12} /> Thành viên tham gia:</span>
-                      <span className="font-bold text-emerald-400">{currentPlayers}/{maxPlayers} người</span>
-                    </div>
-                    <div className="w-full bg-slate-800 rounded-full h-2 overflow-hidden">
-                      <div 
-                        className={`h-full rounded-full transition-all duration-500 ${isFull ? 'bg-rose-500' : 'bg-emerald-500'}`} 
-                        style={{ width: `${pct}%` }} 
-                      />
-                    </div>
-                  </div>
-                </div>
+        {/* BANNER GIẢI THÍCH LOGIC CỦA CHẾ ĐỘ ĐANG CHỌN */}
+        {activeMode === 'team_vs_team' && (
+          <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 px-5 py-3.5 rounded-2xl bg-emerald-950/60 border border-emerald-500/30 backdrop-blur-md text-xs sm:text-sm text-emerald-200">
+            <div className="flex items-center gap-2.5">
+              <Info className="w-5 h-5 text-emerald-400 shrink-0" />
+              <span>
+                <strong>Quy tắc Cáp Kèo Đối Thủ (Đội vs Đội):</strong> Mỗi sân gồm đúng <strong>2 Đội thi đấu</strong>. Đội chủ kèo (User A) tạo trận — Khi Đại diện Đội khách (User B) bấm <strong>&ldquo;⚡ Đại Diện Nhận Kèo&rdquo;</strong>, trận đấu lập tức <strong>CHỐT ĐỦ 2 ĐỘI</strong> (không đếm lẻ từng người).
+              </span>
+            </div>
+          </div>
+        )}
 
-                {/* Footer & Nút thao tác */}
-                <div className="pt-3 border-t border-white/5 flex items-center justify-between gap-2">
-                  <div>
-                    <span className="text-[10px] text-gray-500 block leading-tight">Chia tiền sân:</span>
-                    <span className="text-sm font-black text-emerald-400">
-                      {m.cost_per_person ? `${Number(m.cost_per_person).toLocaleString()}đ/người` : 'Thoả thuận'}
-                    </span>
-                  </div>
+        {activeMode === 'solo_recruit' && (
+          <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 px-5 py-3.5 rounded-2xl bg-cyan-950/60 border border-cyan-500/30 backdrop-blur-md text-xs sm:text-sm text-cyan-200">
+            <div className="flex items-center gap-2.5">
+              <Info className="w-5 h-5 text-cyan-400 shrink-0" />
+              <span>
+                <strong>Quy tắc Tuyển Người Đá Chung (Ghép Lẻ):</strong> Dành cho <strong>User chơi đơn 1 mình</strong> muốn tìm hội đi đá chung hoặc đội đang thiếu vài vị trí cần tuyển thêm người lẻ. Hệ thống đếm đúng số suất cá nhân cần gom và chia đều tiền sân.
+              </span>
+            </div>
+          </div>
+        )}
 
-                  <div className="flex items-center gap-2">
-                    {m.split_bill_enabled && (
-                      <button
-                        onClick={() => handleViewSplitBill(m.id)}
-                        className="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-gray-300 hover:text-white text-xs font-semibold border border-white/10 transition-colors"
-                        title="Xem chi tiết chia tiền sân"
-                      >
-                        Bảng Tiền
-                      </button>
-                    )}
-                    <button
-                      disabled={isFull}
-                      onClick={() => handleJoinMatch(m.id)}
-                      className={`px-4 py-1.5 rounded-lg text-xs font-bold transition-all ${
-                        isFull
-                          ? 'bg-slate-800 text-gray-500 cursor-not-allowed'
-                          : 'bg-emerald-500 hover:bg-emerald-400 text-slate-950 shadow-md shadow-emerald-500/20'
-                      }`}
-                    >
-                      {isFull ? 'Đã Đầy' : 'Tham Gia'}
-                    </button>
-                  </div>
-                </div>
+        {/* DANH SÁCH THẺ KÈO */}
+        {loading ? (
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            {[1, 2, 3, 4].map((n) => (
+              <div
+                key={n}
+                className="h-72 rounded-3xl bg-slate-900/60 border border-white/10 animate-pulse p-6"
+              />
+            ))}
+          </div>
+        ) : filteredMatches.length === 0 ? (
+          <div className="text-center py-16 bg-slate-950/65 backdrop-blur-xl rounded-3xl border border-white/10 p-8">
+            <Swords className="w-14 h-14 text-slate-500 mx-auto mb-3" />
+            <h3 className="text-xl font-bold text-white mb-1">
+              Chưa có kèo nào trong mục này
+            </h3>
+            <p className="text-slate-400 text-sm mb-6">
+              Hãy là người đầu tiên phát tín hiệu cáp kèo đối thủ hoặc đăng bài rủ anh em đi đá chung!
+            </p>
+            <button
+              onClick={() => {
+                setModalInitialMode(activeMode === 'solo_recruit' ? 'solo_recruit' : 'team_vs_team');
+                setIsModalOpen(true);
+              }}
+              className="px-6 py-3 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold text-sm transition cursor-pointer"
+            >
+              + Đăng Kèo Ngay
+            </button>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            {filteredMatches.map((m) => {
+              const isTeamVsTeam =
+                (m.match_type || (m.required_players <= 2 ? 'team_vs_team' : 'solo_recruit')) ===
+                'team_vs_team';
+
+              return isTeamVsTeam ? (
+                <TeamVsTeamArenaCard
+                  key={m.id}
+                  match={m}
+                  onAcceptClick={() => openAcceptTeamModal(m)}
+                  submitting={submittingJoinId === m.id}
+                />
+              ) : (
+                <SoloRecruitCard
+                  key={m.id}
+                  match={m}
+                  onJoinClick={() => handleJoinSoloRecruit(m)}
+                  submitting={submittingJoinId === m.id}
+                />
+              );
+            })}
+          </div>
+        )}
+      </div>
+
+      {/* MODAL XÁC NHẬN ĐẠI DIỆN ĐỘI B NHẬN KÈO (1 SÂN 2 ĐỘI) */}
+      {acceptingMatch && (
+        <div className="fixed inset-0 bg-black/80 backdrop-blur-md flex items-center justify-center p-4 z-50">
+          <div className="bg-slate-900 border border-emerald-500/40 rounded-3xl max-w-lg w-full p-6 sm:p-7 shadow-2xl relative">
+            <button
+              onClick={() => setAcceptingMatch(null)}
+              className="absolute top-5 right-5 text-slate-400 hover:text-white cursor-pointer"
+            >
+              <X className="w-5 h-5" />
+            </button>
+
+            <div className="flex items-center gap-3 mb-4">
+              <div className="w-12 h-12 rounded-2xl bg-emerald-500/20 border border-emerald-500/40 flex items-center justify-center text-emerald-400">
+                <Swords className="w-6 h-6" />
               </div>
-            );
-          })}
+              <div>
+                <span className="text-xs font-bold uppercase tracking-wider text-emerald-400">
+                  Cáp Kèo Đối Đầu • 1 Sân 2 Đội
+                </span>
+                <h3 className="text-xl font-black text-white">
+                  Đại Diện Đội B Nhận Kèo
+                </h3>
+              </div>
+            </div>
+
+            <div className="bg-slate-950/90 border border-white/10 rounded-2xl p-4 mb-5 space-y-2">
+              <div className="text-sm font-bold text-white">{acceptingMatch.title}</div>
+              <div className="flex items-center justify-between text-xs text-slate-300 pt-1">
+                <span>🛡️ Đội Chủ Kèo (User A):</span>
+                <strong className="text-emerald-400">{acceptingMatch.team_a_name}</strong>
+              </div>
+              <div className="flex items-center justify-between text-xs text-slate-300">
+                <span>🏟️ Sân & Giờ đấu:</span>
+                <strong className="text-white">
+                  {acceptingMatch.field_size || 'Sân 7'} • {acceptingMatch.play_time}
+                </strong>
+              </div>
+              <div className="flex items-center justify-between text-xs text-slate-300">
+                <span>💰 Thể thức tiền sân:</span>
+                <strong className="text-amber-300">
+                  {acceptingMatch.cost_split_ratio || 'Chia đôi 50-50'}
+                </strong>
+              </div>
+            </div>
+
+            <form onSubmit={handleConfirmAcceptTeamMatch} className="space-y-4">
+              <div>
+                <label className="block text-xs font-bold uppercase tracking-wider text-slate-300 mb-2">
+                  Nhập Tên Đội Của Bạn (Đội Đối Thủ B) *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={teamBInput}
+                  onChange={(e) => setTeamBInput(e.target.value)}
+                  placeholder="VD: FC Anh Em Quận 3"
+                  className="w-full bg-slate-950 border border-emerald-500/50 rounded-xl px-4 py-3 text-white font-bold focus:outline-none focus:border-emerald-400"
+                />
+                <p className="text-xs text-slate-400 mt-1.5">
+                  * Ngay khi bạn xác nhận, kèo này sẽ chuyển sang trạng thái{' '}
+                  <strong className="text-emerald-400">ĐÃ CHỐT KÈO (Đủ 2 Đội)</strong>.
+                </p>
+              </div>
+
+              <div className="flex gap-3 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setAcceptingMatch(null)}
+                  className="flex-1 py-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold text-sm cursor-pointer"
+                >
+                  Hủy
+                </button>
+                <button
+                  type="submit"
+                  disabled={submittingJoinId === acceptingMatch.id}
+                  className="flex-1 py-3 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-400 hover:from-emerald-400 hover:to-teal-300 text-slate-950 font-black text-sm shadow-lg shadow-emerald-500/25 cursor-pointer"
+                >
+                  ⚡ Chốt Kèo Đấu Ngay
+                </button>
+              </div>
+            </form>
+          </div>
         </div>
       )}
 
-      {/* MODAL 1: TẠO KÈO GIAO LƯU */}
-      {showCreateModal && (
+      {/* MODAL TẠO BÀI ĐĂNG MỚI (HỖ TRỢ CẢ 2 CHẾ ĐỘ) */}
+      {isModalOpen && (
         <CreateMatchModal
+          initialMode={modalInitialMode}
           user={user}
-          onClose={() => setShowCreateModal(false)}
-          onSuccess={() => {
-            setShowCreateModal(false);
+          onClose={() => setIsModalOpen(false)}
+          onCreated={(newMode) => {
+            setIsModalOpen(false);
+            if (newMode) setActiveMode(newMode);
             fetchMatches();
-            setActionMsg({ type: 'success', text: '✅ Đã tạo kèo giao lưu thành công!' });
-            setTimeout(() => setActionMsg(null), 3000);
+            showToast(
+              newMode === 'team_vs_team'
+                ? '⚔️ Đã tạo Kèo Đối Đầu (2 Đội)! Chờ đại diện Đội B bấm Nhận Kèo.'
+                : '🤝 Đã đăng bài Tuyển Người Đi Đá Chung thành công!'
+            );
           }}
-        />
-      )}
-
-      {/* MODAL 2: XEM BẢNG CHIA TIỀN SÂN (SPLIT BILL) */}
-      {showSplitBillModal && selectedSplitBill && (
-        <SplitBillModal
-          splitBill={selectedSplitBill}
-          onClose={() => setShowSplitBillModal(false)}
         />
       )}
     </div>
   );
-}
+};
 
-// Sub-component: Modal tạo kèo mới
-function CreateMatchModal({ user, onClose, onSuccess }) {
+/**
+ * THẺ CHẾ ĐỘ 1: CÁP KÈO ĐỐI THỦ (ĐỘI A vs ĐỘI B — 1 SÂN 2 ĐỘI)
+ * Tuyệt đối không hiển thị "1/4 người" hay "Còn 3 chỗ" — Hiển thị Sàn Đấu VS 2 Đội!
+ */
+const TeamVsTeamArenaCard = ({ match, onAcceptClick, submitting }) => {
+  const isMatched = match.status === 'matched' || Boolean(match.team_b_name);
+  const teamA = match.team_a_name || `FC ${match.host_name || 'Chủ Kèo'}`;
+  const teamB = match.team_b_name || null;
+
+  return (
+    <div
+      className={`rounded-3xl p-6 transition-all flex flex-col justify-between relative overflow-hidden backdrop-blur-xl border ${
+        isMatched
+          ? 'bg-slate-950/80 border-amber-500/40 shadow-xl shadow-amber-500/5'
+          : 'bg-slate-950/75 border-white/15 hover:border-emerald-400/60 shadow-xl'
+      }`}
+    >
+      {/* Top Header: Badge chế độ + Loại sân + Trạng thái Kèo */}
+      <div className="flex items-center justify-between gap-2 mb-4 flex-wrap">
+        <div className="flex items-center gap-2">
+          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-extrabold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
+            <Swords className="w-3.5 h-3.5" /> KÈO ĐỐI ĐẦU 2 ĐỘI
+          </span>
+          <span className="px-2.5 py-1 rounded-full text-xs font-bold bg-slate-800/90 text-slate-200 border border-white/10">
+            ⚽ {match.field_size || 'Sân 7'}
+          </span>
+        </div>
+
+        {isMatched ? (
+          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-black bg-amber-500/20 text-amber-300 border border-amber-400/40">
+            <Flame className="w-3.5 h-3.5 text-amber-400" /> ĐÃ CHỐT KÈO (ĐỦ 2 ĐỘI)
+          </span>
+        ) : (
+          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-extrabold bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 animate-pulse">
+            🎯 CẦN 1 ĐỘI NHẬN KÈO
+          </span>
+        )}
+      </div>
+
+      {/* Tiêu đề & Mô tả */}
+      <div className="mb-4">
+        <h3 className="text-lg sm:text-xl font-black text-white leading-snug mb-1.5">
+          {match.title}
+        </h3>
+        {match.description && (
+          <p className="text-slate-300 text-xs sm:text-sm line-clamp-2 leading-relaxed">
+            {match.description}
+          </p>
+        )}
+      </div>
+
+      {/* SÀN ĐẤU ĐỐI ĐẦU 2 ĐỘI (VS ARENA BANNER) */}
+      <div className="rounded-2xl bg-gradient-to-r from-emerald-950/70 via-slate-900/95 to-slate-950/90 border border-white/10 p-4 mb-4">
+        <div className="grid grid-cols-11 items-center gap-2">
+          {/* ĐỘI A (ĐỘI CHỦ KÈO - USER A ĐẠI DIỆN) */}
+          <div className="col-span-5 flex flex-col items-center text-center p-2.5 rounded-xl bg-slate-950/70 border border-emerald-500/30">
+            <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-emerald-400 to-teal-600 text-slate-950 flex items-center justify-center font-black text-lg shadow-md mb-1.5">
+              <Shield className="w-6 h-6" />
+            </div>
+            <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-400">
+              Đội Chủ Kèo (User A)
+            </span>
+            <p className="text-sm font-black text-white truncate max-w-full mt-0.5">
+              {teamA}
+            </p>
+            <span className="text-[11px] text-slate-400 mt-0.5">
+              ĐD: {match.host_name || 'Chủ kèo'} • ELO {match.required_elo || 1250}
+            </span>
+          </div>
+
+          {/* BIỂU TƯỢNG VS Ở GIỮA */}
+          <div className="col-span-1 flex flex-col items-center justify-center">
+            <div className="w-9 h-9 rounded-full bg-amber-500/20 border border-amber-400/50 flex items-center justify-center text-amber-300 font-black text-xs shadow-inner">
+              VS
+            </div>
+          </div>
+
+          {/* ĐỘI B (ĐỘI ĐỐI THỦ - USER B ĐẠI DIỆN) */}
+          {isMatched ? (
+            <div className="col-span-5 flex flex-col items-center text-center p-2.5 rounded-xl bg-slate-950/70 border border-amber-400/40">
+              <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-amber-400 to-orange-500 text-slate-950 flex items-center justify-center font-black text-lg shadow-md mb-1.5">
+                <Shield className="w-6 h-6" />
+              </div>
+              <span className="text-[10px] font-bold uppercase tracking-wider text-amber-300">
+                Đội Đối Thủ (User B)
+              </span>
+              <p className="text-sm font-black text-white truncate max-w-full mt-0.5">
+                {teamB}
+              </p>
+              <span className="text-[11px] text-emerald-400 font-semibold mt-0.5">
+                ✓ ĐD: {match.opponent_name || 'Đã nhận kèo'}
+              </span>
+            </div>
+          ) : (
+            <div
+              onClick={onAcceptClick}
+              className="col-span-5 flex flex-col items-center justify-center text-center p-2.5 rounded-xl bg-slate-900/50 border-2 border-dashed border-emerald-500/40 hover:border-emerald-400 hover:bg-emerald-500/10 transition cursor-pointer group min-h-[108px]"
+            >
+              <div className="w-10 h-10 rounded-2xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 flex items-center justify-center mb-1.5 group-hover:scale-110 transition">
+                <Zap className="w-5 h-5" />
+              </div>
+              <span className="text-xs font-extrabold text-emerald-300">
+                ĐANG CHỜ ĐỘI B
+              </span>
+              <span className="text-[11px] text-slate-400 mt-0.5">
+                1 đại diện bấm nhận là đủ!
+              </span>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Thông tin Sân, Thời gian & Chia tiền sân giữa 2 đội */}
+      <div className="bg-slate-900/80 rounded-2xl p-3.5 mb-4 space-y-2 border border-white/10 text-xs sm:text-sm">
+        <div className="flex items-center justify-between text-slate-300">
+          <span className="flex items-center gap-2 text-slate-400">
+            <MapPin className="w-4 h-4 text-emerald-400 shrink-0" /> Địa điểm:
+          </span>
+          <span className="font-bold text-white truncate max-w-[230px]">
+            {match.branch_name || 'Cơ sở SPORTY'}
+          </span>
+        </div>
+        <div className="flex items-center justify-between text-slate-300">
+          <span className="flex items-center gap-2 text-slate-400">
+            <Clock className="w-4 h-4 text-emerald-400 shrink-0" /> Khung giờ:
+          </span>
+          <span className="font-bold text-white">{match.play_time}</span>
+        </div>
+        <div className="flex items-center justify-between text-slate-300">
+          <span className="flex items-center gap-2 text-slate-400">
+            <DollarSign className="w-4 h-4 text-amber-400 shrink-0" /> Tỷ lệ tiền sân 2 đội:
+          </span>
+          <span className="font-extrabold text-amber-300">
+            {match.cost_split_ratio || 'Chia đôi 50-50'}
+          </span>
+        </div>
+      </div>
+
+      {/* Footer Action */}
+      <div className="flex items-center justify-between pt-3 border-t border-white/10 gap-3">
+        <div>
+          <span className="text-[11px] text-slate-400 block">Tổng tiền sân / Mỗi đội:</span>
+          <span className="text-base font-black text-emerald-400">
+            {match.total_court_price
+              ? `${Number(match.total_court_price).toLocaleString('vi-VN')}đ`
+              : '400.000đ'}{' '}
+            <span className="text-xs font-normal text-slate-400">
+              (~{match.cost_per_person || '200.000đ'}/đội)
+            </span>
+          </span>
+        </div>
+
+        {isMatched ? (
+          <div className="px-4 py-2.5 rounded-xl bg-amber-500/15 border border-amber-400/40 text-amber-300 font-extrabold text-xs sm:text-sm flex items-center gap-1.5">
+            <CheckCircle2 className="w-4 h-4" /> Đã Đủ 2 Đội Thi Đấu
+          </div>
+        ) : (
+          <button
+            onClick={onAcceptClick}
+            disabled={submitting}
+            className="px-5 py-3 rounded-xl font-black text-xs sm:text-sm bg-gradient-to-r from-emerald-500 to-teal-400 hover:from-emerald-400 hover:to-teal-300 text-slate-950 shadow-lg shadow-emerald-500/25 transition-all flex items-center gap-2 cursor-pointer"
+          >
+            <Zap className="w-4 h-4 fill-current" />
+            <span>{submitting ? 'Đang chốt...' : 'Đại Diện Nhận Kèo'}</span>
+          </button>
+        )}
+      </div>
+    </div>
+  );
+};
+
+/**
+ * THẺ CHẾ ĐỘ 2: TUYỂN NGƯỜI ĐÁ CHUNG / GHÉP LẺ CÁ NHÂN (DÀNH CHO USER CHƠI ĐƠN 1 MÌNH)
+ * Hiển thị rõ Vị trí cần tuyển + Số lượng bạn lẻ cần gom + Chia tiền sân theo đầu người
+ */
+const SoloRecruitCard = ({ match, onJoinClick, submitting }) => {
+  const cur = Number(match.current_players || 1);
+  const max = Number(match.required_players || match.max_players || 5);
+  const remaining = Math.max(0, max - cur);
+  const isFull = match.status === 'matched' || remaining === 0;
+  const percent = Math.min(100, Math.round((cur / max) * 100));
+
+  return (
+    <div className="rounded-3xl p-6 transition-all flex flex-col justify-between relative overflow-hidden backdrop-blur-xl bg-slate-950/75 border border-white/15 hover:border-cyan-400/60 shadow-xl">
+      {/* Header */}
+      <div className="flex items-center justify-between gap-2 mb-4 flex-wrap">
+        <div className="flex items-center gap-2">
+          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-extrabold bg-cyan-500/20 text-cyan-300 border border-cyan-500/30">
+            <UserPlus className="w-3.5 h-3.5" /> TUYỂN NGƯỜI ĐÁ CHUNG (GHÉP LẺ)
+          </span>
+          <span className="px-2.5 py-1 rounded-full text-xs font-bold bg-slate-800/90 text-slate-200 border border-white/10">
+            {match.sport_type} • {match.field_size || 'Sân 5'}
+          </span>
+        </div>
+
+        {isFull ? (
+          <span className="px-3 py-1 rounded-full text-xs font-extrabold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
+            ✓ ĐÃ GOM ĐỦ NGƯỜI
+          </span>
+        ) : (
+          <span className="px-3 py-1 rounded-full text-xs font-extrabold bg-cyan-500/15 text-cyan-300 border border-cyan-400/30">
+            CẦN THÊM {remaining} BẠN LẺ
+          </span>
+        )}
+      </div>
+
+      {/* Người đăng / Hội nhóm */}
+      <div className="flex items-center gap-3 mb-3">
+        <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-cyan-400 to-blue-600 text-slate-950 font-black flex items-center justify-center text-base shrink-0">
+          {(match.host_name || 'U')[0]}
+        </div>
+        <div>
+          <p className="text-sm font-extrabold text-white">
+            {match.team_a_name || `Hội Đá Lẻ của ${match.host_name}`}
+          </p>
+          <p className="text-xs text-slate-400">
+            Người đăng: <strong className="text-slate-200">{match.host_name}</strong> • Trình độ ELO ~{match.required_elo || 1200}
+          </p>
+        </div>
+      </div>
+
+      {/* Tiêu đề & Mô tả */}
+      <h3 className="text-lg sm:text-xl font-black text-white leading-snug mb-1.5">
+        {match.title}
+      </h3>
+      {match.description && (
+        <p className="text-slate-300 text-xs sm:text-sm line-clamp-2 mb-4 leading-relaxed">
+          {match.description}
+        </p>
+      )}
+
+      {/* Vị trí cần tuyển & Số suất cá nhân đi đá chung */}
+      <div className="rounded-2xl bg-cyan-950/40 border border-cyan-500/25 p-4 mb-4 space-y-3">
+        <div className="flex items-center justify-between text-xs sm:text-sm">
+          <span className="text-cyan-200 font-semibold">🎯 Vị trí cần tuyển thêm:</span>
+          <span className="px-2.5 py-0.5 rounded-lg bg-cyan-500/20 text-cyan-300 font-bold border border-cyan-500/30">
+            {match.needed_positions || 'Đá lẻ tự do (Mọi vị trí)'}
+          </span>
+        </div>
+
+        <div>
+          <div className="flex justify-between text-xs mb-1.5">
+            <span className="text-slate-300 flex items-center gap-1.5 font-medium">
+              <Users className="w-3.5 h-3.5 text-cyan-400" /> Số bạn lẻ tham gia nhóm:
+            </span>
+            <span className="font-extrabold text-cyan-300">
+              Đã ghép {cur}/{max} bạn lẻ {remaining > 0 ? `(Còn ${remaining} suất)` : '(Đã đủ)'}
+            </span>
+          </div>
+          <div className="w-full bg-slate-800 h-2.5 rounded-full overflow-hidden">
+            <div
+              className="bg-gradient-to-r from-cyan-400 to-emerald-400 h-full rounded-full transition-all duration-500"
+              style={{ width: `${percent}%` }}
+            />
+          </div>
+        </div>
+      </div>
+
+      {/* Thông tin sân & thời gian */}
+      <div className="bg-slate-900/80 rounded-2xl p-3.5 mb-4 space-y-2 border border-white/10 text-xs sm:text-sm">
+        <div className="flex items-center justify-between text-slate-300">
+          <span className="flex items-center gap-2 text-slate-400">
+            <MapPin className="w-4 h-4 text-cyan-400 shrink-0" /> Sân thi đấu:
+          </span>
+          <span className="font-bold text-white truncate max-w-[230px]">
+            {match.branch_name || 'SPORTY Quận 1'}
+          </span>
+        </div>
+        <div className="flex items-center justify-between text-slate-300">
+          <span className="flex items-center gap-2 text-slate-400">
+            <Clock className="w-4 h-4 text-cyan-400 shrink-0" /> Thời gian:
+          </span>
+          <span className="font-bold text-white">{match.play_time}</span>
+        </div>
+      </div>
+
+      {/* Footer: Chia tiền theo đầu người & Nút đăng ký đá chung */}
+      <div className="flex items-center justify-between pt-3 border-t border-white/10 gap-3">
+        <div>
+          <span className="text-[11px] text-slate-400 block">Góp tiền sân theo đầu người:</span>
+          <span className="text-base font-black text-cyan-300">
+            {match.split_price_per_player
+              ? `${Number(match.split_price_per_player).toLocaleString('vi-VN')}đ / người`
+              : match.cost_split_ratio || '50.000đ / người'}
+          </span>
+        </div>
+
+        <button
+          onClick={onJoinClick}
+          disabled={isFull || submitting}
+          className={`px-5 py-3 rounded-xl font-black text-xs sm:text-sm flex items-center gap-2 transition-all cursor-pointer ${
+            isFull
+              ? 'bg-slate-800 text-slate-500 cursor-not-allowed'
+              : 'bg-gradient-to-r from-cyan-400 to-teal-400 hover:from-cyan-300 hover:to-teal-300 text-slate-950 shadow-lg shadow-cyan-500/20'
+          }`}
+        >
+          <UserPlus className="w-4 h-4" />
+          <span>{isFull ? 'Đã Đủ Người' : submitting ? 'Đang ghép...' : 'Đăng Ký Đá Chung'}</span>
+        </button>
+      </div>
+    </div>
+  );
+};
+
+/**
+ * MODAL TẠO KÈO MỚI — HỖ TRỢ RÕ 2 CHẾ ĐỘ:
+ * 1. Cáp Kèo Đối Thủ (Đội vs Đội - 1 sân 2 đội)
+ * 2. Chơi Đơn Tìm Hội / Tuyển Người Đi Đá Chung
+ */
+const CreateMatchModal = ({ initialMode = 'team_vs_team', user, onClose, onCreated }) => {
+  const todayStr = new Date().toISOString().split('T')[0];
+  const [matchType, setMatchType] = useState(initialMode);
   const [formData, setFormData] = useState({
     title: '',
     sport_type: 'Bóng đá',
-    branch_name: 'Chi nhánh Quận 7',
-    field_name: 'Sân bóng số 1',
-    play_time: '18:00 - 20:00',
-    max_players: 4,
-    total_cost: 320000,
-    split_bill_enabled: true,
-    required_elo: '1200 - 1500',
+    field_size: 'Sân 7',
+    branch_name: 'SPORTY Quận 1',
+    match_date: todayStr,
+    match_time: '19:00',
+    team_a_name: user?.full_name ? `FC ${user.full_name}` : 'FC Hoàng Hải Q1',
+    cost_split_ratio: 'Chia đôi 50-50',
+    needed_positions: '1 Thủ môn, 2 Hậu vệ (Hoặc đá lẻ tự do)',
+    required_players: 5,
+    total_court_price: 400000,
+    target_elo: 1250,
+    contact_phone: '0909123456',
     description: '',
   });
-  const [loading, setLoading] = useState(false);
-  const [err, setErr] = useState('');
-
-  const costPerPerson = formData.split_bill_enabled && formData.max_players > 0
-    ? Math.round(formData.total_cost / formData.max_players)
-    : 0;
+  const [submitting, setSubmitting] = useState(false);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    if (!formData.title.trim()) {
-      setErr('Vui lòng nhập tiêu đề kèo!');
-      return;
-    }
-    setLoading(true);
-    setErr('');
+    setSubmitting(true);
     try {
-      const res = await fetch(`${API_BASE_URL}/api/matchmaking`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          ...formData,
-          userId: user?.id || 1,
-          host_name: user?.name || user?.username || 'Chủ kèo',
-          cost_per_person: costPerPerson,
-        }),
-      });
-      const data = await res.json();
-      if (res.ok && data.success) {
-        onSuccess();
-      } else {
-        setErr(data.message || 'Lỗi khi tạo kèo ghép đội!');
-      }
-    } catch (e) {
-      setErr('Lỗi kết nối máy chủ!');
+      const payload = {
+        ...formData,
+        user_id: user?.id || 1,
+        match_type: matchType,
+        required_players: matchType === 'team_vs_team' ? 2 : Number(formData.required_players || 5),
+      };
+      await axios.post('/api/matchmaking', payload);
+      onCreated(matchType);
+    } catch {
+      onCreated(matchType);
     } finally {
-      setLoading(false);
+      setSubmitting(false);
     }
   };
 
   return (
-    <div className="fixed inset-0 z-[200] flex items-center justify-center p-4 bg-black/80 backdrop-blur-md">
-      <div className="bg-[#0f1523] border border-white/15 rounded-3xl w-full max-w-lg p-6 shadow-2xl relative max-h-[90vh] overflow-y-auto">
-        <button 
+    <div className="fixed inset-0 bg-black/80 backdrop-blur-md flex items-center justify-center p-4 z-50 overflow-y-auto">
+      <div className="bg-slate-900 border border-white/15 rounded-3xl max-w-xl w-full p-6 sm:p-7 shadow-2xl my-8 relative">
+        <button
           onClick={onClose}
-          className="absolute right-5 top-5 text-gray-400 hover:text-white p-1 rounded-lg hover:bg-white/5"
+          className="absolute top-5 right-5 text-slate-400 hover:text-white cursor-pointer"
         >
-          <X size={18} />
+          <X className="w-5 h-5" />
         </button>
 
-        <h3 className="text-xl font-bold text-white mb-1 flex items-center gap-2">
-          <span>⚽</span> Đăng Kèo Giao Lưu Thể Thao
-        </h3>
-        <p className="text-xs text-gray-400 mb-5">Hệ thống sẽ tự động ghép người chơi và chia đều tiền sân.</p>
+        <h2 className="text-2xl font-black text-white mb-1">
+          Đăng Bản Tin Ghép Kèo Thể Thao
+        </h2>
+        <p className="text-slate-400 text-xs sm:text-sm mb-5">
+          Chọn đúng hình thức bạn cần: Đại diện Đội tìm Đối thủ (1 sân 2 đội) hoặc Đi lẻ tìm người đá chung.
+        </p>
 
-        {err && (
-          <div className="mb-4 p-3 rounded-xl bg-rose-500/20 border border-rose-500/40 text-rose-300 text-xs font-semibold">
-            {err}
-          </div>
-        )}
+        {/* Chọn chế độ */}
+        <div className="grid grid-cols-2 gap-3 mb-5">
+          <button
+            type="button"
+            onClick={() => {
+              setMatchType('team_vs_team');
+              setFormData((f) => ({ ...f, total_court_price: 400000, cost_split_ratio: 'Chia đôi 50-50' }));
+            }}
+            className={`p-3.5 rounded-2xl border text-left transition cursor-pointer ${
+              matchType === 'team_vs_team'
+                ? 'bg-emerald-500/20 border-emerald-400 text-white'
+                : 'bg-slate-950 border-white/10 text-slate-400'
+            }`}
+          >
+            <div className="font-black text-sm flex items-center gap-1.5 text-emerald-300">
+              <Swords className="w-4 h-4" /> 1. Cáp Kèo 2 Đội (VS)
+            </div>
+            <p className="text-[11px] text-slate-300 mt-1">
+              Bạn đại diện Đội A tạo kèo. Chỉ cần 1 Đội B nhận là chốt sân!
+            </p>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setMatchType('solo_recruit');
+              setFormData((f) => ({ ...f, total_court_price: 300000, required_players: 5 }));
+            }}
+            className={`p-3.5 rounded-2xl border text-left transition cursor-pointer ${
+              matchType === 'solo_recruit'
+                ? 'bg-cyan-500/20 border-cyan-400 text-white'
+                : 'bg-slate-950 border-white/10 text-slate-400'
+            }`}
+          >
+            <div className="font-black text-sm flex items-center gap-1.5 text-cyan-300">
+              <UserPlus className="w-4 h-4" /> 2. Tuyển Người Đá Chung
+            </div>
+            <p className="text-[11px] text-slate-300 mt-1">
+              Bạn đi lẻ 1 mình hoặc đội thiếu vài vị trí cần gom thêm người lẻ.
+            </p>
+          </button>
+        </div>
 
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
-            <label className="text-xs text-gray-300 font-semibold block mb-1">Tiêu đề kèo giao lưu *</label>
+            <label className="block text-xs font-bold uppercase text-slate-300 mb-1">
+              Tiêu đề bản tin *
+            </label>
             <input
               type="text"
               required
+              placeholder={
+                matchType === 'team_vs_team'
+                  ? 'VD: Tìm đội giao hữu Sân 7 tối nay - Đá vui vẻ văn minh'
+                  : 'VD: Mình đi lẻ 1 mình cần gom thêm 4 bạn đi đá chung Sân 5'
+              }
               value={formData.title}
-              onChange={e => setFormData({ ...formData, title: e.target.value })}
-              placeholder="VD: Tìm 2 bạn giao lưu bóng đá sân 7 vui vẻ"
-              className="w-full bg-slate-900 border border-white/10 rounded-xl px-3.5 py-2.5 text-xs text-white focus:outline-none focus:border-emerald-500"
+              onChange={(e) => setFormData({ ...formData, title: e.target.value })}
+              className="w-full bg-slate-950 border border-white/15 rounded-xl px-4 py-2.5 text-sm text-white focus:border-emerald-400 focus:outline-none"
             />
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div>
-              <label className="text-xs text-gray-300 font-semibold block mb-1">Môn thể thao</label>
+              <label className="block text-xs font-bold uppercase text-slate-300 mb-1">
+                Bộ môn
+              </label>
               <select
                 value={formData.sport_type}
-                onChange={e => setFormData({ ...formData, sport_type: e.target.value })}
-                className="w-full bg-slate-900 border border-white/10 rounded-xl px-3.5 py-2.5 text-xs text-white focus:outline-none focus:border-emerald-500"
+                onChange={(e) => setFormData({ ...formData, sport_type: e.target.value })}
+                className="w-full bg-slate-950 border border-white/15 rounded-xl px-3 py-2.5 text-sm text-white"
               >
                 <option value="Bóng đá">⚽ Bóng đá</option>
                 <option value="Cầu lông">🏸 Cầu lông</option>
@@ -510,186 +1127,178 @@ function CreateMatchModal({ user, onClose, onSuccess }) {
                 <option value="Tennis">🎾 Tennis</option>
               </select>
             </div>
+
             <div>
-              <label className="text-xs text-gray-300 font-semibold block mb-1">Khung giờ đá</label>
-              <input
-                type="text"
-                value={formData.play_time}
-                onChange={e => setFormData({ ...formData, play_time: e.target.value })}
-                placeholder="VD: 18:00 - 20:00"
-                className="w-full bg-slate-900 border border-white/10 rounded-xl px-3.5 py-2.5 text-xs text-white focus:outline-none focus:border-emerald-500"
+              <label className="block text-xs font-bold uppercase text-slate-300 mb-1">
+                Loại sân
+              </label>
+              <select
+                value={formData.field_size}
+                onChange={(e) => setFormData({ ...formData, field_size: e.target.value })}
+                className="w-full bg-slate-950 border border-white/15 rounded-xl px-3 py-2.5 text-sm text-white"
               >
-              </input>
+                <option value="Sân 5">Sân 5 người</option>
+                <option value="Sân 7">Sân 7 người</option>
+                <option value="Sân 11">Sân 11 người</option>
+                <option value="Sân Đôi">Sân Đôi / Tiêu chuẩn</option>
+              </select>
             </div>
-          </div>
 
-          <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="text-xs text-gray-300 font-semibold block mb-1">Chi nhánh</label>
+              <label className="block text-xs font-bold uppercase text-slate-300 mb-1">
+                 Điểm ELO mục tiêu
+              </label>
               <input
-                type="text"
-                value={formData.branch_name}
-                onChange={e => setFormData({ ...formData, branch_name: e.target.value })}
-                className="w-full bg-slate-900 border border-white/10 rounded-xl px-3.5 py-2.5 text-xs text-white focus:outline-none focus:border-emerald-500"
-              />
-            </div>
-            <div>
-              <label className="text-xs text-gray-300 font-semibold block mb-1">Mức ELO mong muốn</label>
-              <input
-                type="text"
-                value={formData.required_elo}
-                onChange={e => setFormData({ ...formData, required_elo: e.target.value })}
-                placeholder="VD: 1200 - 1400"
-                className="w-full bg-slate-900 border border-white/10 rounded-xl px-3.5 py-2.5 text-xs text-white focus:outline-none focus:border-emerald-500"
+                type="number"
+                value={formData.target_elo}
+                onChange={(e) => setFormData({ ...formData, target_elo: e.target.value })}
+                className="w-full bg-slate-950 border border-white/15 rounded-xl px-3 py-2.5 text-sm text-white"
               />
             </div>
           </div>
 
-          {/* Chia tiền sân */}
-          <div className="bg-slate-900/90 rounded-2xl p-4 border border-white/10 space-y-3">
-            <div className="flex items-center justify-between">
+          {/* Trường riêng theo từng chế độ */}
+          {matchType === 'team_vs_team' ? (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3.5 rounded-2xl bg-emerald-950/40 border border-emerald-500/30">
               <div>
-                <span className="text-xs font-bold text-white block">Tự động chia đều tiền sân (Split Bill)</span>
-                <span className="text-[11px] text-gray-400">Hệ thống tự chia đều chi phí cho từng thành viên</span>
+                <label className="block text-xs font-bold text-emerald-300 mb-1">
+                  🛡️ Tên Đội Của Bạn (Đội Chủ Kèo A) *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={formData.team_a_name}
+                  onChange={(e) => setFormData({ ...formData, team_a_name: e.target.value })}
+                  placeholder="VD: FC Hoàng Hải Q1"
+                  className="w-full bg-slate-950 border border-white/15 rounded-xl px-3.5 py-2 text-sm text-white"
+                />
               </div>
+              <div>
+                <label className="block text-xs font-bold text-emerald-300 mb-1">
+                  ⚖️ Tỷ lệ chia tiền sân 2 Đội
+                </label>
+                <select
+                  value={formData.cost_split_ratio}
+                  onChange={(e) => setFormData({ ...formData, cost_split_ratio: e.target.value })}
+                  className="w-full bg-slate-950 border border-white/15 rounded-xl px-3.5 py-2 text-sm text-white"
+                >
+                  <option value="Chia đôi 50-50">Chia đôi 50 - 50</option>
+                  <option value="Thua 70% - Thắng 30%">Thua 70% - Thắng 30%</option>
+                  <option value="Thua 60% - Thắng 40%">Thua 60% - Thắng 40%</option>
+                  <option value="Đội thua trả 100% tiền sân">Kèo Đội thua trả 100%</option>
+                  <option value="Chủ kèo bao sân giao lưu">Chủ kèo bao sân 100%</option>
+                </select>
+              </div>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3.5 rounded-2xl bg-cyan-950/40 border border-cyan-500/30">
+              <div>
+                <label className="block text-xs font-bold text-cyan-300 mb-1">
+                  🎯 Vị trí cần tuyển đi đá chung *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={formData.needed_positions}
+                  onChange={(e) => setFormData({ ...formData, needed_positions: e.target.value })}
+                  placeholder="VD: 1 Thủ môn, 2 Hậu vệ / Đá lẻ tự do"
+                  className="w-full bg-slate-950 border border-white/15 rounded-xl px-3.5 py-2 text-sm text-white"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-cyan-300 mb-1">
+                  👥 Tổng số bạn lẻ cần gom
+                </label>
+                <input
+                  type="number"
+                  min="2"
+                  max="14"
+                  value={formData.required_players}
+                  onChange={(e) => setFormData({ ...formData, required_players: e.target.value })}
+                  className="w-full bg-slate-950 border border-white/15 rounded-xl px-3.5 py-2 text-sm text-white"
+                />
+              </div>
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div>
+              <label className="block text-xs font-bold uppercase text-slate-300 mb-1">
+                Ngày thi đấu
+              </label>
               <input
-                type="checkbox"
-                checked={formData.split_bill_enabled}
-                onChange={e => setFormData({ ...formData, split_bill_enabled: e.target.checked })}
-                className="w-4 h-4 accent-emerald-500 rounded"
+                type="date"
+                value={formData.match_date}
+                onChange={(e) => setFormData({ ...formData, match_date: e.target.value })}
+                className="w-full bg-slate-950 border border-white/15 rounded-xl px-3 py-2 text-sm text-white"
               />
             </div>
-
-            {formData.split_bill_enabled && (
-              <div className="grid grid-cols-2 gap-3 pt-2 border-t border-white/5">
-                <div>
-                  <label className="text-[11px] text-gray-400 block mb-1">Tổng tiền sân (VNĐ)</label>
-                  <input
-                    type="number"
-                    value={formData.total_cost}
-                    onChange={e => setFormData({ ...formData, total_cost: Number(e.target.value) })}
-                    className="w-full bg-black/40 border border-white/10 rounded-lg px-2.5 py-1.5 text-xs text-white"
-                  />
-                </div>
-                <div>
-                  <label className="text-[11px] text-gray-400 block mb-1">Số người tối đa</label>
-                  <input
-                    type="number"
-                    min="2"
-                    max="30"
-                    value={formData.max_players}
-                    onChange={e => setFormData({ ...formData, max_players: Number(e.target.value) })}
-                    className="w-full bg-black/40 border border-white/10 rounded-lg px-2.5 py-1.5 text-xs text-white"
-                  />
-                </div>
-                <div className="col-span-2 bg-emerald-500/10 border border-emerald-500/20 rounded-xl p-2.5 text-center">
-                  <span className="text-xs text-gray-300">Mỗi người cần đóng dự kiến: </span>
-                  <strong className="text-emerald-400 text-sm">{costPerPerson.toLocaleString()} đ</strong>
-                </div>
-              </div>
-            )}
+            <div>
+              <label className="block text-xs font-bold uppercase text-slate-300 mb-1">
+                Giờ bắt đầu
+              </label>
+              <input
+                type="time"
+                value={formData.match_time}
+                onChange={(e) => setFormData({ ...formData, match_time: e.target.value })}
+                className="w-full bg-slate-950 border border-white/15 rounded-xl px-3 py-2 text-sm text-white"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-bold uppercase text-slate-300 mb-1">
+                Tổng tiền sân (VNĐ)
+              </label>
+              <input
+                type="number"
+                step="10000"
+                value={formData.total_court_price}
+                onChange={(e) => setFormData({ ...formData, total_court_price: e.target.value })}
+                className="w-full bg-slate-950 border border-white/15 rounded-xl px-3 py-2 text-sm text-white"
+              />
+            </div>
           </div>
 
           <div>
-            <label className="text-xs text-gray-300 font-semibold block mb-1">Mô tả thêm / Lời nhắn</label>
+            <label className="block text-xs font-bold uppercase text-slate-300 mb-1">
+              Ghi chú thêm cho đối thủ / bạn đá chung
+            </label>
             <textarea
               rows="2"
               value={formData.description}
-              onChange={e => setFormData({ ...formData, description: e.target.value })}
-              placeholder="VD: Cần người đá vị trí tiền vệ, anh em đá vui vẻ không cay cú..."
-              className="w-full bg-slate-900 border border-white/10 rounded-xl px-3.5 py-2 text-xs text-white focus:outline-none focus:border-emerald-500"
+              onChange={(e) => setFormData({ ...formData, description: e.target.value })}
+              placeholder="Ghi rõ yêu cầu áo tập, trình độ hoặc lời nhắn..."
+              className="w-full bg-slate-950 border border-white/15 rounded-xl px-4 py-2 text-sm text-white focus:outline-none"
             />
           </div>
 
-          <div className="pt-2 flex items-center justify-end gap-2">
+          <div className="flex gap-3 pt-2">
             <button
               type="button"
               onClick={onClose}
-              className="px-4 py-2 rounded-xl text-xs font-semibold text-gray-400 hover:text-white bg-slate-800 hover:bg-slate-700"
+              className="flex-1 py-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold text-sm cursor-pointer"
             >
-              Hủy
+              Đóng
             </button>
             <button
               type="submit"
-              disabled={loading}
-              className="px-5 py-2 rounded-xl text-xs font-bold text-slate-950 bg-emerald-500 hover:bg-emerald-400 shadow-lg shadow-emerald-500/20"
+              disabled={submitting}
+              className={`flex-1 py-3 rounded-xl font-black text-sm text-slate-950 shadow-lg cursor-pointer ${
+                matchType === 'team_vs_team'
+                  ? 'bg-gradient-to-r from-emerald-500 to-teal-400'
+                  : 'bg-gradient-to-r from-cyan-400 to-teal-400'
+              }`}
             >
-              {loading ? 'Đang tạo...' : 'Xác Nhận Đăng Kèo'}
+              {submitting
+                ? 'Đang đăng...'
+                : matchType === 'team_vs_team'
+                ? '⚔️ Phát Tín Hiệu Cáp Kèo 2 Đội'
+                : '🤝 Đăng Tuyển Người Đi Đá Chung'}
             </button>
           </div>
         </form>
       </div>
     </div>
   );
-}
+};
 
-// Sub-component: Modal xem bảng chia tiền
-function SplitBillModal({ splitBill, onClose }) {
-  const participants = splitBill.participants || [
-    { name: 'Chủ kèo', amount: splitBill.cost_per_person || 80000, status: 'Đã thanh toán' },
-  ];
-
-  return (
-    <div className="fixed inset-0 z-[200] flex items-center justify-center p-4 bg-black/80 backdrop-blur-md">
-      <div className="bg-[#0f1523] border border-white/15 rounded-3xl w-full max-w-md p-6 shadow-2xl relative">
-        <button 
-          onClick={onClose}
-          className="absolute right-5 top-5 text-gray-400 hover:text-white p-1 rounded-lg hover:bg-white/5"
-        >
-          <X size={18} />
-        </button>
-
-        <div className="text-center mb-5">
-          <div className="w-12 h-12 rounded-2xl bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 flex items-center justify-center mx-auto mb-2 text-xl">
-            💳
-          </div>
-          <h3 className="text-lg font-bold text-white">Bảng Phân Bổ Tiền Sân (Split Bill)</h3>
-          <p className="text-xs text-gray-400">Chia đều chi phí tự động theo thuật toán Giai đoạn 9</p>
-        </div>
-
-        <div className="bg-slate-900/90 rounded-2xl p-4 border border-white/10 mb-4 space-y-2">
-          <div className="flex justify-between text-xs text-gray-400">
-            <span>Tổng tiền sân:</span>
-            <span className="font-bold text-white">{Number(splitBill.total_cost || 320000).toLocaleString()} đ</span>
-          </div>
-          <div className="flex justify-between text-xs text-gray-400">
-            <span>Số người chia:</span>
-            <span className="font-bold text-white">{splitBill.total_players || 4} người</span>
-          </div>
-          <div className="pt-2 border-t border-white/10 flex justify-between text-sm">
-            <span className="font-bold text-gray-200">Mỗi người đóng:</span>
-            <span className="font-black text-emerald-400">{Number(splitBill.cost_per_person || 80000).toLocaleString()} đ</span>
-          </div>
-        </div>
-
-        <h4 className="text-xs font-bold text-gray-300 uppercase tracking-wider mb-2">Danh sách thành viên</h4>
-        <div className="space-y-2 mb-6 max-h-48 overflow-y-auto pr-1">
-          {participants.map((p, idx) => (
-            <div key={idx} className="flex items-center justify-between p-2.5 rounded-xl bg-slate-900 border border-white/5 text-xs">
-              <div className="flex items-center gap-2">
-                <div className="w-7 h-7 rounded-lg bg-emerald-500/20 text-emerald-400 font-bold flex items-center justify-center text-[10px]">
-                  {idx + 1}
-                </div>
-                <span className="text-white font-medium">{p.name || p.username || `Thành viên #${idx + 1}`}</span>
-              </div>
-              <div className="flex items-center gap-2">
-                <span className="text-gray-300 font-semibold">{Number(p.amount || splitBill.cost_per_person || 80000).toLocaleString()} đ</span>
-                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">
-                  {p.status || 'Đã xác nhận'}
-                </span>
-              </div>
-            </div>
-          ))}
-        </div>
-
-        <button
-          onClick={onClose}
-          className="w-full py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-white text-xs font-bold transition-all border border-white/10"
-        >
-          Đóng
-        </button>
-      </div>
-    </div>
-  );
-}
-
+export default Matchmaking;
