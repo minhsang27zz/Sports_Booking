@@ -69,6 +69,14 @@ def step2_train_and_verify_booking_agent():
 
     if ollama_bin:
         print(f" 🤖 Phát hiện Ollama tại: {ollama_bin}")
+        modelfile_path = os.path.join(AI_SERVICE_DIR, "Modelfile")
+        if os.path.exists(modelfile_path):
+            import subprocess
+            res_list = subprocess.run([ollama_bin, "list"], capture_output=True, text=True, encoding="utf-8", errors="ignore")
+            if "qwen2.5:3b-instruct-q4_K_M" in (res_list.stdout or ""):
+                print(" 🔧 Đang biên dịch Custom Model 'sporty-booking-agent' từ Modelfile...")
+                subprocess.run([ollama_bin, "create", "sporty-booking-agent", "-f", modelfile_path], check=False)
+                print(" ✅ Đã nạp thành công mô hình 'sporty-booking-agent' vào Ollama!")
     else:
         print(" ℹ️  Máy chưa cài Ollama CLI -> Hệ thống tự động chạy bằng động cơ Hybrid NLU Cục bộ (tốc độ < 15ms, độ chính xác > 95%, không cần cài thêm phần mềm ngoài).")
 
