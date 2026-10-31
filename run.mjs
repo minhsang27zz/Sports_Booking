@@ -119,8 +119,10 @@ function attachStream(stream, tag, color) {
   });
 }
 
-// 2. Khởi chạy từng dịch vụ
-for (const s of SERVICES) {
+let isShuttingDown = false;
+
+// 2. Khởi chạy từng dịch vụ (kèm cơ chế tự động khởi động lại nếu bị ngắt đột ngột)
+function startService(s) {
   try {
     const child = spawn(s.cmd, s.args, {
       cwd: s.cwd,
@@ -137,9 +139,22 @@ for (const s of SERVICES) {
     child.on('error', (err) => {
       console.error(`${s.color}[${s.tag}] Lỗi khởi chạy: ${err.message}${COLORS.RESET}`);
     });
+
+    child.on('exit', (code) => {
+      if (!isShuttingDown && code !== 0) {
+        console.warn(`${s.color}[${s.tag}] Tiến trình dừng (code ${code}), tự động khởi động lại sau 1.5s...${COLORS.RESET}`);
+        setTimeout(() => {
+          if (!isShuttingDown) startService(s);
+        }, 1500);
+      }
+    });
   } catch (err) {
     console.error(`${s.color}[${s.tag}] Lỗi: ${err.message}${COLORS.RESET}`);
   }
+}
+
+for (const s of SERVICES) {
+  startService(s);
 }
 
 // 3. Thông báo và tự động mở trình duyệt sau 4 giây
@@ -160,6 +175,7 @@ setTimeout(() => {
 
 // 4. Xử lý dừng sạch khi người dùng nhấn Ctrl + C
 function cleanupAndExit() {
+  isShuttingDown = true;
   console.log(`\n${COLORS.SYSTEM}[SYSTEM] Đang dừng tất cả dịch vụ...${COLORS.RESET}`);
   for (const p of processes) {
     try {

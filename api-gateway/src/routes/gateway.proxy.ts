@@ -27,8 +27,11 @@ export const bookingProxy = createProxyMiddleware({
   target: BOOKING_URL,
   changeOrigin: true,
   logLevel: 'warn',
-  ws: true,
+  ws: false,
   onProxyReq: fixRequestBody,
+  onProxyReqWs: (_proxyReq: any, _req: any, socket: any) => {
+    socket.on('error', () => {});
+  },
   onError: proxyErrorHandler,
 });
 
