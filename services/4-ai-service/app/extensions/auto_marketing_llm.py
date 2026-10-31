@@ -21,7 +21,7 @@ MARKETING_CAMPAIGNS_STORE: List[Dict[str, Any]] = []
 
 class AutoMarketingLLM:
     def __init__(self):
-        self.booking_service_url = os.environ.get("BOOKING_SERVICE_URL", "http://localhost:5002")
+        self.booking_service_url = os.environ.get("BOOKING_SERVICE_URL", "http://127.0.0.1:5002")
 
     async def scan_and_generate_campaign(
         self,

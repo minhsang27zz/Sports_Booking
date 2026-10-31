@@ -14,6 +14,8 @@
  */
 
 import { spawn, execSync } from 'child_process';
+import fs from 'fs';
+import os from 'os';
 import path from 'path';
 import readline from 'readline';
 import { fileURLToPath } from 'url';
@@ -45,6 +47,27 @@ try {
     'powershell -NoProfile -Command "5000,5001,5002,5003,5004,5173 | ForEach-Object { Get-NetTCPConnection -LocalPort $_ -ErrorAction SilentlyContinue | ForEach-Object { Stop-Process -Id $_.OwningProcess -Force -ErrorAction SilentlyContinue } }"',
     { stdio: 'ignore' }
   );
+} catch {}
+
+// 1.5. Tự động kiểm tra và bật máy chủ Local LLM Ollama (127.0.0.1:11434) để chạy Offline 100%
+try {
+  const ollamaListening = execSync(
+    'powershell -NoProfile -Command "if (Get-NetTCPConnection -LocalPort 11434 -State Listen -ErrorAction SilentlyContinue) { Write-Output \'YES\' }"',
+    { encoding: 'utf-8' }
+  ).trim();
+  if (!ollamaListening.includes('YES')) {
+    const defaultOllamaExe = path.join(os.homedir(), 'AppData', 'Local', 'Programs', 'Ollama', 'ollama.exe');
+    const ollamaCmd = fs.existsSync(defaultOllamaExe) ? defaultOllamaExe : 'ollama';
+    console.log(`${COLORS.AISRV}[OLLAMA ] Đang tự động khởi động máy chủ Local LLM Ollama (Offline 127.0.0.1:11434)...${COLORS.RESET}`);
+    const ollamaChild = spawn(ollamaCmd, ['serve'], {
+      detached: true,
+      stdio: 'ignore',
+      env: { ...process.env, OLLAMA_HOST: '127.0.0.1:11434', OLLAMA_NOPRUNE: '1' },
+    });
+    ollamaChild.unref();
+  } else {
+    console.log(`${COLORS.AISRV}[OLLAMA ] ✅ Máy chủ Local LLM Ollama đang hoạt động sẵn sàng trên 127.0.0.1:11434 (Hỗ trợ 100% Offline)${COLORS.RESET}`);
+  }
 } catch {}
 
 const processes = [];

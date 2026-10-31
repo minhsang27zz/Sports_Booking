@@ -8,7 +8,7 @@ from dotenv import load_dotenv
 load_dotenv()
 
 # Cấu hình tối ưu cho phần cứng mục tiêu: RTX 3050 Laptop 4GB VRAM, 16GB RAM
-OLLAMA_BASE_URL = os.getenv("OLLAMA_BASE_URL", "http://localhost:11434").rstrip("/")
+OLLAMA_BASE_URL = os.getenv("OLLAMA_BASE_URL", "http://127.0.0.1:11434").rstrip("/")
 OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", "sporty-booking-agent:latest")
 OLLAMA_NUM_CTX = int(os.getenv("OLLAMA_NUM_CTX", "2048"))
 OLLAMA_TIMEOUT = float(os.getenv("OLLAMA_TIMEOUT", "30.0"))

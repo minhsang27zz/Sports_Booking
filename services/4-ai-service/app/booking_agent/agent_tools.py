@@ -2,8 +2,8 @@ import os
 import httpx
 from typing import Dict, Any, List, Optional
 
-BOOKING_SERVICE_URL = os.getenv("BOOKING_SERVICE_URL", "http://localhost:5002").rstrip("/")
-IDENTITY_SERVICE_URL = os.getenv("IDENTITY_SERVICE_URL", "http://localhost:5001").rstrip("/")
+BOOKING_SERVICE_URL = os.getenv("BOOKING_SERVICE_URL", "http://127.0.0.1:5002").rstrip("/")
+IDENTITY_SERVICE_URL = os.getenv("IDENTITY_SERVICE_URL", "http://127.0.0.1:5001").rstrip("/")
 JWT_SECRET = os.getenv("JWT_SECRET", "sporty_jwt_super_secret_key_2026")
 
 class AgentTools:

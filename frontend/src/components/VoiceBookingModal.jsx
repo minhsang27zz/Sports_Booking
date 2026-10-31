@@ -81,25 +81,53 @@ export default function VoiceBookingModal({ isOpen, onClose }) {
   const sendAudioToBackend = async (audioBlob) => {
     setProcessing(true);
     try {
-      const formData = new FormData();
-      formData.append('file', audioBlob, 'voice_command.webm');
+      const base64Audio = await new Promise((resolve) => {
+        const reader = new FileReader();
+        reader.onloadend = () => {
+          const resStr = String(reader.result || '');
+          resolve(resStr.includes(',') ? resStr.split(',')[1] : '');
+        };
+        reader.onerror = () => resolve('');
+        reader.readAsDataURL(audioBlob);
+      });
 
       const res = await fetch(`${API_BASE_URL}/api/ai/stt/voice-booking`, {
         method: 'POST',
-        body: formData,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          audio_base64: base64Audio,
+          filename: 'voice_command.webm',
+          user_id: 1,
+        }),
       });
 
       if (res.ok) {
         const data = await res.json();
-        setTranscribedText(data.transcription || data.text || 'Tôi muốn đặt sân bóng đá chiều nay lúc 18h');
-        setAiBookingResult(data.extracted_booking || data.data || {
-          sport: 'Bóng đá',
-          branch: 'Chi nhánh Quận 7',
-          time: '18:00 - 19:00',
-          court: 'Sân bóng số 2',
+        const textCmd =
+          data.transcribed_command ||
+          data.voice_recognition?.text ||
+          data.transcription ||
+          'Tôi muốn đặt sân bóng đá chiều nay lúc 18h';
+        setTranscribedText(textCmd);
+
+        const entities = data.agent_response?.entities || {};
+        const proposal = data.agent_response?.confirmation_payload || data.agent_response?.proposed_booking || {};
+        setAiBookingResult({
+          sport:
+            entities.sport_type === 'badminton'
+              ? 'Cầu lông'
+              : entities.sport_type === 'tennis'
+              ? 'Tennis'
+              : entities.sport_type === 'basketball'
+              ? 'Bóng rổ'
+              : 'Bóng đá',
+          branch: proposal.branch || entities.branch || 'Chi nhánh Quận 7',
+          time:
+            proposal.time_slot ||
+            (entities.start_time ? `${entities.start_time} - ${entities.end_time || '19:00'}` : '18:00 - 19:00'),
+          court: proposal.field_name || 'Sân tiêu chuẩn số 1',
         });
       } else {
-        // Fallback demo text
         simulateVoiceAnalysis('Tôi muốn đặt sân cầu lông chiều nay lúc 17h tại chi nhánh Quận 7');
       }
     } catch (e) {
