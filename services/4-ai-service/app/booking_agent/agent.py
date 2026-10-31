@@ -26,23 +26,64 @@ class BookingAgent:
     ) -> Dict[str, Any]:
         session = _SESSION_STATES.setdefault(session_id, {
             "pending_confirmation": None,
-            "last_entities": {}
+            "pending_intent": None,
+            "last_entities": {},
+            "history": []
         })
 
         # -------------------------------------------------------------
-        # BƯỚC 1: TRÍCH XUẤT THỰC THỂ & Ý ĐỊNH (HYBRID NLU)
+        # BƯỚC 1: TRÍCH XUẤT THỰC THỂ & KẾ THỪA NGỮ CẢNH ĐA LƯỢT (MULTI-TURN CONTEXT)
         # -------------------------------------------------------------
-        # Phân tích bằng Rule-based & Regex NLU
         nlu_result = VietnameseBookingNLU.extract_entities_rule_based(user_message)
         intent = nlu_result["intent"]
         entities = nlu_result["entities"]
 
-        # Cập nhật thông tin tích lũy từ phiên trước nếu người dùng bổ sung
+        # Cập nhật thông tin tích lũy từ phiên trước nếu người dùng bổ sung ở lượt sau
         last_entities = session.get("last_entities", {})
+        has_new_entity = False
         for k, v in entities.items():
             if v is not None:
                 last_entities[k] = v
+                has_new_entity = True
         session["last_entities"] = last_entities
+
+        # Nếu lượt trước đang hỏi làm rõ (pending_intent) và lượt này khách trả lời bổ sung thông tin
+        if intent == "general_inquiry" and has_new_entity:
+            if session.get("pending_intent"):
+                intent = session["pending_intent"]
+            elif last_entities.get("sport_type") and last_entities.get("start_time"):
+                intent = "hold_slot"
+            elif last_entities.get("sport_type") or last_entities.get("branch"):
+                intent = "search_fields"
+
+        # Kiểm tra lại điều kiện thiếu thông tin dựa trên BỘ THỰC THỂ ĐÃ HỢP NHẤT (last_entities)
+        need_clarification = nlu_result["need_clarification"]
+        clarification_question = nlu_result["clarification_question"]
+
+        if intent == "hold_slot":
+            missing = []
+            if not last_entities.get("sport_type"):
+                missing.append("môn thể thao")
+            if not last_entities.get("date") and not last_entities.get("start_time"):
+                missing.append("thời gian (ngày giờ)")
+            if not missing:
+                need_clarification = False
+                clarification_question = None
+            else:
+                need_clarification = True
+                if len(missing) == 1 and "môn thể thao" in missing[0]:
+                    clarification_question = "Bạn muốn đặt sân cho môn thể thao nào ạ? (SPORTY có sân Bóng đá, Cầu lông, Tennis và Bóng rổ)."
+                elif len(missing) == 1 and "thời gian" in missing[0]:
+                    clarification_question = f"Bạn dự định đặt sân {last_entities.get('sport_type')} vào ngày nào và khung giờ mấy giờ ạ? (Ví dụ: 18h tối nay)."
+                else:
+                    clarification_question = "Để hỗ trợ bạn đặt sân nhanh nhất, vui lòng cho biết môn thể thao và thời gian dự kiến chơi nhé!"
+        elif intent in ["search_fields", "check_availability"]:
+            if last_entities.get("sport_type") or last_entities.get("branch"):
+                need_clarification = False
+                clarification_question = None
+
+        # Ghi nhớ pending_intent nếu vẫn còn thiếu thông tin
+        session["pending_intent"] = intent if need_clarification else None
 
         llm_reply = None
 
@@ -120,20 +161,20 @@ class BookingAgent:
                 }
 
         # 2.2. THIẾU THÔNG TIN CỐT LÕI -> HỎI LẠI (CLARIFICATION)
-        elif nlu_result["need_clarification"]:
+        elif need_clarification:
             raw_output = {
                 "intent": intent,
                 "entities": last_entities,
                 "need_clarification": True,
-                "clarification_question": nlu_result["clarification_question"],
+                "clarification_question": clarification_question,
                 "requires_user_confirmation": False,
                 "confirmation_payload": None,
-                "reply_message": nlu_result["clarification_question"],
+                "reply_message": clarification_question,
                 "suggestions": [
                     "Sân bóng đá cỏ nhân tạo",
                     "Sân cầu lông tiêu chuẩn",
-                    "Sân tennis Quận 1",
-                    "Xem giá giờ cao điểm"
+                    "Lúc 18h tối nay",
+                    "Ở Quận 7"
                 ]
             }
 
@@ -236,8 +277,10 @@ class BookingAgent:
             try:
                 health = await ollama_client.check_health()
                 if health.get("status") == "connected":
+                    history_lines = "\n".join(session.get("history", [])[-4:])
+                    ctx_str = f"Ngữ cảnh đã biết: {json.dumps(last_entities, ensure_ascii=False)}\n{history_lines}\n" if (last_entities or history_lines) else ""
                     llm_response = await ollama_client.generate_response(
-                        prompt=f"Người dùng nói: '{user_message}'. Hãy phản hồi ngắn gọn, thân thiện bằng tiếng Việt với vai trò nhân viên tư vấn đặt sân thể thao SPORTY.",
+                        prompt=f"{ctx_str}Người dùng nói: '{user_message}'. Hãy phản hồi ngắn gọn, thân thiện bằng tiếng Việt với vai trò nhân viên tư vấn đặt sân thể thao SPORTY.",
                         system_prompt="Bạn là Trợ lý Đặt Sân SPORTY. Hãy phản hồi ngắn gọn dưới 3 câu, lịch sự và hữu ích."
                     )
                     if llm_response:
@@ -294,6 +337,13 @@ class BookingAgent:
         except Exception as e:
             # Ghi log nhẹ nếu DB bận
             pass
+
+        # Lưu vào bộ nhớ lịch sử hội thoại ngắn hạn của session
+        hist = session.setdefault("history", [])
+        hist.append(f"Khách: {user_message}")
+        hist.append(f"AI: {validated_output.get('reply_message', '')}")
+        if len(hist) > 10:
+            session["history"] = hist[-10:]
 
         result_payload = dict(validated_output)
         result_payload["reply"] = validated_output.get("reply_message")

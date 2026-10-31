@@ -1,26 +1,55 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { X, Send, Bot, Mic, CheckCircle } from 'lucide-react';
+import { X, Send, Bot, Mic, CheckCircle, RotateCcw } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { API_BASE_URL } from '../utils/apiConfig';
 import VoiceBookingModal from './VoiceBookingModal';
 
+const DEFAULT_WELCOME_MSG = {
+  id: 1,
+  sender: 'ai',
+  text: 'Xin chào! Tôi là Trợ lý AI SPORTY chạy cục bộ (Local LLM Qwen2.5 3B + Hybrid NLU).\nTôi có thể giúp bạn:\n• Tìm sân bóng đá, cầu lông, tennis, bóng rổ, pickleball\n• Kiểm tra khung giờ trống & báo giá động\n• Giữ chỗ sân tức thì 10 phút hoặc gợi ý kèo ghép đội!',
+  time: 'Vừa xong',
+  suggestions: ['Tìm sân bóng đá Quận 7 tối nay', 'Sân cầu lông trống lúc 18h', 'Xem bảng giá thuê sân'],
+};
+
 export default function FloatingChatWidget() {
   const navigate = useNavigate();
   const [isOpen, setIsOpen] = useState(false);
-  const [sessionId] = useState(() => `web_session_${Date.now()}`);
-  const [messages, setMessages] = useState([
-    {
-      id: 1,
-      sender: 'ai',
-      text: 'Xin chào! Tôi là Trợ lý AI SPORTY chạy cục bộ (Local LLM Qwen2.5 3B + Hybrid NLU).\nTôi có thể giúp bạn:\n• Tìm sân bóng đá, cầu lông, tennis, bóng rổ, pickleball\n• Kiểm tra khung giờ trống & báo giá động\n• Giữ chỗ sân tức thì 10 phút hoặc gợi ý kèo ghép đội!',
-      time: 'Vừa xong',
-      suggestions: ['Tìm sân bóng đá Quận 7 tối nay', 'Sân cầu lông trống lúc 18h', 'Xem bảng giá thuê sân'],
-    },
-  ]);
+  const [sessionId, setSessionId] = useState(() => {
+    const saved = sessionStorage.getItem('sporty_chat_session_id');
+    if (saved) return saved;
+    const next = `web_session_${Date.now()}`;
+    sessionStorage.setItem('sporty_chat_session_id', next);
+    return next;
+  });
+  const [messages, setMessages] = useState(() => {
+    try {
+      const saved = sessionStorage.getItem('sporty_chat_messages');
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+      }
+    } catch {}
+    return [DEFAULT_WELCOME_MSG];
+  });
   const [inputVal, setInputVal] = useState('');
   const [loading, setLoading] = useState(false);
   const [showVoiceModal, setShowVoiceModal] = useState(false);
   const messagesEndRef = useRef(null);
+
+  useEffect(() => {
+    try {
+      sessionStorage.setItem('sporty_chat_messages', JSON.stringify(messages));
+    } catch {}
+  }, [messages]);
+
+  const handleResetChat = () => {
+    const nextSession = `web_session_${Date.now()}`;
+    sessionStorage.setItem('sporty_chat_session_id', nextSession);
+    sessionStorage.setItem('sporty_chat_messages', JSON.stringify([DEFAULT_WELCOME_MSG]));
+    setSessionId(nextSession);
+    setMessages([DEFAULT_WELCOME_MSG]);
+  };
 
   const scrollToBottom = () => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -180,6 +209,13 @@ export default function FloatingChatWidget() {
               </div>
 
               <div className="flex items-center gap-1">
+                <button
+                  onClick={handleResetChat}
+                  className="p-1.5 rounded-lg text-gray-400 hover:text-white hover:bg-white/10 transition-colors"
+                  title="Làm mới phiên hội thoại"
+                >
+                  <RotateCcw size={15} />
+                </button>
                 <button
                   onClick={() => setShowVoiceModal(true)}
                   className="p-1.5 rounded-lg text-emerald-400 hover:text-white hover:bg-white/10 transition-colors"
