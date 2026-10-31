@@ -2,10 +2,10 @@ import { Injectable, NestMiddleware } from '@nestjs/common';
 import { createProxyMiddleware, fixRequestBody } from 'http-proxy-middleware';
 import { Request, Response, NextFunction } from 'express';
 
-const IDENTITY_URL = process.env.IDENTITY_SERVICE_URL || 'http://localhost:5001';
-const BOOKING_URL = process.env.BOOKING_SERVICE_URL || 'http://localhost:5002';
-const PAYMENT_URL = process.env.PAYMENT_SERVICE_URL || 'http://localhost:5003';
-const AI_URL = process.env.AI_SERVICE_URL || 'http://localhost:5004';
+const IDENTITY_URL = process.env.IDENTITY_SERVICE_URL || 'http://127.0.0.1:5001';
+const BOOKING_URL = process.env.BOOKING_SERVICE_URL || 'http://127.0.0.1:5002';
+const PAYMENT_URL = process.env.PAYMENT_SERVICE_URL || 'http://127.0.0.1:5003';
+const AI_URL = process.env.AI_SERVICE_URL || 'http://127.0.0.1:5004';
 
 const proxyErrorHandler = (err: any, req: any, res: any) => {
   if (res && !res.headersSent && typeof res.status === 'function') {

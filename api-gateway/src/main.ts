@@ -30,7 +30,7 @@ async function bootstrap() {
   app.use(gatewayProxyDispatcher);
 
   const port = process.env.GATEWAY_PORT || process.env.PORT || 5000;
-  await app.listen(port, '0.0.0.0');
+  await app.listen(port);
 
   // Gắn WebSocket Upgrade Handler cho Socket.io chuyển tiếp sang Booking Service (Port 5002)
   const server = app.getHttpServer();
