@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import axios from 'axios';
-import { Tag, Sparkles, X } from 'lucide-react';
+import { Tag, X } from 'lucide-react';
 import { API_BASE_URL } from '../utils/apiConfig';
 
 const BookingModal = ({ field, selectedDate, onClose, onConfirm }) => {
@@ -14,11 +14,10 @@ const BookingModal = ({ field, selectedDate, onClose, onConfirm }) => {
   const basePrice = Number(field.price_per_hour || 160000);
   const [promoCode, setPromoCode] = useState('');
   const [appliedPromo, setAppliedPromo] = useState(null);
-  const [activePromotions, setActivePromotions] = useState([]);
   const [promoLoading, setPromoLoading] = useState(false);
   const [promoMessage, setPromoMessage] = useState(null);
 
-  // Fetch already booked slots for this field and date + active promotions
+  // Fetch already booked slots for this field and date
   useEffect(() => {
     const fetchBookedSlots = async () => {
       setLoading(true);
@@ -33,17 +32,7 @@ const BookingModal = ({ field, selectedDate, onClose, onConfirm }) => {
       setLoading(false);
     };
 
-    const fetchPromotions = async () => {
-      try {
-        const res = await axios.get(`${API_BASE_URL}/api/promotions`);
-        if (res.data?.data) {
-          setActivePromotions(res.data.data);
-        }
-      } catch {}
-    };
-
     fetchBookedSlots();
-    fetchPromotions();
   }, [field.id, selectedDate]);
 
   const today = new Date();
@@ -249,22 +238,23 @@ const BookingModal = ({ field, selectedDate, onClose, onConfirm }) => {
           </div>
         )}
 
-        {/* KHUNG NHẬP & CHỌN MÃ GIẢM GIÁ / VOUCHER KHUYẾN MÃI */}
+        {/* KHUNG NHẬP MÃ GIẢM GIÁ / VOUCHER KHUYẾN MÃI (ĐỘ TƯƠNG PHẢN CAO, CHUẨN DỰ ÁN THỰC TẾ) */}
         <div
-          className="mt-4 p-3 rounded-4"
+          className="mt-4 p-3.5 rounded-4"
           style={{
-            background: 'rgba(46, 204, 113, 0.06)',
-            border: '1px dashed rgba(46, 204, 113, 0.35)',
+            background: '#0f172a',
+            border: '1.5px solid rgba(46, 204, 113, 0.5)',
+            boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.06)',
           }}
         >
-          <div className="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
-            <span className="text-white fw-bold d-flex align-items-center gap-1.5" style={{ fontSize: '0.9rem' }}>
-              <Tag size={15} color="#2ecc71" /> 2. Áp dụng Mã giảm giá / Voucher (Tùy chọn)
+          <div className="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2.5">
+            <span className="text-white fw-bold d-flex align-items-center gap-1.5" style={{ fontSize: '0.92rem' }}>
+              <Tag size={16} color="#2ecc71" /> 2. Áp dụng Mã giảm giá / Voucher (Tùy chọn)
             </span>
             {appliedPromo && (
               <span
                 className="badge rounded-pill"
-                style={{ background: '#2ecc71', color: '#000', fontWeight: 800, fontSize: '0.75rem' }}
+                style={{ background: '#2ecc71', color: '#052e16', fontWeight: 800, fontSize: '0.78rem' }}
               >
                 Đã giảm -{Number(appliedPromo.discountAmount).toLocaleString('vi-VN')}đ ({appliedPromo.code})
               </span>
@@ -277,13 +267,18 @@ const BookingModal = ({ field, selectedDate, onClose, onConfirm }) => {
               value={promoCode}
               onChange={(e) => setPromoCode(e.target.value.toUpperCase())}
               onKeyDown={(e) => e.key === 'Enter' && handleApplyPromo()}
-              placeholder="Nhập mã giảm giá (VD: WELCOME2026)..."
-              className="form-control text-white fw-bold"
+              placeholder="Nhập mã giảm giá của bạn..."
+              className="booking-promo-input flex-grow-1"
               style={{
-                background: 'rgba(0,0,0,0.5)',
-                border: '1px solid rgba(255,255,255,0.2)',
+                background: '#060a12',
+                color: '#ffffff',
+                border: '1.5px solid rgba(148, 163, 184, 0.4)',
                 borderRadius: 12,
-                fontSize: '0.88rem',
+                padding: '10px 14px',
+                fontSize: '0.9rem',
+                fontWeight: 700,
+                letterSpacing: 0.5,
+                outline: 'none',
               }}
             />
             {appliedPromo ? (
@@ -292,14 +287,14 @@ const BookingModal = ({ field, selectedDate, onClose, onConfirm }) => {
                 onClick={handleClearPromo}
                 className="btn fw-bold d-flex align-items-center gap-1 shrink-0"
                 style={{
-                  background: 'rgba(229,0,42,0.2)',
-                  border: '1px solid #E5002A',
-                  color: '#ff6b81',
+                  background: 'rgba(229,0,42,0.22)',
+                  border: '1.5px solid #E5002A',
+                  color: '#ff8a9b',
                   borderRadius: 12,
-                  fontSize: '0.85rem',
+                  fontSize: '0.86rem',
                 }}
               >
-                <X size={14} /> Bỏ mã
+                <X size={15} /> Bỏ mã
               </button>
             ) : (
               <button
@@ -309,9 +304,11 @@ const BookingModal = ({ field, selectedDate, onClose, onConfirm }) => {
                 className="btn fw-bold shrink-0 px-4"
                 style={{
                   background: 'var(--primary-neon)',
-                  color: '#000',
+                  color: '#052e16',
                   borderRadius: 12,
-                  fontSize: '0.85rem',
+                  fontSize: '0.88rem',
+                  fontWeight: 800,
+                  boxShadow: '0 4px 12px rgba(46, 204, 113, 0.25)',
                 }}
               >
                 {promoLoading ? 'Đang kiểm tra...' : 'Áp dụng'}
@@ -321,54 +318,18 @@ const BookingModal = ({ field, selectedDate, onClose, onConfirm }) => {
 
           {promoMessage && (
             <div
-              className="mt-2 px-3 py-1.5 rounded-3 small fw-semibold"
+              className="mt-2.5 px-3 py-2 rounded-3 small fw-bold"
               style={{
                 background:
-                  promoMessage.type === 'success' ? 'rgba(46,204,113,0.15)' : 'rgba(229,0,42,0.15)',
-                color: promoMessage.type === 'success' ? '#2ecc71' : '#ff6b81',
+                  promoMessage.type === 'success' ? 'rgba(46,204,113,0.18)' : 'rgba(229,0,42,0.2)',
+                border:
+                  promoMessage.type === 'success'
+                    ? '1px solid rgba(46,204,113,0.4)'
+                    : '1px solid rgba(229,0,42,0.4)',
+                color: promoMessage.type === 'success' ? '#4ade80' : '#fda4af',
               }}
             >
               {promoMessage.text}
-            </div>
-          )}
-
-          {activePromotions.length > 0 && (
-            <div className="mt-2.5 pt-2" style={{ borderTop: '1px solid rgba(255,255,255,0.08)' }}>
-              <div className="text-muted small mb-1.5 d-flex align-items-center gap-1" style={{ fontSize: '0.75rem' }}>
-                <Sparkles size={12} color="#f1c40f" /> Voucher đang phát hành (Nhấn để chọn nhanh):
-              </div>
-              <div className="d-flex flex-wrap gap-1.5">
-                {activePromotions.slice(0, 5).map((p) => {
-                  const isCurrent = appliedPromo?.code === p.code;
-                  const rem =
-                    p.usage_limit && Number(p.usage_limit) > 0
-                      ? `Còn ${p.remaining_count ?? Math.max(0, p.usage_limit - (p.used_count || 0))}/${p.usage_limit} lượt`
-                      : 'Không giới hạn';
-                  return (
-                    <button
-                      key={p.id || p.code}
-                      type="button"
-                      onClick={() => {
-                        setPromoCode(p.code);
-                        handleApplyPromo(p.code);
-                      }}
-                      className="btn btn-sm py-1 px-2.5"
-                      style={{
-                        borderRadius: 10,
-                        fontSize: '0.73rem',
-                        background: isCurrent ? 'var(--primary-neon)' : 'rgba(255,255,255,0.08)',
-                        color: isCurrent ? '#000' : '#fff',
-                        border: isCurrent ? '1px solid var(--primary-neon)' : '1px solid rgba(255,255,255,0.15)',
-                        fontWeight: 700,
-                      }}
-                      title={p.description}
-                    >
-                      {p.code} <span style={{ color: isCurrent ? '#000' : '#f1c40f' }}>-{p.discount_percentage}%</span>{' '}
-                      <span style={{ opacity: 0.75, fontSize: '0.66rem' }}>({rem})</span>
-                    </button>
-                  );
-                })}
-              </div>
             </div>
           )}
         </div>
@@ -433,6 +394,15 @@ const BookingModal = ({ field, selectedDate, onClose, onConfirm }) => {
           box-shadow: 0 5px 15px rgba(46, 204, 113, 0.2);
         }
         .scale-105 { transform: scale(1.05); }
+        .booking-promo-input::placeholder {
+          color: #94a3b8 !important;
+          opacity: 1 !important;
+          font-weight: 500;
+        }
+        .booking-promo-input:focus {
+          border-color: #2ecc71 !important;
+          box-shadow: 0 0 0 3px rgba(46, 204, 113, 0.2) !important;
+        }
       `}</style>
     </div>
   );

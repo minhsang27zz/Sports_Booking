@@ -794,65 +794,7 @@ const FieldList = () => {
         </div>
       </div>
 
-      {/* 2. DẢI MÃ GIẢM GIÁ / VOUCHER ĐANG PHÁT HÀNH (CLICK ĐỂ COPY) */}
-      {activePromotions.length > 0 && (
-        <div className="container mb-3 px-3 px-sm-4">
-          <div
-            className="d-flex align-items-center gap-2 overflow-x-auto touch-scroll py-2 px-3 rounded-4"
-            style={{
-              background: 'rgba(10, 18, 28, 0.62)',
-              backdropFilter: 'blur(12px)',
-              border: '1px solid rgba(46, 204, 113, 0.28)',
-              scrollbarWidth: 'none',
-            }}
-          >
-            <span
-              className="d-inline-flex align-items-center gap-1.5 fw-bold shrink-0"
-              style={{ color: '#2ecc71', fontSize: '0.78rem', whiteSpace: 'nowrap' }}
-            >
-              <Sparkles size={14} color="#f1c40f" /> Ưu đãi đặt sân hôm nay:
-            </span>
-            {activePromotions.map((p) => {
-              const isCopied = copiedPromo === p.code;
-              const remText =
-                p.usage_limit && Number(p.usage_limit) > 0
-                  ? `Còn ${p.remaining_count ?? Math.max(0, p.usage_limit - (p.used_count || 0))} mã`
-                  : 'Đang mở';
-              return (
-                <button
-                  key={p.id || p.code}
-                  type="button"
-                  onClick={() => {
-                    navigator.clipboard?.writeText(p.code);
-                    setCopiedPromo(p.code);
-                    setTimeout(() => setCopiedPromo(''), 2000);
-                  }}
-                  className="btn btn-sm d-inline-flex align-items-center gap-1.5 shrink-0"
-                  style={{
-                    background: isCopied ? '#2ecc71' : 'rgba(255,255,255,0.07)',
-                    color: isCopied ? '#000' : '#fff',
-                    border: '1px dashed rgba(46,204,113,0.45)',
-                    borderRadius: '30px',
-                    padding: '4px 12px',
-                    fontSize: '0.74rem',
-                    fontWeight: 700,
-                    whiteSpace: 'nowrap',
-                  }}
-                  title={p.description || 'Nhấn để sao chép mã giảm giá'}
-                >
-                  <Tag size={12} color={isCopied ? '#000' : '#2ecc71'} />
-                  <span className="fw-black">{p.code}</span>
-                  <span style={{ color: isCopied ? '#000' : '#f1c40f' }}>Giảm {p.discount_percentage}%</span>
-                  <span style={{ opacity: 0.7, fontSize: '0.68rem' }}>({remText})</span>
-                  {isCopied ? <CheckCircle2 size={12} /> : <Copy size={11} style={{ opacity: 0.7 }} />}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-      )}
-
-      {/* 3. THANH DANH MỤC BỘ MÔN THỂ THAO (SPORT CATEGORY CARDS) */}
+      {/* THANH DANH MỤC BỘ MÔN THỂ THAO (SPORT CATEGORY CARDS) */}
       <div className="container mb-3 px-3 px-sm-4">
         <div
           className="touch-scroll"

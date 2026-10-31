@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { MapPin, Clock, CheckCircle, XCircle, Loader2, Copy, AlertCircle, Tag, Sparkles, X } from 'lucide-react';
+import { MapPin, Clock, CheckCircle, XCircle, Loader2, Copy, AlertCircle, Tag, X } from 'lucide-react';
 import { API_BASE_URL } from '../utils/apiConfig';
 
 const POLL_INTERVAL = 3000; // ms
@@ -45,7 +45,6 @@ const Payment = () => {
   const [finalAmount, setFinalAmount] = useState(parsedInitAmount);
   const [appliedPromoCode, setAppliedPromoCode] = useState(initPromoCode || '');
   const [promoInput, setPromoInput] = useState(initPromoCode || '');
-  const [activePromotions, setActivePromotions] = useState([]);
   const [applyingPromo, setApplyingPromo] = useState(false);
   const [promoFeedback, setPromoFeedback] = useState(
     initPromoCode && initDiscountAmount > 0
@@ -57,18 +56,6 @@ const Payment = () => {
   );
 
   const pollRef = useRef(null);
-
-  const fetchActivePromotions = useCallback(async () => {
-    try {
-      const res = await fetch(`${API_BASE_URL}/api/promotions`);
-      if (res.ok) {
-        const json = await res.json();
-        setActivePromotions(json.data || []);
-      }
-    } catch {
-      // Bỏ qua nếu lỗi mạng tạm thời
-    }
-  }, []);
 
   const refreshVietQR = useCallback(
     async (customAmount, customCode) => {
@@ -100,15 +87,14 @@ const Payment = () => {
     [bookingId, bookingCode]
   );
 
-  // 1. Tạo QR & Tải danh sách Voucher đang phát hành
+  // 1. Tạo QR thanh toán
   useEffect(() => {
     if (!bookingId) {
       setError('Không tìm thấy thông tin đặt sân.');
       return;
     }
     refreshVietQR();
-    fetchActivePromotions();
-  }, [bookingId, refreshVietQR, fetchActivePromotions]);
+  }, [bookingId, refreshVietQR]);
 
   // 2. Poll trạng thái booking mỗi 3s
   useEffect(() => {
@@ -177,7 +163,6 @@ const Payment = () => {
         });
         // Cập nhật lại mã VietQR theo số tiền mới sau khi trừ khuyến mãi
         await refreshVietQR(Number(data.finalPrice), data.bookingCode || bookingCode);
-        fetchActivePromotions();
       } else {
         setPromoFeedback({
           type: 'error',
@@ -214,7 +199,6 @@ const Payment = () => {
           text: 'Đã gỡ mã giảm giá, khôi phục giá thanh toán gốc.',
         });
         await refreshVietQR(Number(data.finalPrice), data.bookingCode || bookingCode);
-        fetchActivePromotions();
       }
     } catch {
       setPromoFeedback({ type: 'error', text: 'Không thể gỡ mã giảm giá lúc này.' });
@@ -367,21 +351,26 @@ const Payment = () => {
 
           {/* Thông tin đặt sân */}
           <div
-            className="mb-3 p-3 rounded-4"
-            style={{ background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.08)' }}
+            className="mb-3 p-3.5 rounded-4 shadow-lg"
+            style={{
+              background: 'rgba(11, 17, 30, 0.94)',
+              backdropFilter: 'blur(20px)',
+              WebkitBackdropFilter: 'blur(20px)',
+              border: '1px solid rgba(255, 255, 255, 0.16)',
+            }}
           >
             {bookingCode && (
               <div className="d-flex justify-content-between align-items-center mb-2">
-                <span className="text-muted small">Mã đặt sân</span>
+                <span style={{ color: '#94a3b8', fontSize: '0.84rem', fontWeight: 600 }}>Mã đặt sân</span>
                 <div className="d-flex align-items-center gap-2">
                   <span className="fw-black" style={{ color: '#2ecc71', letterSpacing: 1 }}>
                     {bookingCode}
                   </span>
-                  <button onClick={handleCopy} className="btn btn-sm p-0 text-muted" style={{ lineHeight: 1 }}>
-                    <Copy size={12} />
+                  <button onClick={handleCopy} className="btn btn-sm p-0" style={{ lineHeight: 1, color: '#cbd5e1' }}>
+                    <Copy size={13} />
                   </button>
                   {copied && (
-                    <span className="text-success" style={{ fontSize: '0.7rem' }}>
+                    <span className="text-success" style={{ fontSize: '0.72rem', fontWeight: 700 }}>
                       Đã copy!
                     </span>
                   )}
@@ -389,15 +378,15 @@ const Payment = () => {
               </div>
             )}
             <div className="d-flex justify-content-between align-items-start mb-2">
-              <span className="text-muted small">Sân</span>
+              <span style={{ color: '#94a3b8', fontSize: '0.84rem', fontWeight: 600 }}>Sân</span>
               <span className="text-white fw-bold text-end ms-2" style={{ maxWidth: '65%', wordBreak: 'break-word' }}>
                 {fieldName || '—'}
               </span>
             </div>
             {address && (
               <div className="d-flex justify-content-between align-items-start mb-2">
-                <span className="text-muted small d-flex align-items-center gap-1">
-                  <MapPin size={11} />
+                <span className="d-flex align-items-center gap-1" style={{ color: '#94a3b8', fontSize: '0.84rem', fontWeight: 600 }}>
+                  <MapPin size={12} color="#2ecc71" />
                   Địa chỉ
                 </span>
                 <span className="text-white small text-end ms-2" style={{ maxWidth: '65%', wordBreak: 'break-word' }}>
@@ -406,33 +395,34 @@ const Payment = () => {
               </div>
             )}
             <div className="d-flex justify-content-between align-items-center mb-2">
-              <span className="text-muted small d-flex align-items-center gap-1">
-                <Clock size={11} />
+              <span className="d-flex align-items-center gap-1" style={{ color: '#94a3b8', fontSize: '0.84rem', fontWeight: 600 }}>
+                <Clock size={12} color="#2ecc71" />
                 Thời gian
               </span>
               <span className="text-white fw-bold">{time || '—'}</span>
             </div>
 
-            <hr style={{ borderColor: 'rgba(255,255,255,0.08)', margin: '10px 0' }} />
+            <hr style={{ borderColor: 'rgba(255,255,255,0.12)', margin: '12px 0' }} />
 
-            {/* KHUNG NHẬP & CHỌN MÃ GIẢM GIÁ / VOUCHER TRỰC TIẾP */}
+            {/* KHUNG NHẬP MÃ GIẢM GIÁ / VOUCHER CHUẨN THỰC TẾ (ĐỘ TƯƠNG PHẢN CAO, RÕ NÉT) */}
             <div
-              className="p-2.5 rounded-3 mb-2"
+              className="p-3 rounded-3 mb-2"
               style={{
-                background: 'rgba(46, 204, 113, 0.06)',
-                border: '1px dashed rgba(46, 204, 113, 0.35)',
+                background: '#0f172a',
+                border: '1.5px solid rgba(46, 204, 113, 0.5)',
+                boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.06)',
               }}
             >
               <div className="d-flex align-items-center justify-content-between mb-2">
-                <span className="text-white fw-bold d-flex align-items-center gap-1" style={{ fontSize: '0.8rem' }}>
-                  <Tag size={13} color="#2ecc71" /> Mã giảm giá / Voucher khuyến mãi
+                <span className="fw-bold d-flex align-items-center gap-1.5" style={{ color: '#ffffff', fontSize: '0.86rem' }}>
+                  <Tag size={15} color="#2ecc71" /> Mã giảm giá / Voucher khuyến mãi
                 </span>
                 {appliedPromoCode && (
                   <span
                     className="badge rounded-pill d-inline-flex align-items-center gap-1"
-                    style={{ background: '#2ecc71', color: '#000', fontSize: '0.7rem', fontWeight: 800 }}
+                    style={{ background: '#2ecc71', color: '#052e16', fontSize: '0.72rem', fontWeight: 800 }}
                   >
-                    Đang áp dụng: {appliedPromoCode}
+                    Đã áp mã: {appliedPromoCode}
                   </span>
                 )}
               </div>
@@ -443,15 +433,19 @@ const Payment = () => {
                   value={promoInput}
                   onChange={(e) => setPromoInput(e.target.value.toUpperCase())}
                   onKeyDown={(e) => e.key === 'Enter' && handleApplyPromo()}
-                  placeholder="Nhập mã giảm giá (VD: WELCOME2026)..."
+                  placeholder="Nhập mã giảm giá của bạn..."
                   disabled={applyingPromo}
-                  className="form-control form-control-sm text-white fw-bold"
+                  className="promo-code-input flex-grow-1"
                   style={{
-                    background: 'rgba(0,0,0,0.45)',
-                    border: '1px solid rgba(255,255,255,0.18)',
+                    background: '#060a12',
+                    color: '#ffffff',
+                    border: '1.5px solid rgba(148, 163, 184, 0.4)',
                     borderRadius: 10,
-                    fontSize: '0.82rem',
-                    letterSpacing: 0.5,
+                    padding: '9px 13px',
+                    fontSize: '0.88rem',
+                    fontWeight: 700,
+                    letterSpacing: 0.6,
+                    outline: 'none',
                   }}
                 />
                 {appliedPromoCode && appliedPromoCode === promoInput.trim().toUpperCase() ? (
@@ -461,15 +455,16 @@ const Payment = () => {
                     disabled={applyingPromo}
                     className="btn btn-sm fw-bold d-flex align-items-center gap-1 shrink-0"
                     style={{
-                      background: 'rgba(229,0,42,0.2)',
-                      border: '1px solid #E5002A',
-                      color: '#ff6b81',
+                      background: 'rgba(229,0,42,0.22)',
+                      border: '1.5px solid #E5002A',
+                      color: '#ff8a9b',
                       borderRadius: 10,
-                      fontSize: '0.78rem',
+                      fontSize: '0.82rem',
+                      padding: '0 14px',
                       whiteSpace: 'nowrap',
                     }}
                   >
-                    <X size={13} /> Bỏ mã
+                    <X size={14} /> Bỏ mã
                   </button>
                 ) : (
                   <button
@@ -479,14 +474,16 @@ const Payment = () => {
                     className="btn btn-sm fw-black shrink-0"
                     style={{
                       background: '#2ecc71',
-                      color: '#000',
+                      color: '#052e16',
                       borderRadius: 10,
-                      fontSize: '0.78rem',
-                      padding: '0 14px',
+                      fontSize: '0.84rem',
+                      fontWeight: 800,
+                      padding: '0 18px',
                       whiteSpace: 'nowrap',
+                      boxShadow: '0 4px 12px rgba(46, 204, 113, 0.25)',
                     }}
                   >
-                    {applyingPromo ? 'Đang tính...' : 'Áp dụng'}
+                    {applyingPromo ? 'Đang kiểm tra...' : 'Áp dụng'}
                   </button>
                 )}
               </div>
@@ -494,68 +491,31 @@ const Payment = () => {
               {/* Thông báo kết quả áp mã */}
               {promoFeedback && (
                 <div
-                  className="mt-2 px-2.5 py-1.5 rounded-2 d-flex align-items-center justify-content-between"
+                  className="mt-2.5 px-3 py-2 rounded-2 d-flex align-items-center justify-content-between"
                   style={{
-                    fontSize: '0.74rem',
-                    fontWeight: 600,
+                    fontSize: '0.78rem',
+                    fontWeight: 700,
                     background:
                       promoFeedback.type === 'success'
-                        ? 'rgba(46,204,113,0.16)'
+                        ? 'rgba(46,204,113,0.18)'
                         : promoFeedback.type === 'error'
-                        ? 'rgba(229,0,42,0.16)'
-                        : 'rgba(255,255,255,0.08)',
+                        ? 'rgba(229,0,42,0.2)'
+                        : 'rgba(255,255,255,0.1)',
+                    border:
+                      promoFeedback.type === 'success'
+                        ? '1px solid rgba(46,204,113,0.4)'
+                        : promoFeedback.type === 'error'
+                        ? '1px solid rgba(229,0,42,0.4)'
+                        : '1px solid rgba(255,255,255,0.15)',
                     color:
                       promoFeedback.type === 'success'
-                        ? '#2ecc71'
+                        ? '#4ade80'
                         : promoFeedback.type === 'error'
-                        ? '#ff6b81'
-                        : '#ddd',
+                        ? '#fda4af'
+                        : '#e2e8f0',
                   }}
                 >
                   <span>{promoFeedback.text}</span>
-                </div>
-              )}
-
-              {/* Danh sách các Voucher đang phát hành có thể chọn nhanh 1 chạm */}
-              {activePromotions.length > 0 && (
-                <div className="mt-2 pt-2" style={{ borderTop: '1px solid rgba(255,255,255,0.08)' }}>
-                  <div className="text-muted mb-1.5 d-flex align-items-center gap-1" style={{ fontSize: '0.7rem' }}>
-                    <Sparkles size={11} color="#f1c40f" /> Chọn nhanh Voucher đang phát hành:
-                  </div>
-                  <div className="d-flex flex-wrap gap-1.5">
-                    {activePromotions.slice(0, 5).map((p) => {
-                      const isSelected = appliedPromoCode === p.code;
-                      const remText =
-                        p.usage_limit && Number(p.usage_limit) > 0
-                          ? `Còn ${p.remaining_count ?? Math.max(0, p.usage_limit - (p.used_count || 0))}/${p.usage_limit}`
-                          : 'K.giới hạn';
-                      return (
-                        <button
-                          key={p.id || p.code}
-                          type="button"
-                          disabled={applyingPromo}
-                          onClick={() => {
-                            setPromoInput(p.code);
-                            handleApplyPromo(p.code);
-                          }}
-                          className="btn btn-sm py-1 px-2 text-start"
-                          style={{
-                            borderRadius: 8,
-                            fontSize: '0.68rem',
-                            background: isSelected ? '#2ecc71' : 'rgba(255,255,255,0.07)',
-                            color: isSelected ? '#000' : '#fff',
-                            border: isSelected ? '1px solid #2ecc71' : '1px solid rgba(255,255,255,0.14)',
-                            fontWeight: 700,
-                          }}
-                          title={p.description || p.code}
-                        >
-                          <span className="fw-black">{p.code}</span>{' '}
-                          <span style={{ color: isSelected ? '#000' : '#f1c40f' }}>-{p.discount_percentage}%</span>{' '}
-                          <span style={{ opacity: 0.75, fontSize: '0.62rem' }}>({remText})</span>
-                        </button>
-                      );
-                    })}
-                  </div>
                 </div>
               )}
             </div>
@@ -564,8 +524,8 @@ const Payment = () => {
             {discountAmount > 0 && (
               <>
                 <div className="d-flex justify-content-between align-items-center mb-1">
-                  <span className="text-muted small">Giá thuê sân gốc</span>
-                  <span className="text-muted small text-decoration-line-through">
+                  <span style={{ color: '#94a3b8', fontSize: '0.84rem' }}>Giá thuê sân gốc</span>
+                  <span className="text-decoration-line-through" style={{ color: '#94a3b8', fontSize: '0.84rem' }}>
                     {Number(originalPrice).toLocaleString('vi-VN')}đ
                   </span>
                 </div>
@@ -580,9 +540,9 @@ const Payment = () => {
               </>
             )}
 
-            <div className="d-flex justify-content-between align-items-center mt-1">
-              <span className="text-muted fw-bold small">TỔNG THANH TOÁN</span>
-              <span className="fw-black" style={{ color: '#2ecc71', fontSize: '1.25rem' }}>
+            <div className="d-flex justify-content-between align-items-center mt-2 pt-1">
+              <span className="fw-bold" style={{ color: '#cbd5e1', fontSize: '0.88rem' }}>TỔNG THANH TOÁN</span>
+              <span className="fw-black" style={{ color: '#2ecc71', fontSize: '1.3rem' }}>
                 {priceDisplay}
               </span>
             </div>
@@ -696,26 +656,31 @@ const Payment = () => {
           <div className="d-flex flex-column gap-2">
             <button
               onClick={handleCancel}
-              className="btn btn-outline-secondary py-2 fw-semibold"
-              style={{ borderRadius: 30 }}
+              className="btn py-2.5 fw-bold"
+              style={{
+                borderRadius: 30,
+                background: 'rgba(15, 23, 42, 0.85)',
+                border: '1px solid rgba(255, 255, 255, 0.25)',
+                color: '#f1f5f9',
+              }}
             >
               Hủy giao dịch
             </button>
-
-            {/* [DEV ONLY] Nút giả lập — CHỈ hiện khi development */}
-            {import.meta.env.DEV && bookingCode && (
-              <button
-                onClick={() => fetch(`${API_BASE_URL}/api/payment/simulate-webhook/${bookingCode}`, { method: 'POST' })}
-                className="btn py-1 fw-semibold"
-                style={{ borderRadius: 30, fontSize: '0.7rem', opacity: 0.45, border: '1px dashed #555', color: '#888' }}
-              >
-                [DEV] Giả lập ngân hàng "Ting Ting" — {bookingCode} ({Number(finalAmount || 0).toLocaleString('vi-VN')}đ)
-              </button>
-            )}
           </div>
         </div>
       </div>
-      <style>{`@keyframes spin { to { transform: rotate(360deg); } }`}</style>
+      <style>{`
+        @keyframes spin { to { transform: rotate(360deg); } }
+        .promo-code-input::placeholder {
+          color: #94a3b8 !important;
+          opacity: 1 !important;
+          font-weight: 500;
+        }
+        .promo-code-input:focus {
+          border-color: #2ecc71 !important;
+          box-shadow: 0 0 0 3px rgba(46, 204, 113, 0.2) !important;
+        }
+      `}</style>
     </div>
   );
 };
