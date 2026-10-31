@@ -101,6 +101,7 @@ class ChatRequest(BaseModel):
     message: str = Field(..., description="Nội dung tin nhắn tiếng Việt của khách hàng")
     session_id: Optional[str] = Field("default_session", description="Mã phiên hội thoại để duy trì ngữ cảnh")
     user_id: Optional[int] = Field(None, description="ID người dùng đã đăng nhập")
+    userId: Optional[int] = Field(None, description="Alias ID người dùng đã đăng nhập")
     user_role: Optional[str] = Field("user", description="Quyền người dùng: user, staff, admin")
 
 class ConfirmHoldRequest(BaseModel):
@@ -143,13 +144,13 @@ def read_root():
         "docs": "/docs"
     }
 
-@app.post("/api/ai/chat", summary="Giao tiếp với Trợ lý Đặt sân Thông minh SPORTY AI (Ollama Local LLM)")
+@app.post("/api/ai/chat", summary="Giao tiếp với Trợ lý Đặt sân Thông minh SPORTY AI (Yêu cầu đăng nhập)")
 async def chat(request: ChatRequest, authorization: Optional[str] = Header(None)):
     """
-    Tiếp nhận câu thoại tiếng Việt tự nhiên của người dùng, phân tích NLU,
+    Tiếp nhận câu thoại tiếng Việt tự nhiên của người dùng đã đăng nhập, phân tích NLU,
     hỏi lại nếu thiếu thông tin, kiểm soát JSON Schema và yêu cầu xác nhận trước khi giữ chỗ.
     """
-    user_id = request.user_id
+    user_id = request.user_id or request.userId
     user_role = request.user_role
     if authorization and authorization.startswith("Bearer "):
         token = authorization[7:]
@@ -157,6 +158,12 @@ async def chat(request: ChatRequest, authorization: Optional[str] = Header(None)
         if decoded:
             user_id = decoded.get("userId") or decoded.get("id") or user_id
             user_role = decoded.get("role") or user_role
+
+    if not user_id:
+        raise HTTPException(
+            status_code=401,
+            detail="UNAUTHORIZED: Bạn cần đăng nhập vào hệ thống SPORTY để sử dụng Trợ lý AI Chatbot!"
+        )
 
     return await booking_agent.chat(
         user_message=request.message,
