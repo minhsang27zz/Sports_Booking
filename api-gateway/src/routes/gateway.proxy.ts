@@ -96,6 +96,7 @@ export function gatewayProxyDispatcher(req: Request, res: Response, next: NextFu
     path.startsWith('/api/bookings') ||
     path.startsWith('/api/auth/bookings') ||
     path.startsWith('/api/admin/bookings') ||
+    path.startsWith('/api/fields/availability') ||
     path.includes('/booked-slots') ||
     path.startsWith('/api/booking-holds') ||
     path.startsWith('/api/pricing') ||

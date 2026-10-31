@@ -247,6 +247,43 @@ export class BookingsService {
   }
 
   /**
+   * Tổng hợp trạng thái trống / đã có lịch / hết sân của các sân theo ngày (FieldList.jsx)
+   */
+  async getFieldsAvailabilityByDate(date?: string) {
+    const targetDate = date || new Date().toISOString().slice(0, 10);
+    const rows = await executeQuery(`
+      SELECT field_id, COUNT(*) as booked_count
+      FROM bookings
+      WHERE booking_date = @date
+        AND booking_status NOT IN (N'Đã huỷ', 'cancelled', N'Hết hạn')
+      GROUP BY field_id
+    `, {
+      date: { type: sql.Date, value: targetDate },
+    });
+
+    const totalSlotsPerDay = 16; // 07:00 - 22:00
+    const data = rows.map((r: any) => {
+      const bookedCount = Number(r.booked_count || 0);
+      const availableCount = Math.max(0, totalSlotsPerDay - bookedCount);
+      const status =
+        bookedCount >= totalSlotsPerDay ? 'Hết sân' : bookedCount > 0 ? 'Đã có lịch' : 'Còn sân';
+      return {
+        fieldId: Number(r.field_id),
+        bookedCount,
+        availableCount,
+        totalSlots: totalSlotsPerDay,
+        status,
+      };
+    });
+
+    return {
+      success: true,
+      date: targetDate,
+      data,
+    };
+  }
+
+  /**
    * Lấy danh sách các khung giờ đã được đặt của sân theo ngày (phục vụ BookingModal.jsx)
    * Trả về định dạng { success: true, bookedSlots: ['08:00', '18:00', ...] }
    */

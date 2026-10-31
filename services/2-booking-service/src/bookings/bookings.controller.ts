@@ -30,6 +30,12 @@ export class BookingsController {
     return this.bookingsService.confirmBooking(body);
   }
 
+  @Get('fields/availability')
+  @ApiOperation({ summary: 'Tổng hợp trạng thái trống/đã đặt của toàn bộ sân theo ngày (FieldList.jsx)' })
+  async getFieldsAvailability(@Query('date') date: string) {
+    return this.bookingsService.getFieldsAvailabilityByDate(date);
+  }
+
   @Get('fields/:id/booked-slots')
   @ApiOperation({ summary: 'Lấy các khung giờ đã được đặt của sân theo ngày (BookingModal.jsx)' })
   @ApiResponse({ status: 200, description: 'Trả về { success: true, bookedSlots: [...] }' })

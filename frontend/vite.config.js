@@ -65,6 +65,11 @@ export default defineConfig({
         changeOrigin: true,
         secure: false,
       },
+      '/api/fields/availability': {
+        target: 'http://127.0.0.1:5002',
+        changeOrigin: true,
+        secure: false,
+      },
       '^/api/fields/.*/booked-slots': {
         target: 'http://127.0.0.1:5002',
         changeOrigin: true,
