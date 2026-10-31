@@ -519,6 +519,20 @@ label {
   scroll-behavior: smooth;
 }
 
+/* Prevent Tailwind .collapse utility from hiding Bootstrap .navbar-collapse */
+.navbar-collapse.collapse {
+  visibility: visible !important;
+}
+.navbar-collapse.collapse:not(.show) {
+  display: none;
+}
+@media (min-width: 992px) {
+  .navbar-expand-lg .navbar-collapse {
+    display: flex !important;
+    visibility: visible !important;
+  }
+}
+
 /* Sleek custom scrollbars */
 ::-webkit-scrollbar {
   width: 6px;
