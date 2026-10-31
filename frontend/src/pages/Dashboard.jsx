@@ -27,6 +27,7 @@ import {
   Megaphone,
   AlertTriangle,
   Swords,
+  Bot,
 } from 'lucide-react';
 import AdminLayout from '../components/Admin/AdminLayout';
 import { ComposedChart, Bar, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
@@ -39,6 +40,7 @@ import TabReports from '../components/Admin/TabReports';
 import TabMarketing from '../components/Admin/TabMarketing';
 import TabFacilityAlerts from '../components/Admin/TabFacilityAlerts';
 import TabDynamicPricing from '../components/Admin/TabDynamicPricing';
+import TabAIAgentConfig from '../components/Admin/TabAIAgentConfig';
 import TabQRScanner from '../components/Admin/TabQRScanner';
 import TabMatchmakingAdmin from '../components/Admin/TabMatchmakingAdmin';
 import ProfileModal from '../components/Admin/ProfileModal';
@@ -175,6 +177,7 @@ const NAV_GROUPS = [
   {
     group: 'TRÍ TUỆ NHÂN TẠO (AI HUB)',
     items: [
+      { id: 'ai-agent-config', label: 'Cấu hình & Quản lý AI', icon: Bot, isAIHub: true },
       { id: 'dynamic-pricing', label: 'Dự báo & Định giá AI', icon: TrendingUp },
       { id: 'marketing', label: 'Auto Marketing AI', icon: Megaphone },
       { id: 'facility-alerts', label: 'Cảnh báo Cơ sở NLP', icon: AlertTriangle },
@@ -470,6 +473,11 @@ export default function Dashboard() {
                       {item.isNew && (
                         <span className="ml-auto text-[9px] bg-emerald-500 text-slate-950 font-extrabold px-1.5 py-0.5 rounded">
                           B1
+                        </span>
+                      )}
+                      {item.isAIHub && (
+                        <span className="ml-auto text-[9px] bg-purple-500/25 text-purple-300 border border-purple-500/40 font-extrabold px-1.5 py-0.5 rounded">
+                          LLM
                         </span>
                       )}
                     </button>
@@ -1079,6 +1087,7 @@ export default function Dashboard() {
             {tab === 'marketing' && <TabMarketing />}
             {tab === 'facility-alerts' && <TabFacilityAlerts />}
             {tab === 'dynamic-pricing' && <TabDynamicPricing />}
+            {tab === 'ai-agent-config' && <TabAIAgentConfig />}
             {tab === 'qr-scanner' && <TabQRScanner />}
             {tab.startsWith('report-') && (
               <TabReports currentSubTab={tab.replace('report-', '')} branches={branches} fields={fields} />
