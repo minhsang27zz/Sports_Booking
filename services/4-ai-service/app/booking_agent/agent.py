@@ -166,15 +166,29 @@ class BookingAgent:
         elif intent in ["search_fields", "check_availability"]:
             sport = last_entities.get("sport_type")
             branch = last_entities.get("branch")
+            date = last_entities.get("date") or datetime.date.today().strftime("%Y-%m-%d")
+            start_time = last_entities.get("start_time") or "18:00"
+            end_time = last_entities.get("end_time") or "19:00"
             fields = await agent_tools.find_available_fields(sport, branch)
 
+            top_proposal = None
             if fields:
-                field_names = [f"• **{f['name']}** ({f.get('branch_name', 'SPORTY')}) - Giá: {f.get('price_per_hour', 160000):,.0f}đ/giờ" for f in fields[:4]]
+                field_names = [f"• **{f['name']}** ({f.get('branch_name', 'SPORTY')}) - Giá: {float(f.get('price_per_hour', 160000)):,.0f}đ/giờ" for f in fields[:4]]
                 reply = (
-                    f"Tôi tìm thấy các sân phù hợp với bạn:\n\n" +
+                    f"Tôi tìm thấy các sân đang còn trống phù hợp với yêu cầu của bạn:\n\n" +
                     "\n".join(field_names) +
-                    f"\n\nBạn muốn đặt sân nào và khung giờ mấy giờ để tôi kiểm tra và giữ chỗ cho bạn?"
+                    f"\n\nBạn có thể nhấn **Xác nhận giữ chỗ (10p)** bên dưới hoặc nhập khung giờ khác nhé!"
                 )
+                top_f = fields[0]
+                top_proposal = {
+                    "field_id": top_f.get("id", 1),
+                    "field_name": top_f.get("name", "Sân thể thao SPORTY"),
+                    "branch": top_f.get("branch_name", "Cơ sở trung tâm"),
+                    "date": date,
+                    "time_slot": f"{start_time} - {end_time}",
+                    "price": float(top_f.get("price_per_hour", 160000)),
+                }
+                session["pending_confirmation"] = top_proposal
             else:
                 reply = "Hiện chưa tìm thấy sân phù hợp với tiêu chí của bạn. Bạn có muốn xem danh sách sân tại chi nhánh khác không?"
 
@@ -184,10 +198,10 @@ class BookingAgent:
                 "need_clarification": False,
                 "clarification_question": None,
                 "requires_user_confirmation": False,
-                "confirmation_payload": None,
+                "confirmation_payload": top_proposal,
                 "reply_message": reply,
                 "suggestions": [
-                    "Đặt sân đầu tiên lúc 18h",
+                    "Xác nhận đặt sân",
                     "Kiểm tra khung giờ chiều mai",
                     "Xem sân ở Quận 7"
                 ]

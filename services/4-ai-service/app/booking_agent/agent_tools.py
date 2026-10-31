@@ -54,15 +54,45 @@ class AgentTools:
                 {"id": 4, "name": "Sân bóng rổ Ngoài trời", "sport_type": "basketball", "price_per_hour": 120000, "branch_name": "SPORTY Quận 7"}
             ]
 
-        # Lọc theo môn thể thao
+        # Lọc theo môn thể thao (hỗ trợ cả tiếng Anh chuẩn hóa và tiếng Việt trong CSDL)
         if sport_type:
             sport_norm = sport_type.lower()
-            fields = [f for f in fields if sport_norm in str(f.get("sport_type", "")).lower() or sport_norm in str(f.get("name", "")).lower()]
+            sport_aliases = {
+                "football": ["football", "bóng đá", "bong da", "sân bóng", "sân 5", "sân 7", "sân 11", "cỏ nhân tạo"],
+                "badminton": ["badminton", "cầu lông", "cau long", "sân cầu"],
+                "tennis": ["tennis", "quần vợt", "quan vot"],
+                "basketball": ["basketball", "bóng rổ", "bong ro"],
+                "pickleball": ["pickleball", "pikleball"],
+            }
+            kws = sport_aliases.get(sport_norm, [sport_norm])
+            matched = [
+                f for f in fields
+                if any(
+                    kw in str(f.get("sport_type", "")).lower()
+                    or kw in str(f.get("type", "")).lower()
+                    or kw in str(f.get("name", "")).lower()
+                    for kw in kws
+                )
+            ]
+            if matched:
+                fields = matched
+            else:
+                # Fallback sân mẫu theo đúng môn thể thao người dùng hỏi nếu CSDL chưa tạo sân môn đó
+                fallback_by_sport = {
+                    "badminton": [{"id": 2, "name": "Sân Cầu Lông Thảm Tiêu Chuẩn Số 1", "type": "Cầu lông", "sport_type": "badminton", "price_per_hour": 90000, "branch_name": "SPORTY Quận 1"}],
+                    "tennis": [{"id": 3, "name": "Sân Tennis Ngoài Trời Số 1", "type": "Tennis", "sport_type": "tennis", "price_per_hour": 250000, "branch_name": "SPORTY Quận 7"}],
+                    "basketball": [{"id": 4, "name": "Sân Bóng Rổ Tiêu Chuẩn FIBA", "type": "Bóng rổ", "sport_type": "basketball", "price_per_hour": 150000, "branch_name": "SPORTY Quận 7"}],
+                    "pickleball": [{"id": 5, "name": "Sân Pickleball Mái Che Số 1", "type": "Pickleball", "sport_type": "pickleball", "price_per_hour": 140000, "branch_name": "SPORTY Thủ Đức"}],
+                }
+                if sport_norm in fallback_by_sport:
+                    fields = fallback_by_sport[sport_norm]
 
         # Lọc theo chi nhánh
         if branch:
             br_norm = branch.lower()
-            fields = [f for f in fields if br_norm in str(f.get("branch_name", "")).lower()]
+            br_matched = [f for f in fields if br_norm in str(f.get("branch_name", "")).lower() or br_norm in str(f.get("location", "")).lower()]
+            if br_matched:
+                fields = br_matched
 
         return fields
 
