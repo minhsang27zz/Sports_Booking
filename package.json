@@ -5,7 +5,6 @@
   "scripts": {
     "start": "node run.mjs",
     "dev": "node run.mjs",
-    "train:ai": "py train_ai.py",
-    "test:phase9": "node scripts/test_phase9_extensions.mjs"
+    "train:ai": "py train_ai.py"
   }
 }

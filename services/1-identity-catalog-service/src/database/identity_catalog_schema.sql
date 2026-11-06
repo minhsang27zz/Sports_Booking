@@ -112,6 +112,12 @@ IF NOT EXISTS (SELECT 1 FROM sys.columns WHERE object_id=OBJECT_ID('users') AND 
     ALTER TABLE users ADD fair_play INT DEFAULT 100;
 IF NOT EXISTS (SELECT 1 FROM sys.columns WHERE object_id=OBJECT_ID('users') AND name='fair_play_score')
     ALTER TABLE users ADD fair_play_score DECIMAL(5,2) DEFAULT 100.0;
+IF NOT EXISTS (SELECT 1 FROM sys.columns WHERE object_id=OBJECT_ID('users') AND name='elo_rating')
+    ALTER TABLE users ADD elo_rating INT DEFAULT 1200;
+IF NOT EXISTS (SELECT 1 FROM sys.columns WHERE object_id=OBJECT_ID('users') AND name='lat')
+    ALTER TABLE users ADD lat FLOAT NULL;
+IF NOT EXISTS (SELECT 1 FROM sys.columns WHERE object_id=OBJECT_ID('users') AND name='lng')
+    ALTER TABLE users ADD lng FLOAT NULL;
 GO
 
 -- 4. Fields Table (Sân thể thao)
@@ -170,6 +176,11 @@ BEGIN
         skill_level NVARCHAR(50) DEFAULT 'intermediate', -- beginner, intermediate, advanced
         required_players INT DEFAULT 1,
         current_players INT DEFAULT 1,
+        total_court_price DECIMAL(10,2) DEFAULT 0,
+        split_price_per_player DECIMAL(10,2) DEFAULT 0,
+        target_elo INT DEFAULT 1200,
+        lat FLOAT NULL,
+        lng FLOAT NULL,
         status NVARCHAR(30) DEFAULT 'open' CHECK (status IN ('open', 'matched', 'closed', 'cancelled')),
         contact_phone NVARCHAR(20) NULL,
         description NVARCHAR(MAX) NULL,
@@ -181,6 +192,24 @@ BEGIN
     );
     CREATE INDEX IX_matchmaking_sport ON matchmaking_posts(sport_type);
     CREATE INDEX IX_matchmaking_date ON matchmaking_posts(match_date);
+END
+GO
+
+-- 7. Matchmaking Participants Table (Thành viên tham gia ghép đội)
+IF NOT EXISTS (SELECT * FROM sys.objects WHERE object_id = OBJECT_ID(N'[dbo].[matchmaking_participants]') AND type in (N'U'))
+BEGIN
+    CREATE TABLE matchmaking_participants (
+        id INT IDENTITY(1,1) PRIMARY KEY,
+        post_id INT NOT NULL,
+        user_id INT NOT NULL,
+        joined_at DATETIME2 DEFAULT GETDATE(),
+        payment_status NVARCHAR(30) DEFAULT 'unpaid' CHECK (payment_status IN ('unpaid', 'paid', 'refunded')),
+        split_amount DECIMAL(10,2) DEFAULT 0,
+        FOREIGN KEY (post_id) REFERENCES matchmaking_posts(id) ON DELETE CASCADE,
+        FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+    );
+    CREATE INDEX IX_matchmaking_participants_post ON matchmaking_participants(post_id);
+    CREATE INDEX IX_matchmaking_participants_user ON matchmaking_participants(user_id);
 END
 GO
 
