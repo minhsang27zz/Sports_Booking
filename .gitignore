@@ -102,17 +102,6 @@ lerna-debug.log*
 *.dump
 *.sql.gz
 
-# Các script thao tác DB / mật khẩu cục bộ không đưa lên Internet
-backend/update_passwords.js
-backend/reset_db.js
-backend/check_db.js
-backend/query_db.js
-backend/fix_and_seed.js
-backend/seed_bookings.js
-backend/update_schema.js
-backend/migrate_staff.js
-backend/src/fix_constraint.js
-backend/src/migrate_payment.js
 
 # ==========================================
 # 7. FILE TẠM, CACHE & AI IDE AGENTS
