@@ -4,7 +4,16 @@ import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { initDatabase } from './database/ormconfig';
 import { runSeedData } from './database/seed';
 import * as dotenv from 'dotenv';
-dotenv.config();
+import * as path from 'path';
+import * as fs from 'fs';
+
+// Nạp cấu hình từ .env của service
+const localEnvPath = path.resolve(__dirname, '../.env');
+if (fs.existsSync(localEnvPath)) {
+  dotenv.config({ path: localEnvPath, override: true });
+} else {
+  dotenv.config();
+}
 
 async function bootstrap() {
   console.log('-----------------------------------------------------------------');
@@ -58,7 +67,7 @@ async function bootstrap() {
     customSiteTitle: 'SPORTY Identity & Catalog Service Docs',
   });
 
-  const port = process.env.PORT || process.env.IDENTITY_SERVICE_PORT || 5001;
+  const port = process.env.IDENTITY_SERVICE_PORT || (process.env.PORT && process.env.PORT !== '5000' ? process.env.PORT : 5001);
   await app.listen(port);
   console.log('=================================================================');
   console.log(`🚀 [IdentityCatalogService] Đang lắng nghe trên cổng: http://localhost:${port}`);

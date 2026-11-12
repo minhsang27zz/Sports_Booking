@@ -12,6 +12,7 @@
   --text-main: #ffffff;
   --text-muted: rgba(255, 255, 255, 0.6);
   --bg-app: var(--dark-base);
+  --bs-border-color: rgba(255, 255, 255, 0.08);
 }
 
 /* Light Mode Variables */
@@ -23,6 +24,7 @@
   --text-main: #212529;
   --text-muted: #6c757d;
   --bg-app: #f0f2f5;
+  --bs-border-color: rgba(0, 0, 0, 0.1);
 }
 
 html,
@@ -515,4 +517,34 @@ label {
 .touch-scroll {
   -webkit-overflow-scrolling: touch;
   scroll-behavior: smooth;
+}
+
+/* Prevent Tailwind .collapse utility from hiding Bootstrap .navbar-collapse */
+.navbar-collapse.collapse {
+  visibility: visible !important;
+}
+.navbar-collapse.collapse:not(.show) {
+  display: none;
+}
+@media (min-width: 992px) {
+  .navbar-expand-lg .navbar-collapse {
+    display: flex !important;
+    visibility: visible !important;
+  }
+}
+
+/* Sleek custom scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: rgba(0, 0, 0, 0.2);
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.15);
+  border-radius: 4px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(46, 204, 113, 0.4);
 }

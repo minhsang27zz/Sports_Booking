@@ -37,8 +37,12 @@ export function setupSwagger(app: INestApplication) {
     .addTag('Admin - Reports', 'Báo cáo doanh thu, lượt đặt, hiệu suất (Booking Service)')
     .addTag('Payment & Webhook', 'Thanh toán tự động VietQR, SePay Webhook (Payment Service)')
     .addTag('Payment Reconciliation', 'Đối soát tài chính giao dịch ngân hàng (Payment Service)')
+    .addTag('Matchmaking & Split Bill', 'Ghép đội thông minh theo ELO & Haversine, chia tiền sân tự động (B1)')
     .addTag('AI - Booking Assistant', 'Trợ lý AI Đặt sân Thông minh cục bộ Ollama (AI Service)')
+    .addTag('AI - Speech-to-Text', 'Nhận diện giọng nói tiếng Việt cục bộ Whisper & Đặt sân bằng giọng nói (B2)')
+    .addTag('AI - Auto Marketing', 'Tự động đề xuất Voucher giờ thấp điểm & Soạn nội dung tiếp thị bằng LLM chờ duyệt (B2)')
     .addTag('AI - Demand & Dynamic Pricing', 'Dự báo Nhu cầu & Định giá Động (AI Service)')
+    .addTag('AI - Review Sentiment & Alerts', 'Phân loại sắc thái đánh giá, trích xuất 3 khía cạnh cơ sở hạ tầng & Cảnh báo đỏ (B3)')
     .build();
 
   const document = SwaggerModule.createDocument(app, config);

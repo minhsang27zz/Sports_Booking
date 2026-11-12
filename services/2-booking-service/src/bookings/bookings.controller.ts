@@ -1,6 +1,7 @@
 import { Controller, Get, Post, Delete, Body, Param, Query, HttpCode } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiResponse } from '@nestjs/swagger';
 import { BookingsService } from './bookings.service';
+import { BookingHoldsService } from '../booking-holds/booking-holds.service';
 import { PaymentEventConsumer } from '../messaging/payment-event.consumer';
 
 @ApiTags('Bookings')
@@ -8,8 +9,18 @@ import { PaymentEventConsumer } from '../messaging/payment-event.consumer';
 export class BookingsController {
   constructor(
     private readonly bookingsService: BookingsService,
+    private readonly bookingHoldsService: BookingHoldsService,
     private readonly paymentEventConsumer: PaymentEventConsumer,
   ) {}
+
+  @Post('booking/holds')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'Giữ sân tạm thời trong 5-10 phút chống đặt trùng (/api/booking/holds)' })
+  @ApiResponse({ status: 200, description: 'Giữ sân thành công, trả về holdToken và expiresAt' })
+  @ApiResponse({ status: 409, description: 'Khung giờ này đang có người khác giữ hoặc đã đặt' })
+  async holdSlotBooking(@Body() body: any) {
+    return this.bookingHoldsService.holdSlot(body);
+  }
 
   @Post('booking/confirm')
   @HttpCode(200)
@@ -17,6 +28,12 @@ export class BookingsController {
   @ApiResponse({ status: 200, description: 'Tạo đơn thành công, trả về { success: true, bookingId, bookingCode }' })
   async confirmBooking(@Body() body: any) {
     return this.bookingsService.confirmBooking(body);
+  }
+
+  @Get('fields/availability')
+  @ApiOperation({ summary: 'Tổng hợp trạng thái trống/đã đặt của toàn bộ sân theo ngày (FieldList.jsx)' })
+  async getFieldsAvailability(@Query('date') date: string) {
+    return this.bookingsService.getFieldsAvailabilityByDate(date);
   }
 
   @Get('fields/:id/booked-slots')
@@ -45,6 +62,20 @@ export class BookingsController {
   @ApiResponse({ status: 200, description: 'Trả về { success: true, payment_status, ... }' })
   async getPaymentStatus(@Param('id') id: string) {
     return this.bookingsService.getPaymentStatus(parseInt(id, 10));
+  }
+
+  @Post('bookings/:id/apply-promotion')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'Áp dụng mã giảm giá trực tiếp tại trang Thanh toán giao dịch (Payment.jsx)' })
+  async applyPromotionToBooking(@Param('id') id: string, @Body() body: { code: string }) {
+    return this.bookingsService.applyPromotionToBooking(parseInt(id, 10), body?.code);
+  }
+
+  @Post('bookings/:id/remove-promotion')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'Gỡ mã giảm giá khỏi đơn đặt sân tại trang Thanh toán giao dịch (Payment.jsx)' })
+  async removePromotionFromBooking(@Param('id') id: string) {
+    return this.bookingsService.removePromotionFromBooking(parseInt(id, 10));
   }
 
   @Post('payment/cancel-booking/:id')

@@ -96,7 +96,7 @@ class DynamicPricingRuleEngine:
         applied_rule_name = "Áp dụng giá niêm yết tiêu chuẩn"
         reason = "Khung giờ và điều kiện bình thường, giữ nguyên giá tiêu chuẩn."
 
-        # RULE 1: Sân ngoài trời bị mưa to -> Ưu tiên giảm giá mạnh kích cầu
+        # RULE 1: Sân ngoài trời bị mưa to -> Ưu tiên 1: giảm giá mạnh kích cầu
         if is_raining and not is_indoor:
             applied_rule_id = "RULE_1_BAD_WEATHER"
             applied_rule_name = "Giảm giá kích cầu ngày mưa (Sân ngoài trời)"
@@ -104,7 +104,7 @@ class DynamicPricingRuleEngine:
             factor_demand = 0.95
             reason = f"Trời mưa ({weather_data.get('weather_description', 'mưa')}) đối với sân ngoài trời. Tự động giảm giá 30% để hỗ trợ và thu hút khách hàng."
 
-        # RULE 2: Khung giờ cao điểm (17h - 21h) có nhu cầu vượt trội
+        # RULE 2: Khung giờ cao điểm (17h - 21h) -> Ưu tiên 2: phụ thu giờ vàng
         elif 17 <= slot_hour <= 21 and demand_level in ["peak", "high"]:
             applied_rule_id = "RULE_2_PEAK_HOUR"
             applied_rule_name = "Phụ thu khung giờ cao điểm vàng (17h-21h)"
@@ -112,27 +112,27 @@ class DynamicPricingRuleEngine:
             factor_demand = 1.05
             reason = f"Khung giờ cao điểm ({slot_hour}h00) với tỷ lệ lấp đầy dự báo {forecast['occupancy_percent']}. Áp dụng mức giá giờ vàng (+10%)."
 
-        # RULE 5: Trời mưa nhưng sân trong nhà (cầu lông, bóng rổ)
-        elif is_raining and is_indoor and demand_level in ["peak", "high", "medium"]:
-            applied_rule_id = "RULE_5_INDOOR_RAINY"
-            applied_rule_name = "Tăng nhẹ sân trong nhà khi trời mưa"
-            factor_weather = 1.08 # Tăng 8%
-            factor_demand = 1.05
-            reason = "Thời tiết mưa ngoài trời khiến nhu cầu sân thể thao trong nhà tăng cao. Áp dụng mức điều chỉnh ưu tiên (+8%)."
-
-        # RULE 3: Cuối tuần có nhu cầu cao
+        # RULE 3: Cuối tuần có nhu cầu cao -> Ưu tiên 3: điều chỉnh theo nhu cầu ngày cuối tuần
         elif is_weekend and demand_level in ["peak", "high"]:
             applied_rule_id = "RULE_3_WEEKEND_DEMAND"
             applied_rule_name = "Điều chỉnh theo nhu cầu ngày cuối tuần"
             factor_peak = 1.08 # Tăng 8%
             reason = f"Ngày cuối tuần ({'Thứ Bảy' if dow == 5 else 'Chủ Nhật'}) có lượng đặt chỗ đông. Điều chỉnh nhẹ +8% theo cơ chế thị trường."
 
-        # RULE 4: Giờ thấp điểm (9h - 15h) giữa tuần vắng khách -> Giảm giá để tăng tỷ lệ lấp đầy
+        # RULE 4: Giờ thấp điểm (9h - 15h) giữa tuần vắng khách -> Ưu tiên 4: giảm giá tăng tỷ lệ lấp đầy
         elif (9 <= slot_hour <= 15 or demand_level in ["low", "very_low"]) and not is_weekend:
             applied_rule_id = "RULE_4_LOW_OCCUPANCY"
             applied_rule_name = "Giảm giá giờ thấp điểm tăng tỷ lệ lấp đầy"
             factor_demand = 0.75 # Giảm 25%
             reason = f"Khung giờ thấp điểm ({slot_hour}h00 ngày trong tuần), tỷ lệ lấp đầy dự báo thấp ({forecast['occupancy_percent']}). Giảm 25% giá thuê để kích cầu lấp đầy sân."
+
+        # RULE 5: Trời mưa nhưng sân trong nhà -> Ưu tiên 5: tăng nhẹ sân trong nhà khi trời mưa
+        elif is_raining and is_indoor and demand_level in ["peak", "high", "medium"]:
+            applied_rule_id = "RULE_5_INDOOR_RAINY"
+            applied_rule_name = "Tăng nhẹ sân trong nhà khi trời mưa"
+            factor_weather = 1.08 # Tăng 8%
+            factor_demand = 1.05
+            reason = "Thời tiết mưa ngoài trời khiến nhu cầu sân thể thao trong nhà tăng cao. Áp dụng mức điều chỉnh ưu tiên (+8%)."
 
         # 4. Tính toán giá gợi ý chưa qua clamp
         combined_factor = factor_demand * factor_weather * factor_peak

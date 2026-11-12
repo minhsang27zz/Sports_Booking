@@ -1,6 +1,7 @@
 import axios from 'axios';
+import { API_BASE_URL } from '../utils/apiConfig';
 
-const BASE_URL = import.meta.env?.VITE_API_BASE_URL || 'http://localhost:5000';
+const BASE_URL = API_BASE_URL;
 
 /**
  * Axios Client tập trung kết nối ngầm tới API Gateway (Cổng 5000)

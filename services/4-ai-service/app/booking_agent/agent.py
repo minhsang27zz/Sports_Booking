@@ -26,38 +26,66 @@ class BookingAgent:
     ) -> Dict[str, Any]:
         session = _SESSION_STATES.setdefault(session_id, {
             "pending_confirmation": None,
-            "last_entities": {}
+            "pending_intent": None,
+            "last_entities": {},
+            "history": []
         })
 
         # -------------------------------------------------------------
-        # BƯỚC 1: TRÍCH XUẤT THỰC THỂ & Ý ĐỊNH (HYBRID NLU)
+        # BƯỚC 1: TRÍCH XUẤT THỰC THỂ & KẾ THỪA NGỮ CẢNH ĐA LƯỢT (MULTI-TURN CONTEXT)
         # -------------------------------------------------------------
-        # Phân tích bằng Rule-based & Regex NLU
         nlu_result = VietnameseBookingNLU.extract_entities_rule_based(user_message)
         intent = nlu_result["intent"]
         entities = nlu_result["entities"]
 
-        # Cập nhật thông tin tích lũy từ phiên trước nếu người dùng bổ sung
+        # Cập nhật thông tin tích lũy từ phiên trước nếu người dùng bổ sung ở lượt sau
         last_entities = session.get("last_entities", {})
+        has_new_entity = False
         for k, v in entities.items():
             if v is not None:
                 last_entities[k] = v
+                has_new_entity = True
         session["last_entities"] = last_entities
 
-        # Nếu Ollama trực tuyến, thử làm giàu phản hồi tự nhiên qua LLM
+        # Nếu lượt trước đang hỏi làm rõ (pending_intent) và lượt này khách trả lời bổ sung thông tin
+        if intent == "general_inquiry" and has_new_entity:
+            if session.get("pending_intent"):
+                intent = session["pending_intent"]
+            elif last_entities.get("sport_type") and last_entities.get("start_time"):
+                intent = "hold_slot"
+            elif last_entities.get("sport_type") or last_entities.get("branch"):
+                intent = "search_fields"
+
+        # Kiểm tra lại điều kiện thiếu thông tin dựa trên BỘ THỰC THỂ ĐÃ HỢP NHẤT (last_entities)
+        need_clarification = nlu_result["need_clarification"]
+        clarification_question = nlu_result["clarification_question"]
+
+        if intent == "hold_slot":
+            missing = []
+            if not last_entities.get("sport_type"):
+                missing.append("môn thể thao")
+            if not last_entities.get("date") and not last_entities.get("start_time"):
+                missing.append("thời gian (ngày giờ)")
+            if not missing:
+                need_clarification = False
+                clarification_question = None
+            else:
+                need_clarification = True
+                if len(missing) == 1 and "môn thể thao" in missing[0]:
+                    clarification_question = "Bạn muốn đặt sân cho môn thể thao nào ạ? (SPORTY có sân Bóng đá, Cầu lông, Tennis và Bóng rổ)."
+                elif len(missing) == 1 and "thời gian" in missing[0]:
+                    clarification_question = f"Bạn dự định đặt sân {last_entities.get('sport_type')} vào ngày nào và khung giờ mấy giờ ạ? (Ví dụ: 18h tối nay)."
+                else:
+                    clarification_question = "Để hỗ trợ bạn đặt sân nhanh nhất, vui lòng cho biết môn thể thao và thời gian dự kiến chơi nhé!"
+        elif intent in ["search_fields", "check_availability"]:
+            if last_entities.get("sport_type") or last_entities.get("branch"):
+                need_clarification = False
+                clarification_question = None
+
+        # Ghi nhớ pending_intent nếu vẫn còn thiếu thông tin
+        session["pending_intent"] = intent if need_clarification else None
+
         llm_reply = None
-        try:
-            # Kiểm tra xem Ollama có sẵn sàng không
-            health = await ollama_client.check_health()
-            if health.get("status") == "connected":
-                llm_response = await ollama_client.generate_response(
-                    prompt=f"Người dùng nói: '{user_message}'. Hãy phản hồi ngắn gọn, thân thiện bằng tiếng Việt với vai trò nhân viên tư vấn đặt sân thể thao SPORTY.",
-                    system_prompt="Bạn là Trợ lý Đặt Sân SPORTY. Hãy phản hồi ngắn gọn dưới 3 câu, lịch sự và hữu ích."
-                )
-                if llm_response:
-                    llm_reply = llm_response
-        except Exception:
-            pass
 
         # -------------------------------------------------------------
         # BƯỚC 2: XỬ LÝ THEO Ý ĐỊNH (INTENT DISPATCHER)
@@ -133,20 +161,20 @@ class BookingAgent:
                 }
 
         # 2.2. THIẾU THÔNG TIN CỐT LÕI -> HỎI LẠI (CLARIFICATION)
-        elif nlu_result["need_clarification"]:
+        elif need_clarification:
             raw_output = {
                 "intent": intent,
                 "entities": last_entities,
                 "need_clarification": True,
-                "clarification_question": nlu_result["clarification_question"],
+                "clarification_question": clarification_question,
                 "requires_user_confirmation": False,
                 "confirmation_payload": None,
-                "reply_message": nlu_result["clarification_question"],
+                "reply_message": clarification_question,
                 "suggestions": [
                     "Sân bóng đá cỏ nhân tạo",
                     "Sân cầu lông tiêu chuẩn",
-                    "Sân tennis Quận 1",
-                    "Xem giá giờ cao điểm"
+                    "Lúc 18h tối nay",
+                    "Ở Quận 7"
                 ]
             }
 
@@ -179,15 +207,29 @@ class BookingAgent:
         elif intent in ["search_fields", "check_availability"]:
             sport = last_entities.get("sport_type")
             branch = last_entities.get("branch")
+            date = last_entities.get("date") or datetime.date.today().strftime("%Y-%m-%d")
+            start_time = last_entities.get("start_time") or "18:00"
+            end_time = last_entities.get("end_time") or "19:00"
             fields = await agent_tools.find_available_fields(sport, branch)
 
+            top_proposal = None
             if fields:
-                field_names = [f"• **{f['name']}** ({f.get('branch_name', 'SPORTY')}) - Giá: {f.get('price_per_hour', 160000):,.0f}đ/giờ" for f in fields[:4]]
+                field_names = [f"• **{f['name']}** ({f.get('branch_name', 'SPORTY')}) - Giá: {float(f.get('price_per_hour', 160000)):,.0f}đ/giờ" for f in fields[:4]]
                 reply = (
-                    f"Tôi tìm thấy các sân phù hợp với bạn:\n\n" +
+                    f"Tôi tìm thấy các sân đang còn trống phù hợp với yêu cầu của bạn:\n\n" +
                     "\n".join(field_names) +
-                    f"\n\nBạn muốn đặt sân nào và khung giờ mấy giờ để tôi kiểm tra và giữ chỗ cho bạn?"
+                    f"\n\nBạn có thể nhấn **Xác nhận giữ chỗ (10p)** bên dưới hoặc nhập khung giờ khác nhé!"
                 )
+                top_f = fields[0]
+                top_proposal = {
+                    "field_id": top_f.get("id", 1),
+                    "field_name": top_f.get("name", "Sân thể thao SPORTY"),
+                    "branch": top_f.get("branch_name", "Cơ sở trung tâm"),
+                    "date": date,
+                    "time_slot": f"{start_time} - {end_time}",
+                    "price": float(top_f.get("price_per_hour", 160000)),
+                }
+                session["pending_confirmation"] = top_proposal
             else:
                 reply = "Hiện chưa tìm thấy sân phù hợp với tiêu chí của bạn. Bạn có muốn xem danh sách sân tại chi nhánh khác không?"
 
@@ -197,10 +239,10 @@ class BookingAgent:
                 "need_clarification": False,
                 "clarification_question": None,
                 "requires_user_confirmation": False,
-                "confirmation_payload": None,
+                "confirmation_payload": top_proposal,
                 "reply_message": reply,
                 "suggestions": [
-                    "Đặt sân đầu tiên lúc 18h",
+                    "Xác nhận đặt sân",
                     "Kiểm tra khung giờ chiều mai",
                     "Xem sân ở Quận 7"
                 ]
@@ -232,6 +274,19 @@ class BookingAgent:
 
         # 2.6. CHÀO HỎI / CÂU HỎI CHUNG (GENERAL INQUIRY)
         else:
+            try:
+                health = await ollama_client.check_health()
+                if health.get("status") == "connected":
+                    history_lines = "\n".join(session.get("history", [])[-4:])
+                    ctx_str = f"Ngữ cảnh đã biết: {json.dumps(last_entities, ensure_ascii=False)}\n{history_lines}\n" if (last_entities or history_lines) else ""
+                    llm_response = await ollama_client.generate_response(
+                        prompt=f"{ctx_str}Người dùng nói: '{user_message}'. Hãy phản hồi ngắn gọn, thân thiện bằng tiếng Việt với vai trò nhân viên tư vấn đặt sân thể thao SPORTY.",
+                        system_prompt="Bạn là Trợ lý Đặt Sân SPORTY. Hãy phản hồi ngắn gọn dưới 3 câu, lịch sự và hữu ích."
+                    )
+                    if llm_response:
+                        llm_reply = llm_response
+            except Exception:
+                pass
             default_reply = (
                 llm_reply or
                 "Xin chào! Tôi là **Trợ lý Đặt Sân Thông Minh SPORTY AI** (chạy trên mô hình Qwen2.5 3B cục bộ).\n"
@@ -282,6 +337,13 @@ class BookingAgent:
         except Exception as e:
             # Ghi log nhẹ nếu DB bận
             pass
+
+        # Lưu vào bộ nhớ lịch sử hội thoại ngắn hạn của session
+        hist = session.setdefault("history", [])
+        hist.append(f"Khách: {user_message}")
+        hist.append(f"AI: {validated_output.get('reply_message', '')}")
+        if len(hist) > 10:
+            session["history"] = hist[-10:]
 
         result_payload = dict(validated_output)
         result_payload["reply"] = validated_output.get("reply_message")

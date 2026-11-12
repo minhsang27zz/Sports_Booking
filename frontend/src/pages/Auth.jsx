@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import axios from 'axios';
+import { API_BASE_URL } from '../utils/apiConfig';
 
 const Auth = () => {
   const [isLogin, setIsLogin] = useState(true);
@@ -19,7 +20,7 @@ const Auth = () => {
     if (isLogin) {
       setLoading(true);
       try {
-        const res = await axios.post('http://localhost:5000/api/auth/login', {
+        const res = await axios.post(`${API_BASE_URL}/api/auth/login`, {
           identifier,
           password
         });
@@ -42,7 +43,7 @@ const Auth = () => {
     } else {
       setLoading(true);
       try {
-        const res = await axios.post('http://localhost:5000/api/auth/register', {
+        const res = await axios.post(`${API_BASE_URL}/api/auth/register`, {
           username: identifier,
           password: password,
           phone: phone

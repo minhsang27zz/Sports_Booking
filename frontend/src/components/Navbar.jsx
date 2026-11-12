@@ -94,19 +94,20 @@ const Navbar = () => {
 
             <div className={`collapse navbar-collapse ${isMenuOpen ? 'show' : ''}`} id="navbarNav">
               <ul className="navbar-nav mx-auto text-center text-lg-start">
-                {(!user || user.role_id !== 1) && (
-                  <>
-                    <li className="nav-item">
-                      <Link onClick={() => setIsMenuOpen(false)} className={`nav-link ${location.pathname === '/' ? 'active' : ''}`} to="/">{t('nav.home')}</Link>
-                    </li>
-                    <li className="nav-item">
-                      <Link onClick={() => setIsMenuOpen(false)} className={`nav-link ${location.pathname.startsWith('/fields') ? 'active' : ''}`} to="/fields">{t('nav.fields')}</Link>
-                    </li>
-                    <li className="nav-item">
-                      <Link onClick={() => setIsMenuOpen(false)} className={`nav-link ${location.pathname === '/contact' ? 'active' : ''}`} to="/contact">{t('nav.contact')}</Link>
-                    </li>
-                  </>
-                )}
+                <li className="nav-item">
+                  <Link onClick={() => setIsMenuOpen(false)} className={`nav-link ${location.pathname === '/' ? 'active' : ''}`} to="/">{t('nav.home')}</Link>
+                </li>
+                <li className="nav-item">
+                  <Link onClick={() => setIsMenuOpen(false)} className={`nav-link ${location.pathname.startsWith('/fields') ? 'active' : ''}`} to="/fields">{t('nav.fields')}</Link>
+                </li>
+                <li className="nav-item">
+                  <Link onClick={() => setIsMenuOpen(false)} className={`nav-link ${location.pathname.startsWith('/matchmaking') ? 'active' : ''}`} to="/matchmaking">
+                    🤝 Ghép Đội
+                  </Link>
+                </li>
+                <li className="nav-item">
+                  <Link onClick={() => setIsMenuOpen(false)} className={`nav-link ${location.pathname === '/contact' ? 'active' : ''}`} to="/contact">{t('nav.contact')}</Link>
+                </li>
               </ul>
             </div>
           </div>

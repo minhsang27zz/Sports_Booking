@@ -19,6 +19,11 @@ DOCS_DIR = os.path.join(
     "docs"
 )
 REPORT_MARKDOWN_PATH = os.path.join(DOCS_DIR, "model-comparison-report.md")
+ROOT_DOCS_DIR = os.path.join(
+    os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))),
+    "docs"
+)
+ROOT_REPORT_PATH = os.path.join(ROOT_DOCS_DIR, "model-comparison-report.md")
 
 class PricingSimulationEvaluator:
     """
@@ -109,10 +114,6 @@ class PricingSimulationEvaluator:
                         price_factor = 1.10 # Tăng trần 10%
                         # Giờ vàng khách hàng có độ co giãn cầu thấp, lấp đầy vẫn rất cao
                         dyn_occ = min(1.0, base_occ * 0.98)
-                    elif weather == "rainy" and is_indoor:
-                        applied_rule = "RULE_5_INDOOR_RAINY"
-                        price_factor = 1.08
-                        dyn_occ = min(1.0, base_occ * 1.02)
                     elif is_weekend:
                         applied_rule = "RULE_3_WEEKEND_DEMAND"
                         price_factor = 1.08
@@ -122,6 +123,10 @@ class PricingSimulationEvaluator:
                         price_factor = 0.75 # Giảm 25% kích cầu
                         # Giá giảm mạnh thu hút học sinh/sinh viên: lấp đầy tăng mạnh (+35%)
                         dyn_occ = min(1.0, base_occ * 1.38)
+                    elif weather == "rainy" and is_indoor:
+                        applied_rule = "RULE_5_INDOOR_RAINY"
+                        price_factor = 1.08
+                        dyn_occ = min(1.0, base_occ * 1.02)
                     else:
                         applied_rule = "RULE_6_DEFAULT_BASE"
                         price_factor = 1.0
@@ -298,7 +303,14 @@ Mô phỏng được thực hiện trên **{sim_res['total_slots_simulated']:,} 
         with open(REPORT_MARKDOWN_PATH, "w", encoding="utf-8") as f:
             f.write(md_content)
 
-        print(f"[SimulationEvaluator] [OK] Da xuat bao cao so sanh khoa hoc du lieu ra: {REPORT_MARKDOWN_PATH}")
+        try:
+            os.makedirs(ROOT_DOCS_DIR, exist_ok=True)
+            with open(ROOT_REPORT_PATH, "w", encoding="utf-8") as f:
+                f.write(md_content)
+        except Exception:
+            pass
+
+        print(f"[SimulationEvaluator] [OK] Da xuat bao cao so sanh khoa hoc du lieu ra: {REPORT_MARKDOWN_PATH} va {ROOT_REPORT_PATH}")
         return REPORT_MARKDOWN_PATH
 
 simulation_evaluator = PricingSimulationEvaluator()

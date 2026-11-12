@@ -103,18 +103,62 @@ export class MatchmakingService {
     };
   }
 
+  private normalizeSportType(sport?: string): string {
+    if (!sport) return 'Bóng đá';
+    const s = sport.toLowerCase().trim();
+    if (s === 'football' || s === 'soccer' || s.includes('bóng đá')) return 'Bóng đá';
+    if (s === 'badminton' || s.includes('cầu lông')) return 'Cầu lông';
+    if (s === 'basketball' || s.includes('bóng rổ')) return 'Bóng rổ';
+    if (s === 'tennis' || s.includes('tennis')) return 'Tennis';
+    return sport;
+  }
+
+  private formatPlayTime(matchDate: any, matchTime: any): string {
+    let timeStr = '19:00';
+    if (matchTime) {
+      if (matchTime instanceof Date) {
+        timeStr = matchTime.toISOString().substring(11, 16);
+      } else if (typeof matchTime === 'string') {
+        const clean = matchTime.includes('T') ? matchTime.split('T')[1] : matchTime;
+        timeStr = clean.substring(0, 5);
+      }
+    }
+    const [hh, mm] = timeStr.split(':').map((n) => parseInt(n, 10) || 0);
+    const endHh = (hh + 1) % 24;
+    const endMm = (mm + 30) % 60;
+    const finalEndHh = mm + 30 >= 60 ? (endHh + 1) % 24 : endHh;
+    const rangeStr = `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')} - ${String(finalEndHh).padStart(2, '0')}:${String(endMm).padStart(2, '0')}`;
+
+    if (matchDate) {
+      const d = new Date(matchDate);
+      if (!isNaN(d.getTime())) {
+        const day = String(d.getDate()).padStart(2, '0');
+        const month = String(d.getMonth() + 1).padStart(2, '0');
+        const year = d.getFullYear();
+        return `${rangeStr} • ${day}/${month}/${year}`;
+      }
+    }
+    return rangeStr;
+  }
+
   /**
    * Lấy danh sách các bài đăng ghép đội / tìm đối thủ
    */
-  async getPosts(sportType?: string) {
-    let whereClause = "m.status = 'open'";
+  async getPosts(sportType?: string, matchType?: string) {
+    let whereClause = "m.status IN ('open', 'matched')";
     const params: any = {};
-    if (sportType) {
-      whereClause += ' AND m.sport_type = @sportType';
+    if (sportType && sportType !== 'All') {
+      const normSport = this.normalizeSportType(sportType);
+      whereClause += ' AND (m.sport_type = @sportType OR m.sport_type = @normSport)';
       params.sportType = { type: sql.NVarChar, value: sportType };
+      params.normSport = { type: sql.NVarChar, value: normSport };
+    }
+    if (matchType && matchType !== 'all') {
+      whereClause += ' AND ISNULL(m.match_type, \'team_vs_team\') = @matchType';
+      params.matchType = { type: sql.NVarChar, value: matchType };
     }
 
-    return executeQuery(`
+    const rows = await executeQuery(`
       SELECT m.*, 
              u.username, 
              ISNULL(u.full_name, ISNULL(u.fullname, u.username)) as author_name, 
@@ -129,78 +173,127 @@ export class MatchmakingService {
              f.name as field_name,
              f.price_per_hour
       FROM matchmaking_posts m
-      JOIN users u ON m.user_id = u.id
+      LEFT JOIN users u ON m.user_id = u.id
       LEFT JOIN branches b ON m.branch_id = b.id
       LEFT JOIN fields f ON m.field_id = f.id
       WHERE ${whereClause}
-      ORDER BY m.match_date ASC, m.match_time ASC
+      ORDER BY CASE WHEN m.status = 'open' THEN 0 ELSE 1 END ASC, m.id DESC
     `, params);
+
+    return rows.map((r: any) => {
+      const normalizedSport = this.normalizeSportType(r.sport_type);
+      const resolvedMatchType = r.match_type || (r.required_players <= 2 ? 'team_vs_team' : 'solo_recruit');
+      const hostName = r.author_name || r.username || 'Chủ kèo SPORTY';
+      const playTime = this.formatPlayTime(r.match_date, r.match_time);
+      const reqPlayers = resolvedMatchType === 'team_vs_team' ? 2 : (r.required_players || 5);
+      const curPlayers = resolvedMatchType === 'team_vs_team'
+        ? (r.status === 'matched' || r.team_b_name ? 2 : 1)
+        : (r.current_players || 1);
+
+      return {
+        ...r,
+        sport_type: normalizedSport,
+        match_type: resolvedMatchType,
+        host_name: hostName,
+        author_name: hostName,
+        team_a_name: r.team_a_name || `FC ${hostName}`,
+        team_b_name: r.team_b_name || null,
+        opponent_name: r.opponent_name || null,
+        cost_split_ratio: r.cost_split_ratio || (resolvedMatchType === 'team_vs_team' ? 'Chia đôi 50-50' : 'Chia đều đầu người'),
+        needed_positions: r.needed_positions || (resolvedMatchType === 'solo_recruit' ? 'Đá lẻ tự do (Mọi vị trí)' : null),
+        field_size: r.field_size || (normalizedSport === 'Bóng đá' ? 'Sân 7' : 'Sân Tiêu Chuẩn'),
+        play_time: playTime,
+        required_players: reqPlayers,
+        max_players: reqPlayers,
+        current_players: curPlayers,
+        cost_per_person: r.split_price_per_player ? `${Number(r.split_price_per_player).toLocaleString('vi-VN')}đ` : 'Thỏa thuận',
+        required_elo: r.target_elo || r.author_elo || 1200,
+      };
+    });
   }
 
   /**
-   * Tạo bài đăng tìm đối thủ / ghép kèo kèm tự động chia tiền sân
+   * Tạo bài đăng tìm đối thủ (Đội vs Đội) hoặc Tuyển người đi đá chung (Chơi đơn / Ghép lẻ)
    */
   async createPost(body: any) {
-    const userId = body.user_id || body.userId;
-    const {
-      title,
-      sport_type,
-      branch_id,
-      field_id,
-      match_date,
-      match_time,
-      skill_level,
-      required_players,
-      total_court_price,
-      target_elo,
-      contact_phone,
-      description,
-      lat,
-      lng,
-    } = body;
+    const userId = parseInt(body.user_id || body.userId || 1, 10);
+    const title = body.title;
+    const sport_type = this.normalizeSportType(body.sport_type);
+    const match_type = body.match_type === 'solo_recruit' ? 'solo_recruit' : 'team_vs_team';
 
-    if (!userId || !title || !sport_type || !match_date || !match_time) {
-      throw new BadRequestException('Vui lòng điền đủ tiêu đề, môn thể thao, ngày giờ thi đấu');
+    // Hỗ trợ cả match_date + match_time hoặc chuỗi play_time từ frontend
+    const todayIso = new Date().toISOString().split('T')[0];
+    const match_date = body.match_date || todayIso;
+    let match_time = body.match_time || '19:00:00';
+    if (!body.match_time && body.play_time) {
+      const timeMatch = String(body.play_time).match(/(\d{1,2}:\d{2})/);
+      if (timeMatch) {
+        match_time = `${timeMatch[1].padStart(5, '0')}:00`;
+      }
+    } else if (match_time.length === 5) {
+      match_time = `${match_time}:00`;
     }
 
-    const reqPlayers = required_players ? parseInt(required_players, 10) : 2;
-    const totalPrice = total_court_price ? parseFloat(total_court_price) : 200000;
-    const splitPrice = parseFloat((totalPrice / reqPlayers).toFixed(0));
+    if (!title) {
+      throw new BadRequestException('Vui lòng nhập tiêu đề bản tin ghép kèo');
+    }
+
+    const totalPrice = parseFloat(body.total_court_price || body.total_cost || 300000);
+    // Nếu là Cáp Kèo Đối Thủ (Đội vs Đội): 1 sân chỉ có 2 đội (User A đại diện Đội A vs User B đại diện Đội B)
+    const reqPlayers = match_type === 'team_vs_team'
+      ? 2
+      : Math.max(2, parseInt(body.required_players || body.max_players || 5, 10));
+    const curPlayers = match_type === 'team_vs_team'
+      ? 1
+      : Math.max(1, parseInt(body.current_players || 1, 10));
+    const splitPrice = Math.round(totalPrice / reqPlayers);
+
+    const teamAName = body.team_a_name || (match_type === 'team_vs_team' ? 'FC Chủ Kèo' : 'Hội Ghép Lẻ SPORTY');
+    const costSplitRatio = body.cost_split_ratio || (match_type === 'team_vs_team' ? 'Chia đôi 50-50' : `Chia đều ${splitPrice.toLocaleString('vi-VN')}đ/người`);
+    const neededPositions = body.needed_positions || (match_type === 'solo_recruit' ? 'Đá lẻ tự do (Mọi vị trí)' : null);
+    const fieldSize = body.field_size || (sport_type === 'Bóng đá' ? 'Sân 7' : 'Sân Tiêu Chuẩn');
 
     const insertResult = await executeQuery(`
       INSERT INTO matchmaking_posts (
         user_id, title, sport_type, branch_id, field_id, match_date, match_time,
         skill_level, required_players, current_players, status, contact_phone, description,
-        total_court_price, split_price_per_player, target_elo, lat, lng
+        total_court_price, split_price_per_player, target_elo, lat, lng,
+        match_type, team_a_name, cost_split_ratio, needed_positions, field_size
       )
       OUTPUT INSERTED.id
       VALUES (
         @userId, @title, @sportType, @branchId, @fieldId, @matchDate, @matchTime,
-        @skillLevel, @requiredPlayers, 1, 'open', @contactPhone, @description,
-        @totalCourtPrice, @splitPricePerPlayer, @targetElo, @lat, @lng
+        @skillLevel, @requiredPlayers, @currentPlayers, 'open', @contactPhone, @description,
+        @totalCourtPrice, @splitPricePerPlayer, @targetElo, @lat, @lng,
+        @matchType, @teamAName, @costSplitRatio, @neededPositions, @fieldSize
       )
     `, {
       userId: { type: sql.Int, value: userId },
       title: { type: sql.NVarChar, value: title },
       sportType: { type: sql.NVarChar, value: sport_type },
-      branchId: { type: sql.Int, value: branch_id ? parseInt(branch_id, 10) : null },
-      fieldId: { type: sql.Int, value: field_id ? parseInt(field_id, 10) : null },
+      branchId: { type: sql.Int, value: body.branch_id ? parseInt(body.branch_id, 10) : 1 },
+      fieldId: { type: sql.Int, value: body.field_id ? parseInt(body.field_id, 10) : null },
       matchDate: { type: sql.Date, value: match_date },
-      matchTime: { type: sql.NVarChar, value: match_time.length === 5 ? `${match_time}:00` : match_time },
-      skillLevel: { type: sql.NVarChar, value: skill_level || 'intermediate' },
+      matchTime: { type: sql.NVarChar, value: match_time },
+      skillLevel: { type: sql.NVarChar, value: body.skill_level || 'intermediate' },
       requiredPlayers: { type: sql.Int, value: reqPlayers },
-      contactPhone: { type: sql.NVarChar, value: contact_phone || null },
-      description: { type: sql.NVarChar, value: description || null },
+      currentPlayers: { type: sql.Int, value: curPlayers },
+      contactPhone: { type: sql.NVarChar, value: body.contact_phone || '0909123456' },
+      description: { type: sql.NVarChar, value: body.description || null },
       totalCourtPrice: { type: sql.Decimal(10, 2), value: totalPrice },
       splitPricePerPlayer: { type: sql.Decimal(10, 2), value: splitPrice },
-      targetElo: { type: sql.Int, value: target_elo ? parseInt(target_elo, 10) : 1200 },
-      lat: { type: sql.Float, value: lat || null },
-      lng: { type: sql.Float, value: lng || null },
+      targetElo: { type: sql.Int, value: body.target_elo || body.required_elo ? parseInt(body.target_elo || body.required_elo, 10) : 1200 },
+      lat: { type: sql.Float, value: body.lat || null },
+      lng: { type: sql.Float, value: body.lng || null },
+      matchType: { type: sql.NVarChar, value: match_type },
+      teamAName: { type: sql.NVarChar, value: teamAName },
+      costSplitRatio: { type: sql.NVarChar, value: costSplitRatio },
+      neededPositions: { type: sql.NVarChar, value: neededPositions },
+      fieldSize: { type: sql.NVarChar, value: fieldSize },
     });
 
     const newPostId = insertResult[0]?.id;
 
-    // Tự động thêm tác giả tạo bài vào danh sách người tham gia
     if (newPostId) {
       await executeQuery(`
         INSERT INTO matchmaking_participants (post_id, user_id, payment_status, split_amount)
@@ -214,8 +307,11 @@ export class MatchmakingService {
 
     return {
       success: true,
-      message: 'Đăng tin tìm bạn chơi thể thao thành công!',
+      message: match_type === 'team_vs_team'
+        ? '⚔️ Đã phát tín hiệu Cáp Kèo Đối Thủ! Chỉ cần 1 đại diện Đội B nhận kèo là chốt trận.'
+        : '🤝 Đã đăng bài Tuyển Người Đi Đá Chung thành công!',
       postId: newPostId,
+      matchType: match_type,
       splitCost: {
         totalCourtPrice: totalPrice,
         requiredPlayers: reqPlayers,
@@ -225,36 +321,84 @@ export class MatchmakingService {
   }
 
   /**
-   * Tham gia vào kèo thi đấu & tự động tính toán chia tiền sân
+   * Tham gia vào kèo thi đấu:
+   * - Chế độ 1 (team_vs_team): User B đại diện Đội B bấm Nhận Kèo -> ĐỦ 2 ĐỘI TRÊN 1 SÂN NGAY LẬP TỨC (status = 'matched')
+   * - Chế độ 2 (solo_recruit): User chơi đơn đăng ký đi đá chung -> Tăng số người lẻ cho đến khi đủ
    */
-  async joinMatch(postId: number, userId: number = 1) {
+  async joinMatch(postId: number, payload: any = {}) {
+    const userId = typeof payload === 'number' ? payload : parseInt(payload?.userId || payload?.user_id || 2, 10);
+    const teamBNameInput = typeof payload === 'object' ? (payload?.team_b_name || payload?.teamName) : null;
+    const opponentNameInput = typeof payload === 'object' ? (payload?.opponent_name || payload?.username) : null;
+
     const posts = await executeQuery('SELECT * FROM matchmaking_posts WHERE id = @id', {
       id: { type: sql.Int, value: postId },
     });
     if (!posts.length) throw new NotFoundException('Không tìm thấy bài đăng ghép đội');
 
     const post = posts[0];
-    if (post.status === 'matched' || post.current_players >= post.required_players) {
-      throw new BadRequestException('Kèo giao lưu này đã đủ người tham gia!');
+    const matchType = post.match_type || (post.required_players <= 2 ? 'team_vs_team' : 'solo_recruit');
+
+    if (post.status === 'matched' || (matchType === 'team_vs_team' && post.team_b_name)) {
+      throw new BadRequestException(
+        matchType === 'team_vs_team'
+          ? 'Kèo đối đầu này đã có Đội B nhận kèo (Đủ 2 đội trên sân)!'
+          : 'Nhóm tuyển người đá chung này đã đủ số lượng thành viên!'
+      );
     }
 
-    // Kiểm tra đã tham gia chưa
-    const existing = await executeQuery(
-      'SELECT id FROM matchmaking_participants WHERE post_id = @postId AND user_id = @userId',
-      {
+    if (matchType === 'solo_recruit' && post.current_players >= post.required_players) {
+      throw new BadRequestException('Nhóm tuyển người đá chung này đã đủ số lượng thành viên!');
+    }
+
+    // Nếu là chế độ Đội vs Đội (1 sân 2 đội): User B đại diện nhận kèo -> Chốt kèo đủ 2 đội ngay lập tức!
+    if (matchType === 'team_vs_team') {
+      const resolvedOpponentName = opponentNameInput || 'Đại diện Đội Khách';
+      const resolvedTeamB = teamBNameInput || `FC ${resolvedOpponentName}`;
+
+      await executeQuery(`
+        UPDATE matchmaking_posts SET
+          current_players = 2,
+          required_players = 2,
+          status = 'matched',
+          opponent_user_id = @userId,
+          opponent_name = @opponentName,
+          team_b_name = @teamBName,
+          updated_at = GETDATE()
+        WHERE id = @id
+      `, {
+        id: { type: sql.Int, value: postId },
+        userId: { type: sql.Int, value: userId },
+        opponentName: { type: sql.NVarChar, value: resolvedOpponentName },
+        teamBName: { type: sql.NVarChar, value: resolvedTeamB },
+      });
+
+      await executeQuery(`
+        INSERT INTO matchmaking_participants (post_id, user_id, payment_status, split_amount)
+        VALUES (@postId, @userId, 'unpaid', @splitAmount)
+      `, {
         postId: { type: sql.Int, value: postId },
         userId: { type: sql.Int, value: userId },
-      }
-    );
-    if (existing.length > 0) {
+        splitAmount: { type: sql.Decimal(10, 2), value: post.split_price_per_player || 200000 },
+      });
+
       return {
         success: true,
-        message: 'Bạn đã tham gia kèo này trước đó rồi!',
-        splitAmount: post.split_price_per_player,
+        matchType: 'team_vs_team',
+        message: `⚡ CHỐT KÈO THÀNH CÔNG! ${post.team_a_name || 'Đội Chủ Kèo'} ⚔️ VS ⚔️ ${resolvedTeamB} (Đủ 2 đội thi đấu)!`,
+        status: 'matched',
+        teamA: post.team_a_name || 'Đội Chủ Kèo',
+        teamB: resolvedTeamB,
+        splitBill: {
+          totalPrice: post.total_court_price,
+          yourShare: post.split_price_per_player,
+          costSplitRatio: post.cost_split_ratio || 'Chia đôi 50-50',
+          paymentStatus: 'unpaid',
+        },
       };
     }
 
-    const newCurrent = post.current_players + 1;
+    // Chế độ 2: solo_recruit (Tuyển người đi đá chung cho user chơi đơn)
+    const newCurrent = (post.current_players || 1) + 1;
     const newStatus = newCurrent >= post.required_players ? 'matched' : 'open';
 
     await executeQuery(`
@@ -269,7 +413,6 @@ export class MatchmakingService {
       newStatus: { type: sql.NVarChar, value: newStatus },
     });
 
-    // Thêm người chơi vào bảng matchmaking_participants
     await executeQuery(`
       INSERT INTO matchmaking_participants (post_id, user_id, payment_status, split_amount)
       VALUES (@postId, @userId, 'unpaid', @splitAmount)
@@ -279,9 +422,13 @@ export class MatchmakingService {
       splitAmount: { type: sql.Decimal(10, 2), value: post.split_price_per_player || 50000 },
     });
 
+    const remaining = Math.max(0, post.required_players - newCurrent);
     return {
       success: true,
-      message: 'Tham gia ghép trận thành công!',
+      matchType: 'solo_recruit',
+      message: remaining === 0
+        ? `🎉 Bạn đã đăng ký đi đá chung! Nhóm đã gom đủ ${newCurrent}/${post.required_players} anh em!`
+        : `🤝 Đăng ký đi đá chung thành công! Hiện có ${newCurrent}/${post.required_players} bạn (Cần thêm ${remaining} người).`,
       status: newStatus,
       currentPlayers: newCurrent,
       requiredPlayers: post.required_players,

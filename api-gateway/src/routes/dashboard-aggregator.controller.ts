@@ -1,5 +1,6 @@
-import { Controller, Get, Query, Headers, HttpException, HttpStatus } from '@nestjs/common';
+import { Controller, Get, Post, Query, Param, Headers, Body, Res, HttpException, HttpStatus } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiResponse, ApiQuery } from '@nestjs/swagger';
+import { Response } from 'express';
 import * as jwt from 'jsonwebtoken';
 
 const IDENTITY_URL = process.env.IDENTITY_SERVICE_URL || 'http://localhost:5001';
@@ -152,5 +153,122 @@ export class DashboardAggregatorController {
     const res = await fetch(url);
     const data = await res.json();
     return data;
+  }
+
+  @Get('reconciliation-summary')
+  @ApiOperation({ summary: 'Tổng hợp trạng thái đối soát giao dịch VietQR / SePay từ Payment Service (A4)' })
+  async getReconciliationSummary(@Headers('authorization') authHeader?: string) {
+    this.verifyAdminOrStaff(authHeader);
+
+    try {
+      const [statsRes, reconRes] = await Promise.all([
+        fetch(`${PAYMENT_URL}/api/admin/payments/stats`).then((r) => r.json()),
+        fetch(`${PAYMENT_URL}/api/admin/payments/reconciliations`).then((r) => r.json()),
+      ]);
+
+      return {
+        success: true,
+        stats: statsRes.stats || {},
+        reconciliations: reconRes.data || [],
+        paymentMethods: statsRes.paymentMethods || [],
+      };
+    } catch (err: any) {
+      throw new HttpException(
+        'Lỗi khi tổng hợp dữ liệu đối soát từ Payment Service: ' + (err.message || ''),
+        HttpStatus.INTERNAL_SERVER_ERROR
+      );
+    }
+  }
+
+  @Post('reconcile')
+  @ApiOperation({ summary: 'Chạy đối soát tài chính thủ công VietQR / SePay (RBAC: Admin/Staff)' })
+  async runReconcile(
+    @Body() body: { batchDate?: string; bankReportAmount?: number },
+    @Headers('authorization') authHeader?: string
+  ) {
+    const user = this.verifyAdminOrStaff(authHeader);
+
+    try {
+      const res = await fetch(`${PAYMENT_URL}/api/admin/payments/reconcile`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          batchDate: body.batchDate,
+          bankReportAmount: body.bankReportAmount,
+          reconciledBy: user.userId,
+        }),
+      });
+      const data = await res.json();
+      return data;
+    } catch (err: any) {
+      throw new HttpException(
+        'Lỗi khi gửi yêu cầu đối soát sang Payment Service: ' + (err.message || ''),
+        HttpStatus.INTERNAL_SERVER_ERROR
+      );
+    }
+  }
+
+  @Get('export-report/:subTab')
+  @ApiOperation({ summary: 'Xuất file báo cáo đa định dạng CSV / Excel / PDF theo vai trò RBAC (A4)' })
+  async exportReport(
+    @Param('subTab') subTab: string,
+    @Query('format') format: string = 'csv',
+    @Query() query: any,
+    @Headers('authorization') authHeader: string,
+    @Res() res: Response
+  ) {
+    const user = this.verifyAdminOrStaff(authHeader);
+
+    // RBAC: Nếu role là Staff, bắt buộc chỉ được xuất báo cáo trong chi nhánh được phân công (nếu có)
+    const forwardQuery = new URLSearchParams();
+    Object.keys(query).forEach((k) => {
+      if (k !== 'format') forwardQuery.append(k, query[k]);
+    });
+
+    if (user.role === 'staff' && (user as any).branchId) {
+      forwardQuery.set('branchId', String((user as any).branchId));
+    }
+
+    const fmt = (format || query.format || 'csv').toLowerCase();
+    forwardQuery.set('format', fmt);
+
+    const exportUrl = `${BOOKING_URL}/api/admin/reports/export/${subTab}?${forwardQuery.toString()}`;
+    const response = await fetch(exportUrl);
+
+    if (!response.ok) {
+      res.status(response.status).json({ success: false, message: 'Lỗi khi xuất báo cáo từ Booking Service' });
+      return;
+    }
+
+    const contentType = response.headers.get('content-type') || 'application/octet-stream';
+    const contentDisposition = response.headers.get('content-disposition') || `attachment; filename="report_${subTab}_${Date.now()}.${fmt === 'excel' ? 'xlsx' : fmt}"`;
+
+    res.setHeader('Content-Type', contentType);
+    res.setHeader('Content-Disposition', contentDisposition);
+
+    const arrayBuffer = await response.arrayBuffer();
+    return res.end(Buffer.from(arrayBuffer));
+  }
+
+  @Get('export/excel/:subTab')
+  @ApiOperation({ summary: 'Tải trực tiếp file Excel (.xlsx) theo vai trò RBAC' })
+  async exportExcelDirect(
+    @Param('subTab') subTab: string,
+    @Query() query: any,
+    @Headers('authorization') authHeader: string,
+    @Res() res: Response
+  ) {
+    return this.exportReport(subTab, 'excel', query, authHeader, res);
+  }
+
+  @Get('export/pdf/:subTab')
+  @ApiOperation({ summary: 'Tải trực tiếp file PDF (.pdf) khổ A4 theo vai trò RBAC' })
+  async exportPdfDirect(
+    @Param('subTab') subTab: string,
+    @Query() query: any,
+    @Headers('authorization') authHeader: string,
+    @Res() res: Response
+  ) {
+    return this.exportReport(subTab, 'pdf', query, authHeader, res);
   }
 }

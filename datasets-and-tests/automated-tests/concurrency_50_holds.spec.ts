@@ -39,7 +39,8 @@ export async function runConcurrency50HoldsTest(): Promise<{
   const targetUrl = `${GATEWAY_URL}/api/booking-holds/hold`;
 
   // Thiết lập khung giờ ngẫu nhiên trong tương lai để tránh trùng dữ liệu cũ
-  const testDate = '2026-11-20';
+  const randDay = 10 + Math.floor(Math.random() * 18);
+  const testDate = `2027-02-${String(randDay).padStart(2, '0')}`;
   const randomHour = Math.floor(Math.random() * 8) + 14; // 14:00 - 22:00
   const startTime = `${String(randomHour).padStart(2, '0')}:00`;
   const endTime = `${String(randomHour + 1).padStart(2, '0')}:00`;

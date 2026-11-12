@@ -130,49 +130,76 @@ export default function ReportDetail({ data }) {
                         </div>
                       </div>
 
-                      {/* Bookings Table */}
+                      {/* Bookings Table / Cards */}
                       {expandedDates[day.compositeKey] && (
-                        <div className="p-0 border-t border-white/5 overflow-x-auto touch-scroll">
-                          <table className="w-full text-left text-[11px] text-gray-300 bg-black/40" style={{ minWidth: '550px' }}>
-                            <thead className="text-[10px] uppercase text-gray-500">
-                              <tr>
-                                <th className="px-4 py-2">Khách hàng</th>
-                                <th className="px-4 py-2">Khung giờ</th>
-                                <th className="px-4 py-2">Mã đơn</th>
-                                <th className="px-4 py-2 text-right">Thành tiền</th>
-                                <th className="px-4 py-2 text-center">Trạng thái</th>
-                              </tr>
-                            </thead>
-                            <tbody className="divide-y divide-white/5">
-                              {day.bookings.map(bk => (
-                                <tr key={bk.id} className="hover:bg-white/5">
-                                  <td className="px-4 py-2">
-                                    <div className="flex items-center gap-1.5">
-                                      <User size={12} className="text-gray-500" />
-                                      <span className="font-medium text-white">{bk.customer}</span>
-                                    </div>
-                                    <div className="text-gray-500 ml-4">{bk.phone}</div>
-                                  </td>
-                                  <td className="px-4 py-2">
-                                    <div className="flex items-center gap-1.5 text-gray-300">
-                                      <Clock size={12} className="text-[#3399ff]" />
-                                      {fmtTime(bk.start_time)} - {fmtTime(bk.end_time)}
-                                    </div>
-                                  </td>
-                                  <td className="px-4 py-2 text-gray-400">{bk.booking_code}</td>
-                                  <td className="px-4 py-2 text-right font-bold text-[#2ecc71]">{fmtCurrency(bk.total_price)}</td>
-                                  <td className="px-4 py-2 text-center flex flex-col items-center gap-1 justify-center">
-                                    <span className={`px-1.5 py-0.5 rounded text-[9px] font-bold ${bk.payment_status==='paid'?'bg-[#2ecc71]/10 text-[#2ecc71]': bk.payment_status==='refunded'?'bg-rose-500/10 text-rose-500' : bk.payment_status==='expired'?'bg-gray-500/10 text-gray-400' : 'bg-amber-500/10 text-amber-500'}`}>
-                                      {bk.payment_status === 'paid' ? 'Đã TT' : bk.payment_status === 'pending_payment' ? 'Chờ TT' : bk.payment_status === 'expired' ? 'Hết hạn' : bk.payment_status === 'refunded' ? 'Hoàn tiền' : bk.payment_status}
-                                    </span>
-                                    <span className={`px-1.5 py-0.5 rounded text-[9px] font-bold ${bk.booking_status?.includes('huỷ')?'bg-rose-500/10 text-rose-500': 'bg-[#3399ff]/10 text-[#3399ff]'}`}>
-                                      {bk.booking_status}
-                                    </span>
-                                  </td>
+                        <div className="p-0 border-t border-white/5">
+                          {/* Mobile Cards (sm:hidden) */}
+                          <div className="sm:hidden p-2.5 space-y-2 bg-black/40">
+                            {day.bookings.map(bk => (
+                              <div key={bk.id} className="bg-[#1a1d27]/70 border border-white/5 rounded p-2.5 space-y-1.5 text-[11px]">
+                                <div className="flex items-center justify-between">
+                                  <span className="font-semibold text-white">{bk.customer}</span>
+                                  <span className="text-[#3399ff] font-mono text-[10px]">{bk.booking_code}</span>
+                                </div>
+                                <div className="flex items-center justify-between text-gray-400 text-[10px]">
+                                  <span>{fmtTime(bk.start_time)} - {fmtTime(bk.end_time)}</span>
+                                  <span className="font-bold text-[#2ecc71] text-xs">{fmtCurrency(bk.total_price)}</span>
+                                </div>
+                                <div className="flex items-center gap-1.5 pt-1 border-t border-white/5">
+                                  <span className={`px-1.5 py-0.5 rounded text-[9px] font-bold ${bk.payment_status==='paid'?'bg-[#2ecc71]/10 text-[#2ecc71]': bk.payment_status==='refunded'?'bg-rose-500/10 text-rose-500' : bk.payment_status==='expired'?'bg-gray-500/10 text-gray-400' : 'bg-amber-500/10 text-amber-500'}`}>
+                                    {bk.payment_status === 'paid' ? 'Đã TT' : bk.payment_status === 'pending_payment' ? 'Chờ TT' : bk.payment_status === 'expired' ? 'Hết hạn' : bk.payment_status === 'refunded' ? 'Hoàn tiền' : bk.payment_status}
+                                  </span>
+                                  <span className={`px-1.5 py-0.5 rounded text-[9px] font-bold ${bk.booking_status?.includes('huỷ')?'bg-rose-500/10 text-rose-500': 'bg-[#3399ff]/10 text-[#3399ff]'}`}>
+                                    {bk.booking_status}
+                                  </span>
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+
+                          {/* Desktop Table (hidden sm:block) */}
+                          <div className="hidden sm:block overflow-x-auto touch-scroll">
+                            <table className="w-full text-left text-[11px] text-gray-300 bg-black/40">
+                              <thead className="text-[10px] uppercase text-gray-500">
+                                <tr>
+                                  <th className="px-4 py-2">Khách hàng</th>
+                                  <th className="px-4 py-2">Khung giờ</th>
+                                  <th className="px-4 py-2">Mã đơn</th>
+                                  <th className="px-4 py-2 text-right">Thành tiền</th>
+                                  <th className="px-4 py-2 text-center">Trạng thái</th>
                                 </tr>
-                              ))}
-                            </tbody>
-                          </table>
+                              </thead>
+                              <tbody className="divide-y divide-white/5">
+                                {day.bookings.map(bk => (
+                                  <tr key={bk.id} className="hover:bg-white/5">
+                                    <td className="px-4 py-2">
+                                      <div className="flex items-center gap-1.5">
+                                        <User size={12} className="text-gray-500" />
+                                        <span className="font-medium text-white">{bk.customer}</span>
+                                      </div>
+                                      <div className="text-gray-500 ml-4">{bk.phone}</div>
+                                    </td>
+                                    <td className="px-4 py-2">
+                                      <div className="flex items-center gap-1.5 text-gray-300">
+                                        <Clock size={12} className="text-[#3399ff]" />
+                                        {fmtTime(bk.start_time)} - {fmtTime(bk.end_time)}
+                                      </div>
+                                    </td>
+                                    <td className="px-4 py-2 text-gray-400">{bk.booking_code}</td>
+                                    <td className="px-4 py-2 text-right font-bold text-[#2ecc71]">{fmtCurrency(bk.total_price)}</td>
+                                    <td className="px-4 py-2 text-center flex flex-col items-center gap-1 justify-center">
+                                      <span className={`px-1.5 py-0.5 rounded text-[9px] font-bold ${bk.payment_status==='paid'?'bg-[#2ecc71]/10 text-[#2ecc71]': bk.payment_status==='refunded'?'bg-rose-500/10 text-rose-500' : bk.payment_status==='expired'?'bg-gray-500/10 text-gray-400' : 'bg-amber-500/10 text-amber-500'}`}>
+                                        {bk.payment_status === 'paid' ? 'Đã TT' : bk.payment_status === 'pending_payment' ? 'Chờ TT' : bk.payment_status === 'expired' ? 'Hết hạn' : bk.payment_status === 'refunded' ? 'Hoàn tiền' : bk.payment_status}
+                                      </span>
+                                      <span className={`px-1.5 py-0.5 rounded text-[9px] font-bold ${bk.booking_status?.includes('huỷ')?'bg-rose-500/10 text-rose-500': 'bg-[#3399ff]/10 text-[#3399ff]'}`}>
+                                        {bk.booking_status}
+                                      </span>
+                                    </td>
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+                          </div>
                         </div>
                       )}
                     </div>

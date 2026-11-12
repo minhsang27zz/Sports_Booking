@@ -5,6 +5,7 @@ import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import * as XLSX from 'xlsx';
 import html2canvas from 'html2canvas';
+import { API_BASE_URL } from '../../utils/apiConfig';
 
 import ReportOverview from './reports/ReportOverview';
 import ReportRevenue from './reports/ReportRevenue';
@@ -16,18 +17,14 @@ import ReportCustomers from './reports/ReportCustomers';
 import ReportStaff from './reports/ReportStaff';
 import ReportDetail from './reports/ReportDetail';
 
-export default function TabReports({ currentSubTab, branches, fields }) {
+export default function TabReports({ currentSubTab, branches = [], fields = [] }) {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
-  const today = new Date();
-  const firstDay = new Date(today.getFullYear(), today.getMonth(), 1).toISOString().split('T')[0];
-  const currentDay = today.toISOString().split('T')[0];
-
-  // Filters
-  const [startDate, setStartDate] = useState(firstDay);
-  const [endDate, setEndDate] = useState(currentDay);
+  // Filters (default empty = all data)
+  const [startDate, setStartDate] = useState('');
+  const [endDate, setEndDate] = useState('');
   const [branchId, setBranchId] = useState('');
   const [fieldId, setFieldId] = useState('');
   const [status, setStatus] = useState('');
@@ -49,7 +46,7 @@ export default function TabReports({ currentSubTab, branches, fields }) {
       if (status) params.status = status;
       if (paymentMethod) params.paymentMethod = paymentMethod;
 
-      const res = await axios.get(`http://localhost:5000/api/admin/reports/${currentSubTab}`, { params });
+      const res = await axios.get(`${API_BASE_URL}/api/admin/reports/${currentSubTab}`, { params });
       if (res.data.success) {
         setData(res.data);
       } else {
@@ -68,8 +65,8 @@ export default function TabReports({ currentSubTab, branches, fields }) {
   }, [currentSubTab, startDate, endDate, branchId, fieldId, status, paymentMethod]);
 
   const resetFilters = () => {
-    setStartDate(firstDay);
-    setEndDate(currentDay);
+    setStartDate('');
+    setEndDate('');
     setBranchId('');
     setFieldId('');
     setStatus('');
@@ -280,41 +277,42 @@ export default function TabReports({ currentSubTab, branches, fields }) {
   return (
     <div className="flex flex-col h-full bg-[#0a0e18] rounded-xl border border-white/5 overflow-hidden">
       {/* ── Filter Bar ── */}
-      <div className="p-3 md:p-4 border-b border-white/5 bg-black/20 flex flex-wrap gap-2.5 items-end shrink-0">
-        
-        {/* Date Filter */}
-        <div className="flex flex-col gap-1 flex-1 min-w-[130px]">
-          <label className="text-[10px] text-gray-500 font-medium">Từ ngày</label>
-          <input type="date" value={startDate} onChange={e => setStartDate(e.target.value)} className="bg-[#1a1d27] border border-white/10 rounded-lg px-2.5 py-1.5 text-xs text-white outline-none w-full" />
-        </div>
-        <div className="flex flex-col gap-1 flex-1 min-w-[130px]">
-          <label className="text-[10px] text-gray-500 font-medium">Đến ngày</label>
-          <input type="date" value={endDate} onChange={e => setEndDate(e.target.value)} className="bg-[#1a1d27] border border-white/10 rounded-lg px-2.5 py-1.5 text-xs text-white outline-none w-full" />
-        </div>
+      <div className="p-3 md:p-4 border-b border-white/5 bg-black/20 flex flex-col gap-2.5 shrink-0 relative z-20">
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-2">
+          {/* Date Filter */}
+          <div className="flex flex-col gap-1">
+            <label className="text-[10px] text-gray-400 font-medium">Từ ngày</label>
+            <input type="date" value={startDate} onChange={e => setStartDate(e.target.value)} className="bg-[#1a1d27] border border-white/10 rounded-lg px-2.5 py-1.5 text-xs text-white outline-none w-full" />
+          </div>
+          <div className="flex flex-col gap-1">
+            <label className="text-[10px] text-gray-400 font-medium">Đến ngày</label>
+            <input type="date" value={endDate} onChange={e => setEndDate(e.target.value)} className="bg-[#1a1d27] border border-white/10 rounded-lg px-2.5 py-1.5 text-xs text-white outline-none w-full" />
+          </div>
 
-        <div className="flex flex-col gap-1 flex-1 min-w-[120px]">
-          <label className="text-[10px] text-gray-500 font-medium">Chi nhánh</label>
-          <select value={branchId} onChange={e => setBranchId(e.target.value)} className="bg-[#1a1d27] border border-white/10 rounded-lg px-2.5 py-1.5 text-xs text-white outline-none w-full">
-            <option value="">Tất cả</option>
-            {branches.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}
-          </select>
-        </div>
+          <div className="flex flex-col gap-1">
+            <label className="text-[10px] text-gray-400 font-medium">Chi nhánh</label>
+            <select value={branchId} onChange={e => setBranchId(e.target.value)} className="bg-[#1a1d27] border border-white/10 rounded-lg px-2.5 py-1.5 text-xs text-white outline-none w-full">
+              <option value="">Tất cả chi nhánh</option>
+              {branches?.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}
+            </select>
+          </div>
 
-        <div className="flex flex-col gap-1 flex-1 min-w-[120px]">
-          <label className="text-[10px] text-gray-500 font-medium">Sân bóng</label>
-          <select value={fieldId} onChange={e => setFieldId(e.target.value)} className="bg-[#1a1d27] border border-white/10 rounded-lg px-2.5 py-1.5 text-xs text-white outline-none w-full">
-            <option value="">Tất cả</option>
-            {fields.filter(f => !branchId || f.branch_id === parseInt(branchId)).map(f => <option key={f.id} value={f.id}>{f.name}</option>)}
-          </select>
+          <div className="flex flex-col gap-1">
+            <label className="text-[10px] text-gray-400 font-medium">Sân bóng</label>
+            <select value={fieldId} onChange={e => setFieldId(e.target.value)} className="bg-[#1a1d27] border border-white/10 rounded-lg px-2.5 py-1.5 text-xs text-white outline-none w-full">
+              <option value="">Tất cả sân bóng</option>
+              {fields?.filter(f => !branchId || f.branch_id === parseInt(branchId)).map(f => <option key={f.id} value={f.id}>{f.name}</option>)}
+            </select>
+          </div>
         </div>
 
         {/* Buttons */}
-        <div className="w-full sm:w-auto sm:ml-auto flex items-center justify-end gap-2 relative mt-2 sm:mt-0">
-          <button onClick={resetFilters} className="px-3 py-2 text-xs text-gray-400 hover:text-white bg-white/5 hover:bg-white/10 border border-white/10 rounded-lg flex items-center gap-1.5 transition-all">
+        <div className="flex items-center justify-between sm:justify-end gap-2 relative pt-1 sm:pt-0">
+          <button onClick={resetFilters} className="flex-1 sm:flex-initial px-3 py-1.5 text-xs text-gray-400 hover:text-white bg-white/5 hover:bg-white/10 border border-white/10 rounded-lg flex items-center justify-center gap-1.5 transition-all">
             <RefreshCw size={12} /> Làm mới
           </button>
           
-          <button onClick={() => setShowExportMenu(!showExportMenu)} className="px-3 py-2 text-xs text-black bg-[#2ecc71] hover:bg-[#27ae60] rounded-lg flex items-center gap-1.5 font-bold transition-all shadow-[0_0_15px_rgba(46,204,113,0.3)]">
+          <button onClick={() => setShowExportMenu(!showExportMenu)} className="flex-1 sm:flex-initial px-3 py-1.5 text-xs text-black bg-[#2ecc71] hover:bg-[#27ae60] rounded-lg flex items-center justify-center gap-1.5 font-bold transition-all shadow-[0_0_15px_rgba(46,204,113,0.3)]">
             <Download size={14} /> Xuất Báo Cáo
           </button>
 
@@ -329,11 +327,10 @@ export default function TabReports({ currentSubTab, branches, fields }) {
             </div>
           )}
         </div>
-
       </div>
 
       {/* ── Report Content ── */}
-      <div id="report-dashboard-content" className="flex-1 overflow-y-auto p-3 md:p-4 bg-black/10 touch-scroll">
+      <div id="report-dashboard-content" className="flex-1 min-h-0 overflow-y-auto p-3 md:p-4 bg-black/10 touch-scroll">
         {renderContent()}
       </div>
     </div>

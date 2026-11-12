@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { X, User, Phone, Mail, Shield, Save, Pencil } from 'lucide-react';
+import { API_BASE_URL } from '../../utils/apiConfig';
 
 const ROLE_LABEL = { 1: '🌟 Admin', 2: '⚡ Staff', 3: '⭐ Member' };
 const ROLE_COLOR = { 1: '#3399ff', 2: '#8b5cf6', 3: '#2ecc71' };
@@ -23,7 +24,7 @@ export default function ProfileModal({ onClose }) {
     if (!form.name.trim()) { setMsg('Tên không được để trống!'); return; }
     setSaving(true); setMsg('');
     try {
-      const res = await fetch('http://localhost:5000/api/auth/profile', {
+      const res = await fetch(`${API_BASE_URL}/api/auth/profile`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ id: user.id, name: form.name, phone: form.phone, email: form.email }),
