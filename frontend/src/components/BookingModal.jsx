@@ -4,6 +4,16 @@ import axios from 'axios';
 import { Tag, X } from 'lucide-react';
 import { API_BASE_URL } from '../utils/apiConfig';
 
+const formatDateVN = (dateStr) => {
+  if (!dateStr) return '';
+  const parts = String(dateStr).split('T')[0].split('-');
+  if (parts.length === 3) {
+    const [year, month, day] = parts;
+    return `${day}/${month}/${year}`;
+  }
+  return dateStr;
+};
+
 const BookingModal = ({ field, selectedDate, onClose, onConfirm }) => {
   const navigate = useNavigate();
   const [bookedSlots, setBookedSlots] = useState([]);
@@ -124,7 +134,7 @@ const BookingModal = ({ field, selectedDate, onClose, onConfirm }) => {
           navigate('/payment', {
             state: {
               fieldName: field.name,
-              time: `${selectedDate} ${selectedSlot}`,
+              time: `${selectedSlot} - ${formatDateVN(selectedDate)}`,
               price: res.data.finalPrice !== undefined ? res.data.finalPrice : finalPrice,
               originalPrice: res.data.originalPrice !== undefined ? res.data.originalPrice : basePrice,
               discountAmount:
@@ -181,7 +191,7 @@ const BookingModal = ({ field, selectedDate, onClose, onConfirm }) => {
           </div>
           <div className="d-flex align-items-center justify-content-between w-100 w-sm-auto gap-2">
             <span className="badge bg-success px-3 py-2 rounded-pill" style={{ fontSize: '0.85rem' }}>
-              Lịch: {selectedDate}
+              Lịch: {formatDateVN(selectedDate)}
             </span>
             <button onClick={onClose} className="btn-close btn-close-white ms-auto"></button>
           </div>
@@ -341,6 +351,7 @@ const BookingModal = ({ field, selectedDate, onClose, onConfirm }) => {
               <div>
                 <p className="mb-1 small">
                   Khung giờ chọn: <span className="text-success fw-bold fs-6">{selectedSlot}</span>
+                  <span className="text-white-50 ms-2">({formatDateVN(selectedDate)})</span>
                 </p>
                 <div className="d-flex align-items-center gap-2 flex-wrap">
                   <span className="text-muted small">Tạm tính:</span>

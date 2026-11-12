@@ -6,6 +6,11 @@ import { API_BASE_URL } from '../utils/apiConfig';
 const POLL_INTERVAL = 3000; // ms
 const EXPIRE_SEC = 300; // 5 phút
 
+const formatDateTimeVN = (str) => {
+  if (!str) return '—';
+  return String(str).replace(/(\d{4})-(\d{2})-(\d{2})/, '$3/$2/$1');
+};
+
 const Payment = () => {
   const location = useLocation();
   const navigate = useNavigate();
@@ -399,7 +404,7 @@ const Payment = () => {
                 <Clock size={12} color="#2ecc71" />
                 Thời gian
               </span>
-              <span className="text-white fw-bold">{time || '—'}</span>
+              <span className="text-white fw-bold">{formatDateTimeVN(time)}</span>
             </div>
 
             <hr style={{ borderColor: 'rgba(255,255,255,0.12)', margin: '12px 0' }} />

@@ -49,7 +49,7 @@ try {
   );
 } catch {}
 
-// 1.5. Tự động kiểm tra và bật máy chủ Local LLM Ollama (127.0.0.1:11434) để chạy Offline 100%
+// 1.5. Tự động kiểm tra và bật máy chủ Local LLM Ollama (127.0.0.1:11434) nếu có
 try {
   const ollamaListening = execSync(
     'powershell -NoProfile -Command "if (Get-NetTCPConnection -LocalPort 11434 -State Listen -ErrorAction SilentlyContinue) { Write-Output \'YES\' }"',
@@ -57,20 +57,57 @@ try {
   ).trim();
   if (!ollamaListening.includes('YES')) {
     const defaultOllamaExe = path.join(os.homedir(), 'AppData', 'Local', 'Programs', 'Ollama', 'ollama.exe');
-    const ollamaCmd = fs.existsSync(defaultOllamaExe) ? defaultOllamaExe : 'ollama';
-    console.log(`${COLORS.AISRV}[OLLAMA ] Đang tự động khởi động máy chủ Local LLM Ollama (Offline 127.0.0.1:11434)...${COLORS.RESET}`);
-    const ollamaChild = spawn(ollamaCmd, ['serve'], {
-      detached: true,
-      stdio: 'ignore',
-      env: { ...process.env, OLLAMA_HOST: '127.0.0.1:11434', OLLAMA_NOPRUNE: '1' },
-    });
-    ollamaChild.unref();
+    let ollamaCmd = null;
+    if (fs.existsSync(defaultOllamaExe)) {
+      ollamaCmd = defaultOllamaExe;
+    } else {
+      try {
+        execSync('where.exe ollama', { stdio: 'ignore' });
+        ollamaCmd = 'ollama';
+      } catch {}
+    }
+
+    if (ollamaCmd) {
+      console.log(`${COLORS.AISRV}[OLLAMA ] Đang tự động khởi động máy chủ Local LLM Ollama (Offline 127.0.0.1:11434)...${COLORS.RESET}`);
+      const ollamaChild = spawn(ollamaCmd, ['serve'], {
+        detached: true,
+        stdio: 'ignore',
+        env: { ...process.env, OLLAMA_HOST: '127.0.0.1:11434', OLLAMA_NOPRUNE: '1' },
+      });
+      ollamaChild.on('error', () => {});
+      ollamaChild.unref();
+    } else {
+      console.log(`${COLORS.AISRV}[OLLAMA ] Không phát hiện Ollama (AI Service sẽ chạy chế độ Rule-based / ML nội bộ).${COLORS.RESET}`);
+    }
   } else {
     console.log(`${COLORS.AISRV}[OLLAMA ] ✅ Máy chủ Local LLM Ollama đang hoạt động sẵn sàng trên 127.0.0.1:11434 (Hỗ trợ 100% Offline)${COLORS.RESET}`);
   }
 } catch {}
 
 const processes = [];
+
+// Tự động tìm kiếm trình thông dịch Python phù hợp trên máy
+function resolvePythonCmd() {
+  const candidateExecutables = [
+    'py',
+    'python',
+    'D:\\laragon\\laragon\\bin\\python\\python-3.10\\python.exe',
+    path.join(process.env.LOCALAPPDATA || '', 'Programs', 'Python', 'Python312', 'python.exe'),
+    path.join(process.env.LOCALAPPDATA || '', 'Programs', 'Python', 'Python310', 'python.exe'),
+  ];
+  for (const candidate of candidateExecutables) {
+    try {
+      if (candidate.includes('\\')) {
+        if (fs.existsSync(candidate)) return candidate;
+      } else {
+        execSync(`${candidate} --version`, { stdio: 'ignore' });
+        return candidate;
+      }
+    } catch {}
+  }
+  return 'python';
+}
+const pythonCmd = resolvePythonCmd();
 
 // Định nghĩa các dịch vụ cần chạy
 const SERVICES = [
@@ -101,7 +138,7 @@ const SERVICES = [
   {
     tag: 'AI-SRV  ',
     color: COLORS.AISRV,
-    cmd: 'py',
+    cmd: pythonCmd,
     args: ['-u', '-m', 'uvicorn', 'app.main:app', '--host', '0.0.0.0', '--port', '5004'],
     cwd: path.join(__dirname, 'services', '4-ai-service'),
     shell: false,

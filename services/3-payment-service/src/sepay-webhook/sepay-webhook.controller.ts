@@ -58,4 +58,10 @@ export class SepayWebhookController {
   async getStatus(@Param('id') id: string) {
     return this.sepayService.checkPaymentStatus(parseInt(id, 10));
   }
+
+  @Get('sync-sepay')
+  @ApiOperation({ summary: 'Chủ động quét các giao dịch mới từ SePay API' })
+  async syncSepay() {
+    return this.sepayService.syncTransactionsFromSepay();
+  }
 }

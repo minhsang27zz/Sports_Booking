@@ -1,4 +1,5 @@
 import { Injectable, BadRequestException, NotFoundException, ConflictException, Logger } from '@nestjs/common';
+import axios from 'axios';
 import { executeQuery, sql } from '../database/ormconfig';
 import { RabbitMQService } from '../messaging/rabbitmq.service';
 import { CourtStatusGateway } from '../gateways/court-status.gateway';
@@ -426,7 +427,102 @@ export class BookingsService {
       throw new NotFoundException('Không tìm thấy thông tin đơn đặt sân');
     }
 
-    const b = rows[0];
+    let b = rows[0];
+
+    // Nếu đơn chưa thanh toán, gọi nhanh sang Payment Service để kích hoạt kiểm tra SePay tức thì
+    if (b.payment_status !== 'paid') {
+      try {
+        const paymentUrl = process.env.PAYMENT_SERVICE_URL || 'http://localhost:5003';
+        const paymentCheck = await axios.get(`${paymentUrl}/api/payment/check/${bookingId}`, { timeout: 2500 });
+        if (paymentCheck.data?.paid || paymentCheck.data?.status === 'paid') {
+          await executeQuery(`
+            UPDATE bookings SET
+              payment_status = 'paid',
+              booking_status = N'Đã duyệt',
+              status = 'confirmed',
+              paid_at = ISNULL(paid_at, GETDATE()),
+              updated_at = GETDATE()
+            WHERE id = @id
+          `, { id: { type: sql.Int, value: bookingId } });
+
+          try {
+            const token = `QR_${b.booking_code || bookingId}_${Date.now().toString(36).toUpperCase()}`;
+            await executeQuery(`
+              IF NOT EXISTS (SELECT 1 FROM check_ins WHERE booking_id = @bId)
+              BEGIN
+                INSERT INTO check_ins (booking_id, qr_checkin_token, status, created_at)
+                VALUES (@bId, @token, 'pending', GETDATE())
+              END
+            `, {
+              bId: { type: sql.Int, value: bookingId },
+              token: { type: sql.NVarChar, value: token },
+            });
+          } catch {}
+
+          const updated = await executeQuery(`
+            SELECT id, booking_code, payment_status, booking_status, status,
+                   original_price, discount_amount, promo_code, promotion_id, total_price, paid_at,
+                   field_name, booking_date, start_time, end_time
+            FROM bookings
+            WHERE id = @id
+          `, { id: { type: sql.Int, value: bookingId } });
+          if (updated.length) b = updated[0];
+        }
+      } catch {}
+
+      // Dự phòng kiểm tra chéo trực tiếp bảng payments trên cùng MSSQL Server
+      if (b.payment_status !== 'paid') {
+        try {
+          const directCheck = await executeQuery<any>(`
+            SELECT id, status, transaction_code FROM [sporty_payment_db].[dbo].[payments]
+            WHERE (booking_id = @id OR booking_code = @code) AND status IN (N'Thành công', 'paid')
+          `, {
+            id: { type: sql.Int, value: bookingId },
+            code: { type: sql.NVarChar, value: b.booking_code },
+          });
+
+          if (directCheck.length > 0) {
+            await executeQuery(`
+              UPDATE bookings SET
+                payment_status = 'paid',
+                booking_status = N'Đã duyệt',
+                status = 'confirmed',
+                paid_at = ISNULL(paid_at, GETDATE()),
+                payment_transaction_id = @txId,
+                updated_at = GETDATE()
+              WHERE id = @id
+            `, {
+              id: { type: sql.Int, value: bookingId },
+              txId: { type: sql.NVarChar, value: directCheck[0].transaction_code || null },
+            });
+
+            try {
+              const token = `QR_${b.booking_code || bookingId}_${Date.now().toString(36).toUpperCase()}`;
+              await executeQuery(`
+                IF NOT EXISTS (SELECT 1 FROM check_ins WHERE booking_id = @bId)
+                BEGIN
+                  INSERT INTO check_ins (booking_id, qr_checkin_token, status, created_at)
+                  VALUES (@bId, @token, 'pending', GETDATE())
+                END
+              `, {
+                bId: { type: sql.Int, value: bookingId },
+                token: { type: sql.NVarChar, value: token },
+              });
+            } catch {}
+
+            const updated = await executeQuery(`
+              SELECT id, booking_code, payment_status, booking_status, status,
+                     original_price, discount_amount, promo_code, promotion_id, total_price, paid_at,
+                     field_name, booking_date, start_time, end_time
+              FROM bookings
+              WHERE id = @id
+            `, { id: { type: sql.Int, value: bookingId } });
+            if (updated.length) b = updated[0];
+          }
+        } catch {}
+      }
+    }
+
     return {
       success: true,
       bookingId: b.id,
