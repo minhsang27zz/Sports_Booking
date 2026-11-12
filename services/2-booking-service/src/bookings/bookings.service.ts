@@ -1,12 +1,25 @@
 import { Injectable, BadRequestException, NotFoundException, ConflictException, Logger } from '@nestjs/common';
 import axios from 'axios';
-import { executeQuery, sql } from '../database/ormconfig';
+import { executeQuery, getDbPool, sql } from '../database/ormconfig';
 import { RabbitMQService } from '../messaging/rabbitmq.service';
 import { CourtStatusGateway } from '../gateways/court-status.gateway';
 import { CatalogClientService } from './catalog-client.service';
 import { PromotionsService } from '../promotions/promotions.service';
 import { PricingLockService } from '../pricing-lock/pricing-lock.service';
 import { ConcurrencyLockService } from '../booking-holds/concurrency-lock.service';
+
+/**
+ * Tính đơn giá thực tế của từng khung giờ.
+ * Khung giờ cao điểm / Giờ vàng (17h - 21h) có phụ phí chiếu sáng và nhu cầu cao (+20%, làm tròn 10.000đ).
+ */
+export function calculateSlotPrice(basePrice: number, hourStr: string): number {
+  const hour = parseInt(hourStr.split(':')[0], 10);
+  if (hour >= 17 && hour <= 21) {
+    const raw = basePrice * 1.2;
+    return Math.round(raw / 10000) * 10000;
+  }
+  return basePrice;
+}
 
 @Injectable()
 export class BookingsService {
@@ -22,14 +35,18 @@ export class BookingsService {
   ) {}
 
   /**
-   * Tạo đơn đặt sân chính thức (tương thích 100% với BookingModal.jsx và luồng mở rộng)
+   * Tạo đơn đặt sân chính thức (Hỗ trợ chọn nhiều khung giờ, tính tiền tự động theo từng khung giờ & khóa Concurrency)
    */
   async confirmBooking(body: any) {
     const {
       fieldId,
       userId,
       date,
+      slots,
+      timeSlots,
       time,
+      startTime,
+      endTime,
       price,
       notes,
       customerName,
@@ -39,53 +56,61 @@ export class BookingsService {
       lockToken,
     } = body;
 
-    // Chuẩn hóa thời gian bắt đầu và kết thúc
-    let startTime = body.startTime || time;
-    let endTime = body.endTime;
-
-    if (!fieldId || !date || !startTime) {
-      throw new BadRequestException('Vui lòng chọn sân, ngày và khung giờ đặt sân!');
+    // Chuẩn hóa danh sách các khung giờ được chọn (hỗ trợ cả mảng slots/timeSlots và time đơn)
+    let requestedSlots: string[] = [];
+    if (Array.isArray(slots) && slots.length > 0) {
+      requestedSlots = slots.map(String);
+    } else if (Array.isArray(timeSlots) && timeSlots.length > 0) {
+      requestedSlots = timeSlots.map(String);
+    } else if (time) {
+      if (typeof time === 'string' && time.includes(',')) {
+        requestedSlots = time.split(',').map((s: string) => s.trim());
+      } else {
+        requestedSlots = [String(time).trim()];
+      }
+    } else if (startTime) {
+      requestedSlots = [String(startTime).trim()];
     }
 
-    // Nếu chỉ có giờ bắt đầu dạng HH:mm, tính giờ kết thúc = +1 tiếng
-    if (!endTime && typeof startTime === 'string') {
-      const parts = startTime.split(':');
+    requestedSlots = Array.from(new Set(requestedSlots.map((s) => s.slice(0, 5)))).sort();
+
+    if (!fieldId || !date || requestedSlots.length === 0) {
+      throw new BadRequestException('Vui lòng chọn sân, ngày và ít nhất một khung giờ đặt sân!');
+    }
+
+    const slotRanges = requestedSlots.map((s) => {
+      const parts = s.split(':');
       const startH = parseInt(parts[0], 10);
       const endH = startH + 1;
-      endTime = `${endH < 10 ? '0' + endH : endH}:${parts[1] || '00'}`;
-    }
+      const cleanStart = `${startH < 10 ? '0' + startH : startH}:${parts[1] || '00'}:00`;
+      const cleanEnd = `${endH < 10 ? '0' + endH : endH}:${parts[1] || '00'}:00`;
+      const label = `${cleanStart.slice(0, 5)} - ${cleanEnd.slice(0, 5)}`;
+      return { slot: s, cleanStart, cleanEnd, label };
+    });
 
-    // Chuẩn hóa định dạng HH:mm:ss nếu cần
-    if (startTime.length === 5) startTime = `${startTime}:00`;
-    if (endTime.length === 5) endTime = `${endTime}:00`;
-
-    // 1. Kiểm tra giá niêm yết hoặc giá đã khóa
-    let finalPrice = price !== undefined ? Number(price) : 0;
-    if (lockToken) {
-      try {
-        const lockRes = await this.pricingLockService.verifyLock(lockToken);
-        if (lockRes.valid && lockRes.lock.locked_price) {
-          finalPrice = Number(lockRes.lock.locked_price);
-        }
-      } catch (err) {
-        this.logger.warn(`Mã khóa giá ${lockToken} không hợp lệ hoặc đã hết hạn.`);
-      }
-    }
-
-    // 2. Tra cứu thông tin sân từ Catalog Service để snapshot
+    // 1. Tra cứu thông tin sân từ Catalog Service
     const fieldInfo = await this.catalogClient.getFieldById(Number(fieldId));
     const fieldName = fieldInfo?.name || `Sân #${fieldId}`;
     const branchName = fieldInfo?.branch_name || 'Hệ thống SPORTY';
-    if (!finalPrice && fieldInfo?.price_per_hour) {
-      finalPrice = Number(fieldInfo.price_per_hour);
-    }
+    const baseFieldPrice = Number(fieldInfo?.price_per_hour || 180000);
 
-    const originalPrice = finalPrice;
+    // 2. Tính đơn giá thực tế của từng khung giờ và tổng tiền sân ban đầu tại Backend
+    const slotItemsWithPrice = slotRanges.map((r) => {
+      const unitPrice = calculateSlotPrice(baseFieldPrice, r.slot);
+      return {
+        ...r,
+        price: unitPrice,
+      };
+    });
+
+    const calculatedOriginalPrice = slotItemsWithPrice.reduce((sum, item) => sum + item.price, 0);
+    const originalPrice = calculatedOriginalPrice;
     let discountAmount = 0;
+    let finalPrice = calculatedOriginalPrice;
     let appliedPromoCode: string | null = null;
+    let promotionId: number | null = null;
 
     // 3. Xử lý khuyến mãi nếu có
-    let promotionId: number | null = null;
     if (promoCode) {
       try {
         const promoRes = await this.promotionsService.applyPromotion(promoCode, originalPrice);
@@ -97,154 +122,249 @@ export class BookingsService {
         }
       } catch (err: any) {
         this.logger.warn(`Không áp dụng được mã khuyến mãi ${promoCode}: ${err.message}`);
+        throw new BadRequestException(err.message || 'Mã khuyến mãi không hợp lệ!');
       }
     }
 
-    // 4. Kiểm tra xung đột khung giờ trong Bookings
-    const existingBookings = await executeQuery(`
-      SELECT id FROM bookings
-      WHERE field_id = @fieldId
-        AND booking_date = @date
-        AND ((start_time < CAST(@endTime AS TIME) AND end_time > CAST(@startTime AS TIME)))
-        AND booking_status NOT IN (N'Đã huỷ', 'cancelled', N'Hết hạn')
-    `, {
-      fieldId: { type: sql.Int, value: fieldId },
-      date: { type: sql.Date, value: date },
-      startTime: { type: sql.NVarChar, value: startTime },
-      endTime: { type: sql.NVarChar, value: endTime },
-    });
+    // 4. Bắt đầu Transaction kiểm tra xung đột và tạo đơn với Concurrency Lock
+    const pool = await getDbPool();
+    const transaction = new sql.Transaction(pool);
+    await transaction.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
 
-    if (existingBookings.length > 0) {
-      throw new ConflictException('Khung giờ này vừa được người khác đặt trước. Vui lòng chọn khung giờ khác!');
-    }
+    try {
+      // Kiểm tra trùng lịch cho TOÀN BỘ các khung giờ đã chọn
+      for (const r of slotItemsWithPrice) {
+        // Kiểm tra trong booking_items
+        const checkItemReq = new sql.Request(transaction);
+        checkItemReq.input('fieldId', sql.Int, fieldId);
+        checkItemReq.input('date', sql.Date, date);
+        checkItemReq.input('startTime', sql.NVarChar, r.cleanStart);
 
-    // 5. Kiểm tra xung đột trong Booking Holds (trừ khi holdToken khớp với token của chính user này)
-    const existingHolds = await executeQuery(`
-      SELECT id, hold_token, user_id FROM booking_holds
-      WHERE field_id = @fieldId
-        AND booking_date = @date
-        AND status = 'holding'
-        AND expires_at > GETDATE()
-        AND ((start_time < CAST(@endTime AS TIME) AND end_time > CAST(@startTime AS TIME)))
-    `, {
-      fieldId: { type: sql.Int, value: fieldId },
-      date: { type: sql.Date, value: date },
-      startTime: { type: sql.NVarChar, value: startTime },
-      endTime: { type: sql.NVarChar, value: endTime },
-    });
+        const conflictItem = await checkItemReq.query(`
+          SELECT TOP 1 bi.id, b.booking_code
+          FROM booking_items bi WITH (UPDLOCK, HOLDLOCK)
+          JOIN bookings b WITH (UPDLOCK, HOLDLOCK) ON bi.booking_id = b.id
+          WHERE b.field_id = @fieldId
+            AND b.booking_date = @date
+            AND bi.start_time = CAST(@startTime AS TIME)
+            AND b.booking_status NOT IN (N'Đã huỷ', 'cancelled', N'Hết hạn')
+        `);
 
-    if (existingHolds.length > 0) {
-      const currentHold = existingHolds[0];
-      if (!holdToken || currentHold.hold_token !== holdToken) {
-        throw new ConflictException('Khung giờ này đang có người khác thao tác giữ chỗ. Vui lòng chọn khung giờ khác!');
+        if (conflictItem.recordset.length > 0) {
+          await transaction.rollback();
+          throw new ConflictException(`Khung giờ ${r.slot} vừa được người khác đặt trước. Vui lòng chọn lại!`);
+        }
+
+        // Kiểm tra trong bookings legacy (chưa có booking_items)
+        const checkLegacyReq = new sql.Request(transaction);
+        checkLegacyReq.input('fieldId', sql.Int, fieldId);
+        checkLegacyReq.input('date', sql.Date, date);
+        checkLegacyReq.input('startTime', sql.NVarChar, r.cleanStart);
+        checkLegacyReq.input('endTime', sql.NVarChar, r.cleanEnd);
+
+        const conflictLegacy = await checkLegacyReq.query(`
+          SELECT TOP 1 id, booking_code
+          FROM bookings WITH (UPDLOCK, HOLDLOCK)
+          WHERE field_id = @fieldId
+            AND booking_date = @date
+            AND ((start_time < CAST(@endTime AS TIME) AND end_time > CAST(@startTime AS TIME)))
+            AND booking_status NOT IN (N'Đã huỷ', 'cancelled', N'Hết hạn')
+            AND NOT EXISTS (SELECT 1 FROM booking_items bi WHERE bi.booking_id = bookings.id)
+        `);
+
+        if (conflictLegacy.recordset.length > 0) {
+          await transaction.rollback();
+          throw new ConflictException(`Khung giờ ${r.slot} vừa được người khác đặt trước. Vui lòng chọn lại!`);
+        }
+
+        // Kiểm tra trong booking_holds (giữ chỗ tạm thời)
+        const checkHoldReq = new sql.Request(transaction);
+        checkHoldReq.input('fieldId', sql.Int, fieldId);
+        checkHoldReq.input('date', sql.Date, date);
+        checkHoldReq.input('startTime', sql.NVarChar, r.cleanStart);
+        checkHoldReq.input('endTime', sql.NVarChar, r.cleanEnd);
+
+        const conflictHold = await checkHoldReq.query(`
+          SELECT TOP 1 id, hold_token
+          FROM booking_holds WITH (UPDLOCK, HOLDLOCK)
+          WHERE field_id = @fieldId
+            AND booking_date = @date
+            AND status = 'holding'
+            AND expires_at > GETDATE()
+            AND ((start_time < CAST(@endTime AS TIME) AND end_time > CAST(@startTime AS TIME)))
+        `);
+
+        if (conflictHold.recordset.length > 0) {
+          const hold = conflictHold.recordset[0];
+          if (!holdToken || hold.hold_token !== holdToken) {
+            await transaction.rollback();
+            throw new ConflictException(`Khung giờ ${r.slot} đang có người khác thao tác giữ chỗ. Vui lòng chọn lại!`);
+          }
+        }
       }
+
+      // 5. Sinh mã đơn đặt sân duy nhất: SP + YYYYMMDD + Random
+      const now = new Date();
+      const dateStr = now.toISOString().slice(0, 10).replace(/-/g, '');
+      const rand = Math.floor(1000 + Math.random() * 9000);
+      const bookingCode = `SP${dateStr}${rand}`;
+
+      const earliestStart = slotRanges[0].cleanStart;
+      const latestEnd = slotRanges[slotRanges.length - 1].cleanEnd;
+      const timeSlotsStr = requestedSlots.join(', ');
+      const totalHours = requestedSlots.length;
+
+      // 6. Chèn vào CSDL bảng bookings
+      const insertBookingReq = new sql.Request(transaction);
+      insertBookingReq.input('userId', sql.Int, userId || 1);
+      insertBookingReq.input('fieldId', sql.Int, fieldId);
+      insertBookingReq.input('promoId', sql.Int, promotionId);
+      insertBookingReq.input('promoCode', sql.NVarChar, appliedPromoCode);
+      insertBookingReq.input('bookingCode', sql.NVarChar, bookingCode);
+      insertBookingReq.input('date', sql.Date, date);
+      insertBookingReq.input('startTime', sql.NVarChar, earliestStart);
+      insertBookingReq.input('endTime', sql.NVarChar, latestEnd);
+      insertBookingReq.input('timeSlots', sql.NVarChar, timeSlotsStr);
+      insertBookingReq.input('totalHours', sql.Int, totalHours);
+      insertBookingReq.input('originalPrice', sql.Decimal(10, 2), originalPrice);
+      insertBookingReq.input('discountAmount', sql.Decimal(10, 2), discountAmount);
+      insertBookingReq.input('totalPrice', sql.Decimal(10, 2), finalPrice);
+      insertBookingReq.input('customerName', sql.NVarChar, customerName || null);
+      insertBookingReq.input('customerPhone', sql.NVarChar, customerPhone || null);
+      insertBookingReq.input('fieldName', sql.NVarChar, fieldName);
+      insertBookingReq.input('branchName', sql.NVarChar, branchName);
+      insertBookingReq.input('notes', sql.NVarChar, notes || null);
+
+      const insertBookingQuery = `
+        INSERT INTO bookings (
+          user_id, field_id, promotion_id, promo_code, booking_code, booking_date, start_time, end_time,
+          time_slots, total_hours, original_price, discount_amount, total_price, booking_status, status,
+          payment_status, payment_method, customer_name, customer_phone, field_name, branch_name, notes,
+          created_at, updated_at
+        )
+        OUTPUT INSERTED.id
+        VALUES (
+          @userId, @fieldId, @promoId, @promoCode, @bookingCode, @date, CAST(@startTime AS TIME), CAST(@endTime AS TIME),
+          @timeSlots, @totalHours, @originalPrice, @discountAmount, @totalPrice, N'Chờ thanh toán', 'pending',
+          'pending_payment', N'QR_BANKING', @customerName, @customerPhone, @fieldName, @branchName, @notes,
+          GETDATE(), GETDATE()
+        )
+      `;
+      const insertBookingRes = await insertBookingReq.query(insertBookingQuery);
+      const bookingId = insertBookingRes.recordset[0]?.id;
+
+      // 7. Chèn từng khung giờ vào bảng booking_items
+      for (const item of slotItemsWithPrice) {
+        const itemReq = new sql.Request(transaction);
+        itemReq.input('bookingId', sql.Int, bookingId);
+        itemReq.input('fieldId', sql.Int, fieldId);
+        itemReq.input('bookingDate', sql.Date, date);
+        itemReq.input('startTime', sql.NVarChar, item.cleanStart);
+        itemReq.input('endTime', sql.NVarChar, item.cleanEnd);
+        itemReq.input('slotLabel', sql.NVarChar, item.label);
+        itemReq.input('price', sql.Decimal(10, 2), item.price);
+
+        await itemReq.query(`
+          INSERT INTO booking_items (booking_id, field_id, booking_date, start_time, end_time, slot_label, price, created_at)
+          VALUES (@bookingId, @fieldId, @bookingDate, CAST(@startTime AS TIME), CAST(@endTime AS TIME), @slotLabel, @price, GETDATE())
+        `);
+      }
+
+      // Tăng số lượt sử dụng voucher nếu có
+      if (promotionId) {
+        const promoUsageReq = new sql.Request(transaction);
+        promoUsageReq.input('promoId', sql.Int, promotionId);
+        await promoUsageReq.query(`
+          UPDATE promotions SET used_count = ISNULL(used_count, 0) + 1, updated_at = GETDATE()
+          WHERE id = @promoId
+        `);
+      }
+
+      // 8. Cập nhật booking_holds thành confirmed nếu có holdToken
+      if (holdToken) {
+        const holdReq = new sql.Request(transaction);
+        holdReq.input('token', sql.NVarChar, holdToken);
+        await holdReq.query(`UPDATE booking_holds SET status = 'confirmed' WHERE hold_token = @token`);
+      }
+
+      // Commit toàn bộ Transaction một cách nguyên tử (Atomic)
+      await transaction.commit();
+
+      // 9. Phát sự kiện Socket.io và publish RabbitMQ
+      const eventPayload = {
+        bookingId,
+        bookingCode,
+        fieldId,
+        userId: userId || 1,
+        totalPrice: finalPrice,
+        originalPrice,
+        discountAmount,
+        promoCode: appliedPromoCode,
+        date,
+        slots: requestedSlots,
+        timeSlots: timeSlotsStr,
+        totalHours,
+        startTime: earliestStart.slice(0, 5),
+        endTime: latestEnd.slice(0, 5),
+        fieldName,
+        branchName,
+      };
+
+      await this.rabbitMQService.publish('booking.created', eventPayload);
+
+      for (const s of requestedSlots) {
+        const endH = parseInt(s.split(':')[0], 10) + 1;
+        this.courtStatusGateway.broadcastBookingConfirmed({
+          bookingId,
+          bookingCode,
+          fieldId,
+          date,
+          startTime: s,
+          endTime: `${endH < 10 ? '0' + endH : endH}:00`,
+        });
+      }
+
+      return {
+        success: true,
+        message: 'Đặt sân thành công! Chuyển sang thanh toán.',
+        bookingId,
+        bookingCode,
+        originalPrice,
+        discountAmount,
+        finalPrice,
+        promoCode: appliedPromoCode,
+        slots: requestedSlots,
+        totalHours,
+        slotDetails: slotItemsWithPrice.map((i) => ({
+          slot: i.slot,
+          label: i.label,
+          price: i.price,
+        })),
+        booking: {
+          id: bookingId,
+          booking_code: bookingCode,
+          field_id: fieldId,
+          field_name: fieldName,
+          booking_date: date,
+          start_time: earliestStart.slice(0, 5),
+          end_time: latestEnd.slice(0, 5),
+          time_slots: timeSlotsStr,
+          total_hours: totalHours,
+          original_price: originalPrice,
+          discount_amount: discountAmount,
+          promo_code: appliedPromoCode,
+          total_price: finalPrice,
+          booking_status: 'Chờ thanh toán',
+          status: 'pending',
+          payment_status: 'pending_payment',
+        },
+      };
+    } catch (err: any) {
+      try {
+        await transaction.rollback();
+      } catch {}
+      throw err;
     }
-
-    // 6. Sinh mã đơn đặt sân duy nhất: SP + YYYYMMDD + Random
-    const now = new Date();
-    const dateStr = now.toISOString().slice(0, 10).replace(/-/g, '');
-    const rand = Math.floor(1000 + Math.random() * 9000);
-    const bookingCode = `SP${dateStr}${rand}`;
-
-    // 7. Chèn vào CSDL bảng bookings
-    const insertResult = await executeQuery(`
-      INSERT INTO bookings (
-        user_id, field_id, promotion_id, promo_code, booking_code, booking_date, start_time, end_time,
-        original_price, discount_amount, total_price, booking_status, status, payment_status, payment_method,
-        customer_name, customer_phone, field_name, branch_name, notes, created_at, updated_at
-      )
-      OUTPUT INSERTED.id
-      VALUES (
-        @userId, @fieldId, @promoId, @promoCode, @bookingCode, @date, CAST(@startTime AS TIME), CAST(@endTime AS TIME),
-        @originalPrice, @discountAmount, @totalPrice, N'Chờ thanh toán', 'pending', 'pending_payment', N'QR_BANKING',
-        @customerName, @customerPhone, @fieldName, @branchName, @notes, GETDATE(), GETDATE()
-      )
-    `, {
-      userId: { type: sql.Int, value: userId || 1 },
-      fieldId: { type: sql.Int, value: fieldId },
-      promoId: { type: sql.Int, value: promotionId },
-      promoCode: { type: sql.NVarChar, value: appliedPromoCode },
-      bookingCode: { type: sql.NVarChar, value: bookingCode },
-      date: { type: sql.Date, value: date },
-      startTime: { type: sql.NVarChar, value: startTime },
-      endTime: { type: sql.NVarChar, value: endTime },
-      originalPrice: { type: sql.Decimal(10, 2), value: originalPrice },
-      discountAmount: { type: sql.Decimal(10, 2), value: discountAmount },
-      totalPrice: { type: sql.Decimal(10, 2), value: finalPrice },
-      customerName: { type: sql.NVarChar, value: customerName || null },
-      customerPhone: { type: sql.NVarChar, value: customerPhone || null },
-      fieldName: { type: sql.NVarChar, value: fieldName },
-      branchName: { type: sql.NVarChar, value: branchName },
-      notes: { type: sql.NVarChar, value: notes || null },
-    });
-
-    const bookingId = insertResult[0]?.id;
-
-    // Tăng bộ đếm sử dụng nếu có áp dụng mã khuyến mãi
-    if (promotionId) {
-      await this.promotionsService.incrementUsage(promotionId);
-    }
-
-    // 8. Cập nhật booking_holds thành confirmed nếu có holdToken
-    if (holdToken) {
-      await executeQuery(`
-        UPDATE booking_holds SET status = 'confirmed' WHERE hold_token = @token
-      `, { token: { type: sql.NVarChar, value: holdToken } });
-    }
-
-    // 9. Phát sự kiện Socket.io và publish RabbitMQ
-    const eventPayload = {
-      bookingId,
-      bookingCode,
-      fieldId,
-      userId: userId || 1,
-      totalPrice: finalPrice,
-      originalPrice,
-      discountAmount,
-      promoCode: appliedPromoCode,
-      date,
-      startTime: startTime.slice(0, 5),
-      endTime: endTime.slice(0, 5),
-      fieldName,
-      branchName,
-    };
-
-    await this.rabbitMQService.publish('booking.created', eventPayload);
-    this.courtStatusGateway.broadcastBookingConfirmed({
-      bookingId,
-      bookingCode,
-      fieldId,
-      date,
-      startTime: startTime.slice(0, 5),
-      endTime: endTime.slice(0, 5),
-    });
-
-    return {
-      success: true,
-      message: 'Đặt sân thành công! Chuyển sang thanh toán.',
-      bookingId,
-      bookingCode,
-      originalPrice,
-      discountAmount,
-      finalPrice,
-      promoCode: appliedPromoCode,
-      booking: {
-        id: bookingId,
-        booking_code: bookingCode,
-        field_id: fieldId,
-        field_name: fieldName,
-        booking_date: date,
-        start_time: startTime.slice(0, 5),
-        end_time: endTime.slice(0, 5),
-        original_price: originalPrice,
-        discount_amount: discountAmount,
-        promo_code: appliedPromoCode,
-        total_price: finalPrice,
-        booking_status: 'Chờ thanh toán',
-        status: 'pending',
-        payment_status: 'pending_payment',
-      },
-    };
   }
 
   /**
@@ -252,11 +372,22 @@ export class BookingsService {
    */
   async getFieldsAvailabilityByDate(date?: string) {
     const targetDate = date || new Date().toISOString().slice(0, 10);
+    // Đếm số khung giờ đã được đặt từ cả booking_items và bookings cũ
     const rows = await executeQuery(`
       SELECT field_id, COUNT(*) as booked_count
-      FROM bookings
-      WHERE booking_date = @date
-        AND booking_status NOT IN (N'Đã huỷ', 'cancelled', N'Hết hạn')
+      FROM (
+        SELECT bi.field_id, bi.booking_date, bi.start_time
+        FROM booking_items bi
+        JOIN bookings b ON bi.booking_id = b.id
+        WHERE b.booking_date = @date
+          AND b.booking_status NOT IN (N'Đã huỷ', 'cancelled', N'Hết hạn')
+        UNION
+        SELECT b.field_id, b.booking_date, b.start_time
+        FROM bookings b
+        WHERE b.booking_date = @date
+          AND b.booking_status NOT IN (N'Đã huỷ', 'cancelled', N'Hết hạn')
+          AND NOT EXISTS (SELECT 1 FROM booking_items bi WHERE bi.booking_id = b.id)
+      ) active_slots
       GROUP BY field_id
     `, {
       date: { type: sql.Date, value: targetDate },
@@ -285,23 +416,37 @@ export class BookingsService {
   }
 
   /**
-   * Lấy danh sách các khung giờ đã được đặt của sân theo ngày (phục vụ BookingModal.jsx)
-   * Trả về định dạng { success: true, bookedSlots: ['08:00', '18:00', ...] }
+   * Lấy danh sách các khung giờ đã được đặt của sân theo ngày và bảng giá từng khung giờ (phục vụ BookingModal.jsx)
+   * Trả về định dạng: { success: true, basePrice, slotPrices, peakHours, bookedSlots: ['08:00', '18:00', ...] }
    */
   async getBookedSlots(fieldId: number, date: string) {
-    // 1. Lấy từ Bookings
-    const bookings = await executeQuery(`
-      SELECT start_time, end_time, booking_status, status
-      FROM bookings
-      WHERE field_id = @fieldId
-        AND booking_date = @date
-        AND booking_status NOT IN (N'Đã huỷ', 'cancelled', N'Hết hạn')
+    // 1. Lấy từ Booking Items (các đơn đặt nhiều khung giờ)
+    const bookingItems = await executeQuery(`
+      SELECT bi.start_time, bi.end_time
+      FROM booking_items bi
+      JOIN bookings b ON bi.booking_id = b.id
+      WHERE b.field_id = @fieldId
+        AND b.booking_date = @date
+        AND b.booking_status NOT IN (N'Đã huỷ', 'cancelled', N'Hết hạn')
     `, {
       fieldId: { type: sql.Int, value: fieldId },
       date: { type: sql.Date, value: date },
     });
 
-    // 2. Lấy từ Booking Holds đang giữ chỗ
+    // 2. Lấy từ Bookings đơn lẻ cũ (chưa qua booking_items nếu có)
+    const legacyBookings = await executeQuery(`
+      SELECT b.start_time, b.end_time, b.booking_status, b.status
+      FROM bookings b
+      WHERE b.field_id = @fieldId
+        AND b.booking_date = @date
+        AND b.booking_status NOT IN (N'Đã huỷ', 'cancelled', N'Hết hạn')
+        AND NOT EXISTS (SELECT 1 FROM booking_items bi WHERE bi.booking_id = b.id)
+    `, {
+      fieldId: { type: sql.Int, value: fieldId },
+      date: { type: sql.Date, value: date },
+    });
+
+    // 3. Lấy từ Booking Holds đang giữ chỗ tạm
     const holds = await executeQuery(`
       SELECT start_time, end_time
       FROM booking_holds
@@ -316,35 +461,52 @@ export class BookingsService {
 
     const bookedSet = new Set<string>();
 
-    const parseTime = (val: any): string => {
-      if (!val) return '00:00';
-      if (typeof val === 'string') return val.slice(0, 5);
-      if (val instanceof Date) {
-        return `${val.getUTCHours().toString().padStart(2, '0')}:${val.getUTCMinutes().toString().padStart(2, '0')}`;
-      }
-      return String(val).slice(0, 5);
+    const parseHour = (val: any): number => {
+      if (!val) return 0;
+      if (typeof val === 'string') return parseInt(val.slice(0, 2), 10);
+      if (val instanceof Date) return val.getUTCHours();
+      return parseInt(String(val).slice(0, 2), 10);
     };
 
-    bookings.forEach((b) => {
-      bookedSet.add(parseTime(b.start_time));
-    });
+    const addSlotsBetween = (startVal: any, endVal: any) => {
+      const startH = parseHour(startVal);
+      let endH = parseHour(endVal);
+      if (endH <= startH) endH = startH + 1;
+      for (let h = startH; h < endH; h++) {
+        bookedSet.add(`${h < 10 ? '0' + h : h}:00`);
+      }
+    };
 
-    holds.forEach((h) => {
-      bookedSet.add(parseTime(h.start_time));
-    });
+    bookingItems.forEach((bi) => addSlotsBetween(bi.start_time, bi.end_time));
+    legacyBookings.forEach((b) => addSlotsBetween(b.start_time, b.end_time));
+    holds.forEach((h) => addSlotsBetween(h.start_time, h.end_time));
 
     const bookedSlots = Array.from(bookedSet).sort();
+
+    // 4. Lấy đơn giá thực tế theo từng khung giờ từ hệ thống Catalog
+    const fieldInfo = await this.catalogClient.getFieldById(fieldId);
+    const basePrice = Number(fieldInfo?.price_per_hour || 180000);
+
+    const slotPrices: Record<string, number> = {};
+    const peakHours: string[] = [];
+    for (let i = 7; i <= 22; i++) {
+      const hourStr = `${i < 10 ? '0' + i : i}:00`;
+      const price = calculateSlotPrice(basePrice, hourStr);
+      slotPrices[hourStr] = price;
+      if (i >= 17 && i <= 21) {
+        peakHours.push(hourStr);
+      }
+    }
 
     return {
       success: true,
       fieldId,
+      fieldName: fieldInfo?.name || `Sân #${fieldId}`,
       date,
-      bookedSlots, // Đúng cấu trúc BookingModal.jsx: res.data.bookedSlots
-      slots: bookings.map((b) => ({
-        start: parseTime(b.start_time),
-        end: parseTime(b.end_time),
-        status: b.booking_status || b.status,
-      })),
+      basePrice,
+      slotPrices,
+      peakHours,
+      bookedSlots,
     };
   }
 
@@ -418,7 +580,7 @@ export class BookingsService {
     const rows = await executeQuery(`
       SELECT id, booking_code, payment_status, booking_status, status,
              original_price, discount_amount, promo_code, promotion_id, total_price, paid_at,
-             field_name, booking_date, start_time, end_time
+             field_name, booking_date, start_time, end_time, time_slots, total_hours
       FROM bookings
       WHERE id = @id
     `, { id: { type: sql.Int, value: bookingId } });
@@ -523,6 +685,13 @@ export class BookingsService {
       }
     }
 
+    const items = await executeQuery(`
+      SELECT id, start_time, end_time, slot_label, price
+      FROM booking_items
+      WHERE booking_id = @id
+      ORDER BY start_time ASC
+    `, { id: { type: sql.Int, value: bookingId } });
+
     return {
       success: true,
       bookingId: b.id,
@@ -536,6 +705,15 @@ export class BookingsService {
       promotion_id: b.promotion_id || null,
       total_price: Number(b.total_price),
       paid_at: b.paid_at,
+      time_slots: b.time_slots || null,
+      total_hours: b.total_hours || items.length || 1,
+      items: items.map((it: any) => ({
+        id: it.id,
+        label: it.slot_label,
+        startTime: typeof it.start_time === 'string' ? it.start_time.slice(0, 5) : '00:00',
+        endTime: typeof it.end_time === 'string' ? it.end_time.slice(0, 5) : '00:00',
+        price: Number(it.price),
+      })),
     };
   }
 
@@ -711,12 +889,29 @@ export class BookingsService {
       const startStr = typeof b.start_time === 'string' ? b.start_time.slice(0, 5) : '00:00';
       const endStr = typeof b.end_time === 'string' ? b.end_time.slice(0, 5) : '00:00';
 
-      this.courtStatusGateway.broadcastSlotReleased({
-        fieldId: b.field_id,
-        date: dateStr,
-        startTime: startStr,
-        endTime: endStr,
+      const items = await executeQuery(`SELECT start_time, end_time FROM booking_items WHERE booking_id = @id`, {
+        id: { type: sql.Int, value: id },
       });
+
+      if (items.length > 0) {
+        for (const it of items) {
+          const s = typeof it.start_time === 'string' ? it.start_time.slice(0, 5) : '00:00';
+          const e = typeof it.end_time === 'string' ? it.end_time.slice(0, 5) : '00:00';
+          this.courtStatusGateway.broadcastSlotReleased({
+            fieldId: b.field_id,
+            date: dateStr,
+            startTime: s,
+            endTime: e,
+          });
+        }
+      } else {
+        this.courtStatusGateway.broadcastSlotReleased({
+          fieldId: b.field_id,
+          date: dateStr,
+          startTime: startStr,
+          endTime: endStr,
+        });
+      }
     }
 
     await this.rabbitMQService.publish('booking.cancelled', { bookingId: id });

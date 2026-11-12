@@ -17,6 +17,10 @@ const Payment = () => {
   const {
     fieldName,
     time,
+    date,
+    slots,
+    totalHours: initTotalHours,
+    slotDetails: initSlotDetails,
     price,
     address,
     bookingId,
@@ -39,6 +43,9 @@ const Payment = () => {
   const [timeLeft, setTimeLeft] = useState(EXPIRE_SEC);
   const [bookingCode, setCode] = useState(initCode || null);
   const [copied, setCopied] = useState(false);
+  const [bookingDate, setBookingDate] = useState(date || null);
+  const [slotDetails, setSlotDetails] = useState(initSlotDetails || []);
+  const [totalHours, setTotalHours] = useState(initTotalHours || (initSlotDetails ? initSlotDetails.length : 1));
 
   // State Quản lý Mã Giảm Giá / Voucher ngay tại màn hình Thanh Toán Giao Dịch
   const [originalPrice, setOriginalPrice] = useState(
@@ -113,6 +120,17 @@ const Payment = () => {
         if (data.discount_amount !== undefined) setDiscountAmount(Number(data.discount_amount));
         if (data.promo_code !== undefined) setAppliedPromoCode(data.promo_code || '');
         if (data.total_price) setFinalAmount(Number(data.total_price));
+        if (data.items && data.items.length > 0 && slotDetails.length === 0) {
+          setSlotDetails(data.items.map((it) => ({
+            slot: it.startTime,
+            label: it.label || `${it.startTime} - ${it.endTime}`,
+            price: Number(it.price),
+          })));
+          setTotalHours(data.items.length);
+        }
+        if (data.booking_date && !bookingDate) {
+          setBookingDate(data.booking_date);
+        }
 
         if (data.payment_status === 'paid') {
           clearInterval(pollRef.current);
@@ -399,13 +417,58 @@ const Payment = () => {
                 </span>
               </div>
             )}
+            {/* Ngày đặt sân */}
             <div className="d-flex justify-content-between align-items-center mb-2">
               <span className="d-flex align-items-center gap-1" style={{ color: '#94a3b8', fontSize: '0.84rem', fontWeight: 600 }}>
-                <Clock size={12} color="#2ecc71" />
-                Thời gian
+                📅 Ngày đặt
               </span>
-              <span className="text-white fw-bold">{formatDateTimeVN(time)}</span>
+              <span className="text-white fw-bold">
+                {formatDateTimeVN(bookingDate || (time && time.includes('-') ? time.split('-').pop().trim() : 'Hôm nay'))}
+              </span>
             </div>
+
+            {/* Danh sách các khung giờ đã chọn và đơn giá từng khung giờ */}
+            {slotDetails && slotDetails.length > 0 ? (
+              <div className="mb-2 p-2.5 rounded-3" style={{ background: '#080d19', border: '1px solid rgba(46, 204, 113, 0.25)' }}>
+                <div className="d-flex justify-content-between align-items-center mb-2">
+                  <span className="text-white-50 small fw-bold d-flex align-items-center gap-1">
+                    <Clock size={12} color="#2ecc71" /> Khung giờ đặt:
+                  </span>
+                  <span className="badge rounded-pill" style={{ background: 'rgba(46, 204, 113, 0.2)', color: '#4ade80', fontSize: '0.74rem', fontWeight: 800 }}>
+                    Tổng cộng: {totalHours || slotDetails.length} giờ
+                  </span>
+                </div>
+                <div className="d-flex flex-column gap-1.5">
+                  {slotDetails.map((item, idx) => (
+                    <div
+                      key={idx}
+                      className="d-flex justify-content-between align-items-center px-2.5 py-1.5 rounded-2"
+                      style={{ background: 'rgba(255, 255, 255, 0.04)', border: '1px solid rgba(255, 255, 255, 0.06)' }}
+                    >
+                      <span className="text-white small fw-semibold d-flex align-items-center gap-1">
+                        ⏱ {item.label || item.slot}
+                        {item.isPeak && (
+                          <span className="badge rounded-pill" style={{ background: 'rgba(245, 158, 11, 0.2)', color: '#fbbf24', fontSize: '0.62rem' }}>
+                            Giờ vàng
+                          </span>
+                        )}
+                      </span>
+                      <span className="fw-bold small" style={{ color: '#2ecc71' }}>
+                        {Number(item.price).toLocaleString('vi-VN')}đ
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ) : (
+              <div className="d-flex justify-content-between align-items-center mb-2">
+                <span className="d-flex align-items-center gap-1" style={{ color: '#94a3b8', fontSize: '0.84rem', fontWeight: 600 }}>
+                  <Clock size={12} color="#2ecc71" />
+                  Thời gian
+                </span>
+                <span className="text-white fw-bold">{formatDateTimeVN(time)}</span>
+              </div>
+            )}
 
             <hr style={{ borderColor: 'rgba(255,255,255,0.12)', margin: '12px 0' }} />
 
@@ -525,28 +588,27 @@ const Payment = () => {
               )}
             </div>
 
-            {/* Chi tiết giá gốc, giảm giá và tổng thanh toán */}
+            {/* Chi tiết tổng tiền trước giảm giá, giảm giá bởi voucher và tổng thanh toán */}
+            <div className="d-flex justify-content-between align-items-center mb-1">
+              <span style={{ color: '#94a3b8', fontSize: '0.84rem' }}>Tổng tiền trước giảm giá:</span>
+              <span className={`fw-semibold ${discountAmount > 0 ? 'text-decoration-line-through text-muted' : 'text-white'}`} style={{ fontSize: '0.86rem' }}>
+                {Number(originalPrice).toLocaleString('vi-VN')}đ
+              </span>
+            </div>
+
             {discountAmount > 0 && (
-              <>
-                <div className="d-flex justify-content-between align-items-center mb-1">
-                  <span style={{ color: '#94a3b8', fontSize: '0.84rem' }}>Giá thuê sân gốc</span>
-                  <span className="text-decoration-line-through" style={{ color: '#94a3b8', fontSize: '0.84rem' }}>
-                    {Number(originalPrice).toLocaleString('vi-VN')}đ
-                  </span>
-                </div>
-                <div className="d-flex justify-content-between align-items-center mb-1">
-                  <span className="text-warning small fw-semibold">
-                    Ưu đãi Voucher ({appliedPromoCode})
-                  </span>
-                  <span className="text-warning fw-bold small">
-                    -{Number(discountAmount).toLocaleString('vi-VN')}đ
-                  </span>
-                </div>
-              </>
+              <div className="d-flex justify-content-between align-items-center mb-1">
+                <span className="text-warning small fw-semibold">
+                  Số tiền được giảm bởi voucher ({appliedPromoCode || 'Voucher'}):
+                </span>
+                <span className="text-warning fw-bold small">
+                  -{Number(discountAmount).toLocaleString('vi-VN')}đ
+                </span>
+              </div>
             )}
 
-            <div className="d-flex justify-content-between align-items-center mt-2 pt-1">
-              <span className="fw-bold" style={{ color: '#cbd5e1', fontSize: '0.88rem' }}>TỔNG THANH TOÁN</span>
+            <div className="d-flex justify-content-between align-items-center mt-2 pt-2 border-top border-secondary border-opacity-25">
+              <span className="fw-bold" style={{ color: '#cbd5e1', fontSize: '0.9rem' }}>TỔNG SỐ TIỀN CẦN THANH TOÁN</span>
               <span className="fw-black" style={{ color: '#2ecc71', fontSize: '1.3rem' }}>
                 {priceDisplay}
               </span>

@@ -46,6 +46,10 @@ BEGIN
         booking_date DATE NOT NULL,
         start_time TIME NOT NULL,
         end_time TIME NOT NULL,
+        time_slots NVARCHAR(500) NULL,      -- e.g. 07:00, 14:00
+        total_hours INT DEFAULT 1,          -- Tổng số giờ đặt
+        original_price DECIMAL(10, 2) NULL,
+        discount_amount DECIMAL(10, 2) NULL,
         total_price DECIMAL(10, 2) NOT NULL,
 
         -- Trạng thái đơn đặt sân
@@ -71,6 +75,26 @@ BEGIN
     CREATE INDEX IX_bookings_user_id ON bookings(user_id);
     CREATE INDEX IX_bookings_field_date ON bookings(field_id, booking_date);
     CREATE INDEX IX_bookings_status ON bookings(booking_status);
+END
+GO
+
+-- 2.1 Booking Items Table (Chi tiết các khung giờ trong từng đơn đặt sân - Hỗ trợ đặt nhiều khung giờ)
+IF NOT EXISTS (SELECT * FROM sys.objects WHERE object_id = OBJECT_ID(N'[dbo].[booking_items]') AND type in (N'U'))
+BEGIN
+    CREATE TABLE booking_items (
+        id INT IDENTITY(1,1) PRIMARY KEY,
+        booking_id INT NOT NULL,
+        field_id INT NOT NULL,
+        booking_date DATE NOT NULL,
+        start_time TIME NOT NULL,
+        end_time TIME NOT NULL,
+        slot_label NVARCHAR(50) NULL,
+        price DECIMAL(10, 2) NOT NULL,
+        created_at DATETIME2 DEFAULT GETDATE(),
+        FOREIGN KEY (booking_id) REFERENCES bookings(id) ON DELETE CASCADE
+    );
+    CREATE INDEX IX_booking_items_slot ON booking_items(field_id, booking_date, start_time, end_time);
+    CREATE INDEX IX_booking_items_booking_id ON booking_items(booking_id);
 END
 GO
 

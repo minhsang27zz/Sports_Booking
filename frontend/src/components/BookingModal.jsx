@@ -1,7 +1,7 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import axios from 'axios';
-import { Tag, X } from 'lucide-react';
+import { Tag, X, Clock, AlertTriangle } from 'lucide-react';
 import { API_BASE_URL } from '../utils/apiConfig';
 
 const formatDateVN = (dateStr) => {
@@ -17,24 +17,31 @@ const formatDateVN = (dateStr) => {
 const BookingModal = ({ field, selectedDate, onClose, onConfirm }) => {
   const navigate = useNavigate();
   const [bookedSlots, setBookedSlots] = useState([]);
+  const [slotPrices, setSlotPrices] = useState({});
+  const [peakHours, setPeakHours] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [selectedSlot, setSelectedSlot] = useState(null);
+  const [selectedSlots, setSelectedSlots] = useState([]); // Mảng nhiều khung giờ được chọn
 
   // State Mã giảm giá / Voucher ngay trong bước Đặt sân
-  const basePrice = Number(field.price_per_hour || 160000);
   const [promoCode, setPromoCode] = useState('');
   const [appliedPromo, setAppliedPromo] = useState(null);
   const [promoLoading, setPromoLoading] = useState(false);
   const [promoMessage, setPromoMessage] = useState(null);
 
-  // Fetch already booked slots for this field and date
+  // 1. Tải danh sách các khung giờ đã được đặt & bảng giá thực tế từng khung giờ từ hệ thống
   useEffect(() => {
     const fetchBookedSlots = async () => {
       setLoading(true);
       try {
         const res = await axios.get(`${API_BASE_URL}/api/fields/${field.id}/booked-slots?date=${selectedDate}`);
         if (res.data.success) {
-          setBookedSlots(res.data.bookedSlots);
+          setBookedSlots(res.data.bookedSlots || []);
+          if (res.data.slotPrices) {
+            setSlotPrices(res.data.slotPrices);
+          }
+          if (res.data.peakHours) {
+            setPeakHours(res.data.peakHours);
+          }
         }
       } catch (error) {
         console.error('Lỗi khi tải lịch sân:', error);
@@ -45,6 +52,7 @@ const BookingModal = ({ field, selectedDate, onClose, onConfirm }) => {
     fetchBookedSlots();
   }, [field.id, selectedDate]);
 
+  // Sinh danh sách 16 khung giờ trong ngày (07:00 - 22:00)
   const today = new Date();
   const todayStr = today.toISOString().split('T')[0];
   const currentHour = today.getHours();
@@ -60,12 +68,60 @@ const BookingModal = ({ field, selectedDate, onClose, onConfirm }) => {
     }
   }
 
+  // Lấy đơn giá thực tế của một khung giờ từ dữ liệu hệ thống (hỗ trợ khung giờ có giá khác nhau)
+  const getSlotPrice = (hourStr) => {
+    if (slotPrices[hourStr]) return Number(slotPrices[hourStr]);
+    const base = Number(field.price_per_hour || 180000);
+    const hourNum = parseInt(hourStr.split(':')[0], 10);
+    if (hourNum >= 17 && hourNum <= 21) {
+      return Math.round((base * 1.2) / 10000) * 10000;
+    }
+    return base;
+  };
+
+  // 2. Tính tiền tự động: Tổng tiền sân = Tổng đơn giá của tất cả khung giờ đã chọn
+  const basePrice = useMemo(() => {
+    return selectedSlots.reduce((sum, h) => sum + getSlotPrice(h), 0);
+  }, [selectedSlots, slotPrices, field.price_per_hour]);
+
+  // Tự động tính số tiền được giảm bởi voucher phản ứng theo basePrice
+  const discountAmount = useMemo(() => {
+    if (!appliedPromo || basePrice <= 0) return 0;
+    const pct = Number(appliedPromo.discountPercentage || 0);
+    let disc = Math.round((basePrice * pct) / 100);
+    const max = Number(appliedPromo.maxDiscount || 0);
+    if (max > 0 && disc > max) {
+      disc = max;
+    }
+    return Math.min(disc, basePrice);
+  }, [appliedPromo, basePrice]);
+
+  const finalPrice = Math.max(0, basePrice - discountAmount);
+
+  // Xử lý bật/tắt chọn một khung giờ (Click lần 1: Chọn, Click lần 2: Bỏ chọn)
+  const handleToggleSlot = (hour) => {
+    if (bookedSlots.includes(hour)) return;
+    setSelectedSlots((prev) => {
+      if (prev.includes(hour)) {
+        return prev.filter((h) => h !== hour);
+      } else {
+        return [...prev, hour].sort();
+      }
+    });
+  };
+
+  // Áp dụng mã giảm giá
   const handleApplyPromo = async (codeOverride) => {
     const codeToUse = (codeOverride !== undefined ? codeOverride : promoCode).trim().toUpperCase();
     if (!codeToUse) {
-      setPromoMessage({ type: 'error', text: 'Vui lòng nhập hoặc chọn mã giảm giá!' });
+      setPromoMessage({ type: 'error', text: 'Vui lòng nhập mã giảm giá!' });
       return;
     }
+    if (basePrice <= 0) {
+      setPromoMessage({ type: 'error', text: 'Vui lòng chọn ít nhất một khung giờ trước khi áp dụng voucher!' });
+      return;
+    }
+
     setPromoLoading(true);
     setPromoMessage(null);
     try {
@@ -78,16 +134,15 @@ const BookingModal = ({ field, selectedDate, onClose, onConfirm }) => {
         setAppliedPromo({
           code: res.data.code,
           discountPercentage: res.data.discountPercentage,
+          maxDiscount: res.data.maxDiscount,
           discountAmount: Number(res.data.discountAmount),
           finalPrice: Number(res.data.finalPrice),
         });
         setPromoMessage({
           type: 'success',
-          text:
-            res.data.message ||
-            `Áp dụng mã ${res.data.code} (-${res.data.discountPercentage}%): Giảm ${Number(
-              res.data.discountAmount
-            ).toLocaleString('vi-VN')}đ!`,
+          text: `Áp dụng mã ${res.data.code} (-${res.data.discountPercentage}%): Giảm ${Number(
+            res.data.discountAmount
+          ).toLocaleString('vi-VN')}đ!`,
         });
       }
     } catch (err) {
@@ -107,56 +162,72 @@ const BookingModal = ({ field, selectedDate, onClose, onConfirm }) => {
     setPromoMessage(null);
   };
 
-  const finalPrice = appliedPromo ? appliedPromo.finalPrice : basePrice;
-
+  // Xác nhận đặt các khung giờ đã chọn và chuyển sang trang thanh toán
   const handleBooking = async () => {
-    if (selectedSlot) {
-      const userStr = localStorage.getItem('user');
-      const user = userStr ? JSON.parse(userStr) : null;
+    if (selectedSlots.length === 0) {
+      alert('Vui lòng chọn ít nhất một khung giờ còn trống!');
+      return;
+    }
 
-      if (!user || !user.id) {
-        alert('Bạn cần đăng nhập để đặt sân!');
-        return;
-      }
+    const userStr = localStorage.getItem('user');
+    const user = userStr ? JSON.parse(userStr) : null;
 
-      try {
-        const res = await axios.post(`${API_BASE_URL}/api/booking/confirm`, {
-          fieldId: field.id,
-          userId: user.id,
-          date: selectedDate,
-          time: selectedSlot,
-          price: basePrice,
-          promoCode: appliedPromo ? appliedPromo.code : undefined,
+    if (!user || !user.id) {
+      alert('Bạn cần đăng nhập để tiến hành đặt sân!');
+      navigate('/login');
+      return;
+    }
+
+    try {
+      const res = await axios.post(`${API_BASE_URL}/api/booking/confirm`, {
+        fieldId: field.id,
+        userId: user.id,
+        date: selectedDate,
+        slots: selectedSlots,
+        time: selectedSlots.join(', '),
+        price: finalPrice,
+        promoCode: appliedPromo ? appliedPromo.code : undefined,
+      });
+
+      if (res.data.success) {
+        onConfirm && onConfirm(field.name, selectedSlots.join(', '));
+        const slotDetails = selectedSlots.map((h) => {
+          const endH = parseInt(h.split(':')[0], 10) + 1;
+          return {
+            slot: h,
+            label: `${h} - ${endH < 10 ? '0' + endH : endH}:00`,
+            price: getSlotPrice(h),
+            isPeak: peakHours.includes(h),
+          };
         });
 
-        if (res.data.success) {
-          onConfirm(field.name, selectedSlot);
-          navigate('/payment', {
-            state: {
-              fieldName: field.name,
-              time: `${selectedSlot} - ${formatDateVN(selectedDate)}`,
-              price: res.data.finalPrice !== undefined ? res.data.finalPrice : finalPrice,
-              originalPrice: res.data.originalPrice !== undefined ? res.data.originalPrice : basePrice,
-              discountAmount:
-                res.data.discountAmount !== undefined
-                  ? res.data.discountAmount
-                  : appliedPromo
-                  ? appliedPromo.discountAmount
-                  : 0,
-              promoCode: res.data.promoCode || (appliedPromo ? appliedPromo.code : null),
-              address: field.address,
-              bookingId: res.data.bookingId,
-              bookingCode: res.data.bookingCode,
-            },
-          });
-          onClose();
-        } else {
-          alert('Lỗi từ máy chủ: ' + (res.data.message || 'Không xác định'));
-        }
-      } catch (error) {
-        console.error('Đặt sân thất bại:', error.response?.data || error.message);
-        alert('Có lỗi xảy ra khi đặt sân: ' + (error.response?.data?.message || error.message));
+        navigate('/payment', {
+          state: {
+            fieldName: field.name,
+            address: field.address,
+            date: selectedDate,
+            slots: selectedSlots,
+            totalHours: selectedSlots.length,
+            slotDetails,
+            time: `${selectedSlots.join(', ')} - ${formatDateVN(selectedDate)}`,
+            price: res.data.finalPrice !== undefined ? res.data.finalPrice : finalPrice,
+            originalPrice: res.data.originalPrice !== undefined ? res.data.originalPrice : basePrice,
+            discountAmount:
+              res.data.discountAmount !== undefined
+                ? res.data.discountAmount
+                : discountAmount,
+            promoCode: res.data.promoCode || (appliedPromo ? appliedPromo.code : null),
+            bookingId: res.data.bookingId,
+            bookingCode: res.data.bookingCode,
+          },
+        });
+        onClose();
+      } else {
+        alert('Lỗi từ máy chủ: ' + (res.data.message || 'Không xác định'));
       }
+    } catch (error) {
+      console.error('Đặt sân thất bại:', error.response?.data || error.message);
+      alert(error.response?.data?.message || 'Có lỗi xảy ra khi xác nhận đặt sân. Vui lòng thử lại!');
     }
   };
 
@@ -180,8 +251,9 @@ const BookingModal = ({ field, selectedDate, onClose, onConfirm }) => {
     >
       <div
         className="glass-card p-3 p-sm-4 p-md-5 w-100 touch-scroll"
-        style={{ maxWidth: '800px', maxHeight: '92vh', overflowY: 'auto', border: '1px solid var(--primary-neon)' }}
+        style={{ maxWidth: '820px', maxHeight: '92vh', overflowY: 'auto', border: '1px solid var(--primary-neon)' }}
       >
+        {/* Tiêu đề & Thông tin sân */}
         <div className="d-flex flex-column flex-sm-row justify-content-between align-items-start gap-3 mb-3 mb-md-4">
           <div className="flex-grow-1">
             <h2 className="text-white fw-bold mb-1" style={{ fontSize: 'clamp(1.2rem, 3.5vw, 1.75rem)' }}>
@@ -197,9 +269,26 @@ const BookingModal = ({ field, selectedDate, onClose, onConfirm }) => {
           </div>
         </div>
 
-        <h5 className="text-white mb-3 mb-md-4" style={{ fontSize: 'clamp(0.95rem, 2.5vw, 1.25rem)' }}>
-          1. Chọn khung giờ đặt sân (7:00 - 22:00)
-        </h5>
+        {/* Chú thích trạng thái */}
+        <div className="d-flex align-items-center justify-content-between flex-wrap gap-2 mb-3">
+          <h5 className="text-white mb-0" style={{ fontSize: 'clamp(0.95rem, 2.5vw, 1.2rem)' }}>
+            1. Chọn các khung giờ đặt sân (7:00 - 22:00)
+          </h5>
+          <div className="d-flex align-items-center gap-3 small text-white-50">
+            <span className="d-flex align-items-center gap-1">
+              <span className="d-inline-block rounded-circle" style={{ width: 10, height: 10, background: '#2ecc71' }}></span>
+              Đang chọn
+            </span>
+            <span className="d-flex align-items-center gap-1">
+              <span className="d-inline-block rounded-circle" style={{ width: 10, height: 10, background: '#1e293b', border: '1px solid #475569' }}></span>
+              Trống
+            </span>
+            <span className="d-flex align-items-center gap-1">
+              <span className="d-inline-block rounded-circle" style={{ width: 10, height: 10, background: '#64748b' }}></span>
+              Đã đặt
+            </span>
+          </div>
+        </div>
 
         {loading ? (
           <div className="text-center py-5">
@@ -211,25 +300,40 @@ const BookingModal = ({ field, selectedDate, onClose, onConfirm }) => {
             {hours.length > 0 ? (
               hours.map((hour) => {
                 const isBooked = bookedSlots.includes(hour);
-                const isSelected = selectedSlot === hour;
+                const isSelected = selectedSlots.includes(hour);
+                const price = getSlotPrice(hour);
+                const hourNum = parseInt(hour.split(':')[0], 10);
+                const isPeak = hourNum >= 17 && hourNum <= 21;
 
                 return (
                   <div key={hour} className="col-4 col-sm-3 col-md-2">
                     <button
+                      type="button"
                       disabled={isBooked}
-                      onClick={() => setSelectedSlot(hour)}
-                      className={`w-100 py-2 py-sm-3 px-1 rounded-3 rounded-sm-4 border transition-all ${
+                      onClick={() => handleToggleSlot(hour)}
+                      className={`w-100 py-2 py-sm-2.5 px-1 rounded-3 rounded-sm-4 border transition-all ${
                         isBooked
-                          ? 'bg-secondary opacity-50 border-0'
+                          ? 'bg-secondary opacity-50 border-0 cursor-not-allowed'
                           : isSelected
                           ? 'bg-success border-success text-white shadow-lg scale-105'
                           : 'bg-dark border-secondary text-white hover-neon'
                       }`}
                       style={{ fontSize: 'clamp(0.78rem, 2vw, 0.9rem)', fontWeight: 600 }}
                     >
-                      {hour}
-                      <div style={{ fontSize: '0.62rem', marginTop: '3px', opacity: 0.8 }}>
-                        {isBooked ? 'ĐÃ ĐẶT' : isSelected ? 'CHỌN' : 'TRỐNG'}
+                      <div className="d-flex align-items-center justify-content-center gap-1">
+                        <span>{hour}</span>
+                        {isPeak && !isBooked && !isSelected && (
+                          <span title="Giờ cao điểm" style={{ fontSize: '0.62rem', color: '#f59e0b' }}>
+                            ⚡
+                          </span>
+                        )}
+                      </div>
+                      <div style={{ fontSize: '0.62rem', marginTop: '3px', fontWeight: 700, opacity: isBooked ? 0.7 : 0.95 }}>
+                        {isBooked
+                          ? 'ĐÃ ĐẶT'
+                          : isSelected
+                          ? 'CHỌN'
+                          : `${Number(price).toLocaleString('vi-VN')}đ`}
                       </div>
                     </button>
                   </div>
@@ -248,7 +352,48 @@ const BookingModal = ({ field, selectedDate, onClose, onConfirm }) => {
           </div>
         )}
 
-        {/* KHUNG NHẬP MÃ GIẢM GIÁ / VOUCHER KHUYẾN MÃI (ĐỘ TƯƠNG PHẢN CAO, CHUẨN DỰ ÁN THỰC TẾ) */}
+        {/* Khung chi tiết các giờ đã chọn nếu chọn nhiều giờ */}
+        {selectedSlots.length > 0 && (
+          <div
+            className="mt-3 p-2.5 rounded-3 d-flex align-items-center justify-content-between flex-wrap gap-2"
+            style={{ background: 'rgba(46, 204, 113, 0.08)', border: '1px solid rgba(46, 204, 113, 0.25)' }}
+          >
+            <div className="d-flex align-items-center gap-2 flex-wrap">
+              <span className="badge bg-success text-dark fw-bold px-2.5 py-1">
+                {selectedSlots.length} giờ đã chọn
+              </span>
+              <div className="d-flex align-items-center gap-1.5 flex-wrap">
+                {selectedSlots.map((s) => (
+                  <span
+                    key={s}
+                    className="badge rounded-pill d-inline-flex align-items-center gap-1"
+                    style={{ background: 'rgba(255,255,255,0.1)', color: '#fff', border: '1px solid rgba(255,255,255,0.15)', fontSize: '0.75rem' }}
+                  >
+                    {s} ({Number(getSlotPrice(s)).toLocaleString('vi-VN')}đ)
+                    <X
+                      size={12}
+                      style={{ cursor: 'pointer' }}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleToggleSlot(s);
+                      }}
+                    />
+                  </span>
+                ))}
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setSelectedSlots([])}
+              className="btn btn-sm text-danger p-0 fw-semibold text-decoration-underline"
+              style={{ fontSize: '0.78rem' }}
+            >
+              Bỏ chọn tất cả
+            </button>
+          </div>
+        )}
+
+        {/* 2. KHUNG NHẬP MÃ GIẢM GIÁ / VOUCHER KHUYẾN MÃI */}
         <div
           className="mt-4 p-3.5 rounded-4"
           style={{
@@ -266,7 +411,7 @@ const BookingModal = ({ field, selectedDate, onClose, onConfirm }) => {
                 className="badge rounded-pill"
                 style={{ background: '#2ecc71', color: '#052e16', fontWeight: 800, fontSize: '0.78rem' }}
               >
-                Đã giảm -{Number(appliedPromo.discountAmount).toLocaleString('vi-VN')}đ ({appliedPromo.code})
+                Đã giảm -{Number(discountAmount).toLocaleString('vi-VN')}đ ({appliedPromo.code})
               </span>
             )}
           </div>
@@ -277,7 +422,7 @@ const BookingModal = ({ field, selectedDate, onClose, onConfirm }) => {
               value={promoCode}
               onChange={(e) => setPromoCode(e.target.value.toUpperCase())}
               onKeyDown={(e) => e.key === 'Enter' && handleApplyPromo()}
-              placeholder="Nhập mã giảm giá của bạn..."
+              placeholder="Nhập mã giảm giá của bạn (VD: WELCOME2026)..."
               className="booking-promo-input flex-grow-1"
               style={{
                 background: '#060a12',
@@ -310,7 +455,7 @@ const BookingModal = ({ field, selectedDate, onClose, onConfirm }) => {
               <button
                 type="button"
                 onClick={() => handleApplyPromo()}
-                disabled={promoLoading}
+                disabled={promoLoading || selectedSlots.length === 0}
                 className="btn fw-bold shrink-0 px-4"
                 style={{
                   background: 'var(--primary-neon)',
@@ -344,30 +489,38 @@ const BookingModal = ({ field, selectedDate, onClose, onConfirm }) => {
           )}
         </div>
 
-        {/* TỔNG KẾT & XÁC NHẬN ĐẶT SÂN */}
+        {/* 3. TỔNG KẾT & XÁC NHẬN ĐẶT SÂN */}
         <div className="mt-4 d-flex flex-column flex-sm-row justify-content-between align-items-stretch align-items-sm-center gap-3 border-top border-secondary border-opacity-20 pt-3 pt-sm-4">
           <div className="text-white">
-            {selectedSlot ? (
+            {selectedSlots.length > 0 ? (
               <div>
                 <p className="mb-1 small">
-                  Khung giờ chọn: <span className="text-success fw-bold fs-6">{selectedSlot}</span>
-                  <span className="text-white-50 ms-2">({formatDateVN(selectedDate)})</span>
+                  Khung giờ chọn: <span className="text-success fw-bold fs-6">{selectedSlots.join(', ')}</span>
+                  <span className="text-white-50 ms-2">({selectedSlots.length} giờ • {formatDateVN(selectedDate)})</span>
                 </p>
                 <div className="d-flex align-items-center gap-2 flex-wrap">
                   <span className="text-muted small">Tạm tính:</span>
-                  {appliedPromo && (
+                  {appliedPromo && discountAmount > 0 && (
                     <span className="text-muted small text-decoration-line-through">
                       {basePrice.toLocaleString('vi-VN')}đ
                     </span>
                   )}
-                  <span className="fw-black" style={{ color: 'var(--primary-neon)', fontSize: '1.15rem' }}>
+                  <span className="fw-black" style={{ color: 'var(--primary-neon)', fontSize: '1.25rem' }}>
                     {finalPrice.toLocaleString('vi-VN')}đ
                   </span>
+                  {appliedPromo && discountAmount > 0 && (
+                    <span
+                      className="badge rounded-pill small"
+                      style={{ background: 'rgba(46,204,113,0.2)', color: '#4ade80', border: '1px solid rgba(46,204,113,0.4)' }}
+                    >
+                      Tiết kiệm {discountAmount.toLocaleString('vi-VN')}đ
+                    </span>
+                  )}
                 </div>
               </div>
             ) : (
               <p className="text-muted mb-0 italic text-white small" style={{ opacity: 0.6 }}>
-                Vui lòng chọn một khung giờ trống...
+                Vui lòng chọn ít nhất một khung giờ trống...
               </p>
             )}
           </div>
@@ -380,15 +533,17 @@ const BookingModal = ({ field, selectedDate, onClose, onConfirm }) => {
               HỦY
             </button>
             <button
-              disabled={!selectedSlot}
+              disabled={selectedSlots.length === 0}
               onClick={handleBooking}
               className="btn btn-cta-primary flex-1 flex-sm-none px-3 px-sm-5"
               style={{
                 borderRadius: '30px',
-                background: 'var(--primary-neon)',
+                background: selectedSlots.length > 0 ? 'var(--primary-neon)' : 'rgba(255,255,255,0.15)',
                 border: 'none',
-                color: '#000',
+                color: selectedSlots.length > 0 ? '#000' : 'rgba(255,255,255,0.4)',
                 fontWeight: 700,
+                cursor: selectedSlots.length > 0 ? 'pointer' : 'not-allowed',
+                boxShadow: selectedSlots.length > 0 ? '0 4px 15px rgba(46,204,113,0.35)' : 'none',
               }}
             >
               XÁC NHẬN ĐẶT & THANH TOÁN
@@ -405,6 +560,7 @@ const BookingModal = ({ field, selectedDate, onClose, onConfirm }) => {
           box-shadow: 0 5px 15px rgba(46, 204, 113, 0.2);
         }
         .scale-105 { transform: scale(1.05); }
+        .cursor-not-allowed { cursor: not-allowed !important; }
         .booking-promo-input::placeholder {
           color: #94a3b8 !important;
           opacity: 1 !important;

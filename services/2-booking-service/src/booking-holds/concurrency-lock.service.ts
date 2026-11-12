@@ -68,7 +68,22 @@ export class ConcurrencyLockService {
       request.input('holdToken', sql.NVarChar, holdToken);
       request.input('expiresAt', sql.DateTime2, expiresAt);
 
-      // 2. Kiểm tra xung đột trong đơn đặt chính thức (bookings) với gợi ý khóa UPDLOCK, HOLDLOCK
+      // 2. Kiểm tra xung đột trong đơn đặt chính thức (booking_items và bookings) với gợi ý khóa UPDLOCK, HOLDLOCK
+      const checkItemsQuery = `
+        SELECT TOP 1 bi.id
+        FROM booking_items bi WITH (UPDLOCK, HOLDLOCK)
+        JOIN bookings b WITH (UPDLOCK, HOLDLOCK) ON bi.booking_id = b.id
+        WHERE b.field_id = @fieldId
+          AND b.booking_date = @date
+          AND ((bi.start_time < CAST(@endTime AS TIME) AND bi.end_time > CAST(@startTime AS TIME)))
+          AND b.booking_status NOT IN (N'Đã huỷ', 'cancelled', N'Hết hạn')
+      `;
+      const itemConflict = await request.query(checkItemsQuery);
+      if (itemConflict.recordset.length > 0) {
+        await transaction.rollback();
+        throw new ConflictException('Khung giờ này đã được đặt trước bởi khách hàng khác!');
+      }
+
       const checkBookingsQuery = `
         SELECT TOP 1 id, booking_code, start_time, end_time, booking_status
         FROM bookings WITH (UPDLOCK, HOLDLOCK)
@@ -76,6 +91,7 @@ export class ConcurrencyLockService {
           AND booking_date = @date
           AND ((start_time < CAST(@endTime AS TIME) AND end_time > CAST(@startTime AS TIME)))
           AND booking_status NOT IN (N'Đã huỷ', 'cancelled', N'Hết hạn')
+          AND NOT EXISTS (SELECT 1 FROM booking_items bi WHERE bi.booking_id = bookings.id)
       `;
       const bookingConflict = await request.query(checkBookingsQuery);
 
