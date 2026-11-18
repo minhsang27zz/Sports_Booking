@@ -43,6 +43,8 @@ export function setupSwagger(app: INestApplication) {
     .addTag('AI - Auto Marketing', 'Tự động đề xuất Voucher giờ thấp điểm & Soạn nội dung tiếp thị bằng LLM chờ duyệt (B2)')
     .addTag('AI - Demand & Dynamic Pricing', 'Dự báo Nhu cầu & Định giá Động (AI Service)')
     .addTag('AI - Review Sentiment & Alerts', 'Phân loại sắc thái đánh giá, trích xuất 3 khía cạnh cơ sở hạ tầng & Cảnh báo đỏ (B3)')
+    .addTag('AI - RAG & MCP Protocol', 'Động cơ tri thức ChromaDB & Giao thức MCP JSON-RPC 2.0 (S2)')
+    .addTag('AI - Semantic Cache & Router', 'Bộ nhớ đệm ngữ nghĩa SQLite & Bộ định tuyến 4 luồng tối ưu độ trễ < 20ms (S3)')
     .build();
 
   const document = SwaggerModule.createDocument(app, config);

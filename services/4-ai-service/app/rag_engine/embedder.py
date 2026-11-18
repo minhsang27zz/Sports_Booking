@@ -27,6 +27,8 @@ class VietnameseEmbedder:
     def _initialize_model(self):
         """Loads embedding model strictly onto CPU with fallback protection."""
         try:
+            import torch
+            torch.set_num_threads(12)
             from sentence_transformers import SentenceTransformer
             logger.info(f"Loading {self.model_name} onto CPU...")
             self._st_model = SentenceTransformer(self.model_name, device=self.device)

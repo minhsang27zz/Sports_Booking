@@ -124,6 +124,13 @@ class VietnameseSportsSlangNormalizer:
         if "đánh cầu" in text_lower:
             normalized_text = re.sub(r'\bđánh cầu\b', 'cầu lông', normalized_text, flags=re.IGNORECASE)
 
+        # Chuẩn hóa từ đồng nghĩa chi nhánh và tiện ích phục vụ Semantic Cache & Router
+        normalized_text = re.sub(r'\b(q7|q\.7)\b', 'Quận 7', normalized_text, flags=re.IGNORECASE)
+        normalized_text = re.sub(r'\b(q1|q\.1)\b', 'Quận 1', normalized_text, flags=re.IGNORECASE)
+        normalized_text = re.sub(r'\b(xe hơi|xe ô tô)\b', 'ô tô', normalized_text, flags=re.IGNORECASE)
+        normalized_text = re.sub(r'\b(chỗ đậu|chỗ đỗ)\b', 'bãi đỗ', normalized_text, flags=re.IGNORECASE)
+        normalized_text = re.sub(r'\b(cơ sở)\b', 'chi nhánh', normalized_text, flags=re.IGNORECASE)
+
         return {
             "original_text": text,
             "normalized_text": normalized_text,
@@ -135,3 +142,25 @@ class VietnameseSportsSlangNormalizer:
         }
 
 slang_normalizer = VietnameseSportsSlangNormalizer()
+
+class SlangNormalizer:
+    @staticmethod
+    def normalize(text: str) -> str:
+        if not text:
+            return ""
+        # 1. Bỏ các từ đệm chào hỏi / lịch sự ở đầu câu
+        clean_text = re.sub(
+            r'^(cho\s+hỏi|cho\s+em\s+hỏi|cho\s+mình\s+hỏi|làm\s+ơn\s+cho\s+hỏi|ad\s+cho\s+hỏi|shop\s+cho\s+hỏi|bạn\s+ơi\s+cho\s+hỏi|dạ\s+cho\s+hỏi|dạ|vui\s+lòng\s+cho\s+hỏi)\s*',
+            '',
+            text.strip(),
+            flags=re.IGNORECASE
+        )
+        # 2. Bỏ các trợ từ cảm thán / hỏi ở cuối câu
+        clean_text = re.sub(
+            r'\s*(ạ|nhé|nha|với\s+ạ|vậy\s+ạ|được\s+không\s+ạ|được\s+không|ko\s+ạ|không\s+ạ|với)\s*[\?\!\.]*$',
+            '',
+            clean_text.strip(),
+            flags=re.IGNORECASE
+        )
+        res = VietnameseSportsSlangNormalizer.normalize(clean_text)
+        return res.get("normalized_text", clean_text)

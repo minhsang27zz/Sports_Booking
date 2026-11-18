@@ -9,6 +9,14 @@ from app.booking_agent.guardrails import InputGuardrail, BusinessBounds, OutputV
 from app.booking_agent.agent_tools import agent_tools
 from app.booking_agent.json_schema_validator import AgentOutputValidator
 from app.rag_engine.retriever import SportyKnowledgeRetriever
+from app.router_cache.query_router import (
+    SemanticQueryRouter,
+    ROUTE_SMALL_TALK,
+    ROUTE_FAQ_POLICY,
+    ROUTE_BOOKING_ACTION,
+    ROUTE_ANALYTICS_REPORT
+)
+from app.router_cache.semantic_cache import SemanticCache
 from app.database.connection import execute_non_query, execute_query
 
 # Bộ nhớ tạm theo phiên hội thoại (In-memory session state)
@@ -39,6 +47,7 @@ class BookingAgent:
         # -------------------------------------------------------------
         # BƯỚC 0: RÀO CHẮN ĐẦU VÀO LỚP 1 (INPUT GUARDRAIL - CPU < 5ms)
         # -------------------------------------------------------------
+        t_start = time.time()
         is_safe, violation_type, rejection_payload = InputGuardrail.inspect(user_message)
         if not is_safe and rejection_payload:
             # Chặn ngay từ vòng ngoài, không gọi GPU/Ollama
@@ -58,7 +67,107 @@ class BookingAgent:
             res["reply"] = rejection_payload.get("reply_message")
             res["session_id"] = session_id
             res["user_role"] = user_role
+            res["route"] = "GUARDRAIL_BLOCKED"
+            res["cache_status"] = "BYPASS"
+            res["latency_ms"] = round((time.time() - t_start) * 1000, 2)
             return res
+
+        # -------------------------------------------------------------
+        # BƯỚC 0.5: ĐỊNH TUYẾN Ý ĐỊNH NGỮ NGHĨA 4 LUỒNG (TẦNG 7 - QUERY ROUTER < 10ms)
+        # -------------------------------------------------------------
+        router = SemanticQueryRouter.get_instance()
+        route_name, route_conf, route_reason = router.route_query(
+            raw_query=user_message,
+            session_context=session,
+            user_role=user_role or "user"
+        )
+        cache_status = "BYPASS"
+
+        # 0.5.1. LUỒNG CHÀO HỎI XÃ GIAO (SMALL_TALK - Phản hồi siêu tốc < 5ms, 0% GPU)
+        if route_name == ROUTE_SMALL_TALK:
+            reply_msg = router.get_static_small_talk_response(user_role=user_role or "user", query=user_message)
+            sem_cache = SemanticCache.get_instance()
+            sem_cache.stats["small_talk_count"] += 1
+            sem_cache.stats["route_distribution"][ROUTE_SMALL_TALK] = sem_cache.stats["route_distribution"].get(ROUTE_SMALL_TALK, 0) + 1
+            
+            elapsed_ms = round((time.time() - t_start) * 1000, 2)
+            return {
+                "intent": "small_talk",
+                "reply": reply_msg,
+                "reply_message": reply_msg,
+                "session_id": session_id,
+                "user_role": user_role,
+                "entities": session.get("last_entities", {}),
+                "need_clarification": False,
+                "requires_user_confirmation": False,
+                "confirmation_payload": None,
+                "proposed_booking": None,
+                "executed_tool": None,
+                "route": ROUTE_SMALL_TALK,
+                "cache_status": "BYPASS",
+                "latency_ms": elapsed_ms,
+                "suggestions": [
+                    "Đặt sân bóng đá cỏ nhân tạo",
+                    "Tìm sân cầu lông hôm nay",
+                    "Hỏi chính sách hủy sân"
+                ]
+            }
+
+        # 0.5.2. LUỒNG FAQ / CHÍNH SÁCH CHUNG (FAQ_POLICY - Kiểm tra Semantic Cache Cosine >= 0.92)
+        if route_name == ROUTE_FAQ_POLICY:
+            sem_cache = SemanticCache.get_instance()
+            branch_id_val = int(session.get("last_entities", {}).get("branch_id") or 0)
+            is_hit, cached_payload, sim_score, lookup_ms = sem_cache.lookup(
+                query=user_message,
+                intent_route=ROUTE_FAQ_POLICY,
+                persona_role=user_role or "user",
+                branch_scope=branch_id_val
+            )
+            if is_hit and cached_payload:
+                cached_res = dict(cached_payload)
+                elapsed_ms = round((time.time() - t_start) * 1000, 2)
+                cached_res["session_id"] = session_id
+                cached_res["user_role"] = user_role
+                cached_res["route"] = ROUTE_FAQ_POLICY
+                cached_res["cache_status"] = "HIT"
+                cached_res["cache_similarity"] = sim_score
+                cached_res["latency_ms"] = elapsed_ms
+                return cached_res
+            else:
+                cache_status = "MISS"
+
+        # 0.5.3. LUỒNG PHÂN TÍCH & BÁO CÁO (ANALYTICS_REPORT - RBAC Chặt chẽ)
+        if route_name == ROUTE_ANALYTICS_REPORT:
+            cache_status = "BYPASS"
+            norm_role = str(user_role or "user").lower()
+            if norm_role in ["user", "customer"]:
+                reply_msg = (
+                    "Dạ báo cáo tài chính, doanh thu nội bộ và phân tích dự báo nâng cao "
+                    "chỉ dành riêng cho Quản trị viên và Nhân viên quản lý SPORTY. "
+                    "Quý khách có thể xem bảng giá thuê sân hoặc các chương trình ưu đãi hiện có nhé!"
+                )
+                elapsed_ms = round((time.time() - t_start) * 1000, 2)
+                return {
+                    "intent": "analytics_denied",
+                    "reply": reply_msg,
+                    "reply_message": reply_msg,
+                    "session_id": session_id,
+                    "user_role": user_role,
+                    "entities": session.get("last_entities", {}),
+                    "need_clarification": False,
+                    "requires_user_confirmation": False,
+                    "confirmation_payload": None,
+                    "proposed_booking": None,
+                    "executed_tool": None,
+                    "route": ROUTE_ANALYTICS_REPORT,
+                    "cache_status": "BYPASS",
+                    "latency_ms": elapsed_ms,
+                    "suggestions": [
+                        "Xem bảng giá sân",
+                        "Xem ưu đãi khuyến mãi",
+                        "Đặt sân bóng đá"
+                    ]
+                }
 
         # -------------------------------------------------------------
         # BƯỚC 1: TRÍCH XUẤT THỰC THỂ & KẾ THỪA NGỮ CẢNH ĐA LƯỢT (MULTI-TURN CONTEXT)
@@ -450,6 +559,24 @@ class BookingAgent:
         result_payload["executed_tool"] = executed_tool
         result_payload["session_id"] = session_id
         result_payload["user_role"] = user_role
+
+        # Tầng 7: Tự động lưu vào Semantic Cache nếu là luồng FAQ_POLICY vừa sinh hợp lệ (Cache Miss -> Store)
+        if route_name == ROUTE_FAQ_POLICY and cache_status == "MISS" and is_valid:
+            try:
+                SemanticCache.get_instance().store(
+                    query=user_message,
+                    response_payload=validated_output,
+                    intent_route=ROUTE_FAQ_POLICY,
+                    persona_role=user_role or "user",
+                    branch_scope=int(last_entities.get("branch_id") or 0)
+                )
+            except Exception as e:
+                pass
+
+        elapsed_ms = round((time.time() - t_start) * 1000, 2)
+        result_payload["route"] = route_name
+        result_payload["cache_status"] = cache_status
+        result_payload["latency_ms"] = elapsed_ms
         return result_payload
 
     async def chat_stream(
@@ -461,13 +588,12 @@ class BookingAgent:
     ) -> AsyncGenerator[Dict[str, Any], None]:
         """
         Xử lý hội thoại và truyền phát kết quả theo chuẩn SSE Streaming (Server-Sent Events)
-        Duy trì TTFT < 150ms trên Qwen2.5 3B Q4.
+        Tích hợp Semantic Cache Hit / Small Talk phát tức thì trong < 10ms (0% GPU).
         """
         # 1. Rào chắn Lớp 1: Input Guardrail
         is_safe, violation_type, rejection_payload = InputGuardrail.inspect(user_message)
         if not is_safe and rejection_payload:
             rejection_text = rejection_payload.get("reply_message", "")
-            # Phân tách từ để stream phản hồi từ chối lịch sự
             words = rejection_text.split(" ")
             for i, word in enumerate(words):
                 token = word if i == 0 else " " + word
@@ -481,11 +607,13 @@ class BookingAgent:
                 "blocked_by_guardrail": True,
                 "violation_type": violation_type,
                 "reply": rejection_text,
+                "route": "GUARDRAIL_BLOCKED",
+                "cache_status": "BYPASS",
                 "suggestions": ["Đặt sân bóng đá", "Tìm sân cầu lông"]
             }
             return
 
-        # 2. Xử lý logic và NLU thông thường
+        # 2. Xử lý logic và NLU thông thường kết hợp Router & Semantic Cache
         result_payload = await self.chat(
             user_message=user_message,
             session_id=session_id,
@@ -494,27 +622,34 @@ class BookingAgent:
         )
 
         full_reply = result_payload.get("reply_message") or result_payload.get("reply") or ""
+        route_name = result_payload.get("route", ROUTE_BOOKING_ACTION)
+        cache_stat = result_payload.get("cache_status", "BYPASS")
         
         # 3. Stream phản hồi
-        # Cắt nhỏ thành các token từ để stream mượt mà qua SSE
+        # Nếu là Small Talk hoặc Cache Hit: Stream siêu nhanh (0.005s) vì đã có sẵn nội dung
+        sleep_interval = 0.005 if (route_name == ROUTE_SMALL_TALK or cache_stat == "HIT") else 0.015
         words = full_reply.split(" ")
         for i, word in enumerate(words):
             token = word if i == 0 else " " + word
             yield {"token": token, "done": False}
-            await asyncio.sleep(0.015)
+            await asyncio.sleep(sleep_interval)
 
-        # Event kết thúc (done: true) kèm metadata
+        # Event kết thúc (done: true) kèm đầy đủ metadata chuẩn Giai đoạn S3
         yield {
             "token": "",
             "done": True,
             "session_id": session_id,
             "intent": result_payload.get("intent"),
+            "route": route_name,
+            "cache_status": cache_stat,
+            "latency_ms": result_payload.get("latency_ms", 0.0),
             "entities": result_payload.get("entities"),
             "need_clarification": result_payload.get("need_clarification"),
             "requires_user_confirmation": result_payload.get("requires_user_confirmation"),
             "confirmation_payload": result_payload.get("confirmation_payload"),
             "proposed_booking": result_payload.get("proposed_booking"),
             "executed_tool": result_payload.get("executed_tool"),
+            "rag_sources": result_payload.get("rag_sources"),
             "suggestions": result_payload.get("suggestions"),
             "reply": full_reply
         }

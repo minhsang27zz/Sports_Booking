@@ -9,7 +9,7 @@ if sys.stdout and hasattr(sys.stdout, 'reconfigure'):
     except:
         pass
 
-from fastapi import FastAPI, Query, HTTPException, Header, Body
+from fastapi import FastAPI, Query, HTTPException, Header, Body, Response
 from fastapi.responses import StreamingResponse
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
@@ -31,6 +31,8 @@ from app.extensions.review_sentiment_alert import review_sentiment_alert_engine
 from app.rag_engine.retriever import SportyKnowledgeRetriever
 from app.mcp_server.server import SportyMCPServer
 from app.security.contextual_rbac import ContextualRBAC
+from app.router_cache.semantic_cache import SemanticCache
+from app.router_cache.query_router import SemanticQueryRouter
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -40,13 +42,15 @@ async def lifespan(app: FastAPI):
     except Exception as e:
         print(f"[AI Service Lifespan] DB Init Warning: {e}")
 
-    # Khởi tạo RAG Vector Store & MCP Server trên CPU (Singleton)
+    # Khởi tạo RAG Vector Store, MCP Server & Semantic Cache trên CPU (Singleton)
     try:
         retriever = SportyKnowledgeRetriever.get_instance()
         mcp_server = SportyMCPServer.get_instance()
-        print(f"[AI Service Lifespan] RAG & MCP Ready: {retriever.collection.count()} chunks in ChromaDB")
+        cache = SemanticCache.get_instance()
+        router = SemanticQueryRouter.get_instance()
+        print(f"[AI Service Lifespan] RAG & MCP & Cache Ready: {retriever.collection.count()} chunks in ChromaDB, {len(cache._memory_index)} cache records")
     except Exception as e:
-        print(f"[AI Service Lifespan] RAG/MCP Warning: {e}")
+        print(f"[AI Service Lifespan] S2/S3 Ready Warning: {e}")
 
     yield
     # Tắt dịch vụ
@@ -160,8 +164,10 @@ def read_root():
     }
 
 @app.post("/api/ai/chat", summary="Giao tiếp với Trợ lý Đặt sân Thông minh SPORTY AI (Yêu cầu đăng nhập)")
+@app.post("/api/ai/agent/chat", summary="Alias endpoint hội thoại AI cho các dịch vụ nội bộ")
 async def chat(
     request: ChatRequest,
+    response: Response,
     authorization: Optional[str] = Header(None),
     x_user_role: Optional[str] = Header(None),
     x_user_id: Optional[str] = Header(None)
@@ -169,6 +175,7 @@ async def chat(
     """
     Tiếp nhận câu thoại tiếng Việt tự nhiên của người dùng đã đăng nhập, phân tích NLU,
     hỏi lại nếu thiếu thông tin, kiểm soát JSON Schema và yêu cầu xác nhận trước khi giữ chỗ.
+    Tích hợp QueryRouter & Semantic Cache (Tầng 7) với response headers chẩn đoán.
     """
     user_id = request.user_id or request.userId or (int(x_user_id) if x_user_id and x_user_id.isdigit() else None)
     user_role = x_user_role or request.user_role or "user"
@@ -185,12 +192,19 @@ async def chat(
             detail="UNAUTHORIZED: Bạn cần đăng nhập vào hệ thống SPORTY để sử dụng Trợ lý AI Chatbot!"
         )
 
-    return await booking_agent.chat(
+    result = await booking_agent.chat(
         user_message=request.message,
         session_id=request.session_id,
         user_id=user_id,
         user_role=user_role
     )
+
+    # Gắn Response Headers chẩn đoán Tầng 7 (không ảnh hưởng JSON body của frontend)
+    response.headers["X-AI-Route"] = str(result.get("route", "BOOKING_ACTION"))
+    response.headers["X-AI-Cache-Status"] = str(result.get("cache_status", "BYPASS"))
+    response.headers["X-AI-Latency-Ms"] = str(result.get("latency_ms", "0.0"))
+
+    return result
 
 @app.post("/api/ai/chat/stream", summary="Giao tiếp với Trợ lý AI theo chuẩn SSE Streaming (Server-Sent Events)")
 async def chat_stream(
@@ -359,6 +373,61 @@ async def mcp_jsonrpc_endpoint(
             detail=response["error"].get("message")
         )
     return response
+
+# =========================================================================
+# GIAI ĐOẠN S3: SEMANTIC CACHE MANAGEMENT ENDPOINTS (TẦNG 7)
+# =========================================================================
+
+@app.get("/api/ai/cache/stats", summary="Thống kê hiệu năng Semantic Cache & Tỷ lệ giảm tải GPU (Chỉ Admin)")
+async def get_cache_stats(
+    authorization: Optional[str] = Header(None),
+    x_user_role: Optional[str] = Header(None),
+    x_user_id: Optional[str] = Header(None)
+):
+    """
+    Quản trị viên theo dõi số lượng bản ghi lưu trữ trong SQLite cục bộ,
+    số lượt Cache Hit / Miss, tỷ lệ giảm tải suy luận GPU (%) và độ trễ phản hồi trung bình (< 20ms).
+    """
+    ctx = ContextualRBAC.extract_auth_context(
+        authorization=authorization,
+        x_user_role=x_user_role,
+        x_user_id=x_user_id
+    )
+    if ctx.get("role") != "admin":
+        raise HTTPException(
+            status_code=403,
+            detail=f"FORBIDDEN: Chỉ vai trò 'admin' (Mã: 1) mới có quyền truy cập thống kê Semantic Cache. Vai trò hiện tại: '{ctx.get('role')}'"
+        )
+    return SemanticCache.get_instance().get_cache_stats()
+
+@app.delete("/api/ai/cache/clear", summary="Xóa bộ đệm Semantic Cache thủ công (Chỉ Admin)")
+async def clear_cache(
+    route: Optional[str] = Query(None, description="Tên luồng cần xóa (ví dụ: FAQ_POLICY) hoặc để trống để xóa toàn bộ"),
+    authorization: Optional[str] = Header(None),
+    x_user_role: Optional[str] = Header(None),
+    x_user_id: Optional[str] = Header(None)
+):
+    """
+    Quản trị viên xóa thủ công toàn bộ cache hoặc xóa theo luồng (ví dụ: FAQ_POLICY)
+    khi cập nhật biểu phí hoặc quy định khẩn cấp.
+    """
+    ctx = ContextualRBAC.extract_auth_context(
+        authorization=authorization,
+        x_user_role=x_user_role,
+        x_user_id=x_user_id
+    )
+    if ctx.get("role") != "admin":
+        raise HTTPException(
+            status_code=403,
+            detail=f"FORBIDDEN: Chỉ vai trò 'admin' (Mã: 1) mới có quyền xóa bộ đệm Semantic Cache. Vai trò hiện tại: '{ctx.get('role')}'"
+        )
+    cleared = SemanticCache.get_instance().clear_cache(route=route)
+    return {
+        "status": "success",
+        "message": f"Đã xóa thành công {cleared} bản ghi trong Semantic Cache.",
+        "cleared_records": cleared,
+        "filter_route": route or "all"
+    }
 
 @app.post("/api/ai/agent/confirm-hold", summary="Xác nhận giữ chỗ sau khi người dùng đồng ý")
 async def confirm_hold(request: ConfirmHoldRequest, authorization: Optional[str] = Header(None)):

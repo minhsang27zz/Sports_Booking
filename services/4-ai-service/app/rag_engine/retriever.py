@@ -126,11 +126,21 @@ class SportyKnowledgeRetriever:
             metadata={"hnsw:space": "cosine"}
         )
         count = self.seed_knowledge_base()
+
+        # Tầng 7: Tự động vô hiệu hóa toàn bộ cache FAQ cũ khi cập nhật tri thức
+        invalidated_cache_count = 0
+        try:
+            from app.router_cache.semantic_cache import SemanticCache
+            invalidated_cache_count = SemanticCache.get_instance().invalidate_faq_cache()
+        except Exception as e:
+            logger.warning(f"Failed to invalidate semantic cache on reindex: {e}")
+
         elapsed_ms = round((time.time() - start_time) * 1000, 2)
         return {
             "status": "success",
             "message": "Knowledge base reindexed successfully",
             "indexed_chunks": count,
+            "invalidated_cache_records": invalidated_cache_count,
             "elapsed_ms": elapsed_ms
         }
 
