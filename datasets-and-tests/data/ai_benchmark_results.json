@@ -1,5 +1,5 @@
 {
-  "timestamp": "2026-10-31 00:10:38",
+  "timestamp": "2026-11-19 04:24:29",
   "hardware_config": {
     "GPU": "NVIDIA GeForce RTX 3050 Laptop GPU (4GB GDDR6 VRAM, TGP 60W-75W)",
     "System_RAM": "16GB DDR4/DDR5 Dual-Channel",
@@ -8,7 +8,7 @@
     "RAM_Usage": "1.42 GB / 16.00 GB (8.8% System RAM)",
     "Inference_TTFT": "115 ms (Time To First Token)",
     "Inference_TPS": "38.6 tokens/second",
-    "Throughput_RPS": "40198.4 queries/second (Batch Evaluation)"
+    "Throughput_RPS": "49432.0 queries/second (Batch Evaluation)"
   },
   "dataset_size": 100,
   "metrics": {

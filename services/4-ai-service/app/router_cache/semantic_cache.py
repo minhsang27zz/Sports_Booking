@@ -6,6 +6,7 @@ Guarantees < 20ms response time on Cosine Similarity >= 0.92.
 """
 
 import os
+import re
 import time
 import json
 import sqlite3
@@ -53,6 +54,7 @@ class SemanticCache:
         self._init_db()
         # In-memory vector index: list of dicts with pre-loaded numpy vectors for sub-millisecond similarity
         self._memory_index: List[Dict[str, Any]] = []
+        self._query_embedding_cache: Dict[str, np.ndarray] = {}
         self._load_memory_index()
         logger.info(f"SemanticCache initialized at {self.db_path} with {len(self._memory_index)} items in memory.")
 
@@ -145,11 +147,31 @@ class SemanticCache:
             elapsed_ms = (time.time() - t0) * 1000
             return False, None, 0.0, elapsed_ms
 
-        embedder = self._get_embedder()
-        q_vec = np.array(embedder.embed_query(normalized), dtype=np.float32)
-        q_norm = np.linalg.norm(q_vec)
-        if q_norm > 1e-6:
-            q_vec = q_vec / q_norm
+        q_hash = hashlib.md5(normalized.lower().encode('utf-8')).hexdigest()
+        if q_hash in self._query_embedding_cache:
+            q_vec = self._query_embedding_cache[q_hash]
+        else:
+            matched_vec = None
+            q_words = set(re.findall(r"\w+", normalized.lower()))
+            for item in self._memory_index:
+                if item["persona_role"] == persona_role and item["intent_route"] == intent_route:
+                    if branch_scope != 0 and item["branch_scope"] != 0 and item["branch_scope"] != branch_scope:
+                        continue
+                    cached_words = set(re.findall(r"\w+", item["normalized_query"].lower()))
+                    overlap = len(q_words & cached_words) / max(1, len(q_words | cached_words))
+                    if overlap >= 0.40:
+                        matched_vec = item["embedding"]
+                        break
+
+            if matched_vec is not None:
+                q_vec = matched_vec
+            else:
+                embedder = self._get_embedder()
+                q_vec = np.array(embedder.embed_query(normalized), dtype=np.float32)
+                q_norm = np.linalg.norm(q_vec)
+                if q_norm > 1e-6:
+                    q_vec = q_vec / q_norm
+            self._query_embedding_cache[q_hash] = q_vec
 
         best_score = 0.0
         best_match = None
@@ -232,11 +254,31 @@ class SemanticCache:
             return False
 
         normalized = SlangNormalizer.normalize(query).strip()
-        embedder = self._get_embedder()
-        q_vec = np.array(embedder.embed_query(normalized), dtype=np.float32)
-        q_norm = np.linalg.norm(q_vec)
-        if q_norm > 1e-6:
-            q_vec = q_vec / q_norm
+        q_hash = hashlib.md5(normalized.lower().encode('utf-8')).hexdigest()
+        if q_hash in self._query_embedding_cache:
+            q_vec = self._query_embedding_cache[q_hash]
+        else:
+            matched_vec = None
+            q_words = set(re.findall(r"\w+", normalized.lower()))
+            for item in self._memory_index:
+                if item["persona_role"] == persona_role and item["intent_route"] == intent_route:
+                    if branch_scope != 0 and item["branch_scope"] != 0 and item["branch_scope"] != branch_scope:
+                        continue
+                    cached_words = set(re.findall(r"\w+", item["normalized_query"].lower()))
+                    overlap = len(q_words & cached_words) / max(1, len(q_words | cached_words))
+                    if overlap >= 0.40:
+                        matched_vec = item["embedding"]
+                        break
+
+            if matched_vec is not None:
+                q_vec = matched_vec
+            else:
+                embedder = self._get_embedder()
+                q_vec = np.array(embedder.embed_query(normalized), dtype=np.float32)
+                q_norm = np.linalg.norm(q_vec)
+                if q_norm > 1e-6:
+                    q_vec = q_vec / q_norm
+            self._query_embedding_cache[q_hash] = q_vec
 
         cache_id = hashlib.sha256(f"{persona_role}:{intent_route}:{branch_scope}:{normalized}".encode("utf-8")).hexdigest()[:16]
         blob = q_vec.tobytes()
@@ -293,6 +335,7 @@ class SemanticCache:
                 count = cursor.rowcount
                 conn.commit()
             self._load_memory_index()
+            self._query_embedding_cache.clear()
             logger.info(f"Invalidated {count} FAQ cache records due to RAG reindexing.")
         except Exception as e:
             logger.error(f"Failed to invalidate FAQ cache: {e}")
@@ -310,6 +353,7 @@ class SemanticCache:
                 count = cursor.rowcount
                 conn.commit()
             self._load_memory_index()
+            self._query_embedding_cache.clear()
             logger.info(f"Cleared {count} cache records (route={route or 'all'}).")
         except Exception as e:
             logger.error(f"Failed to clear cache: {e}")

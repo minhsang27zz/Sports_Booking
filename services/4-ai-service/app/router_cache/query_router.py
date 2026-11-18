@@ -82,16 +82,16 @@ PATTERNS_FAQ_POLICY = [
 STATIC_SMALL_TALK_RESPONSES = {
     "user": [
         "Xin chào quý khách! Em là **Trợ lý Đặt Sân Thông Minh SPORTY**. Hôm nay anh/chị muốn tìm sân bóng đá, cầu lông, tennis hay bóng rổ ạ? Em có thể giúp kiểm tra lịch trống và giữ sân tức thì trong 10 phút!",
-        "Dạ SPORTY xin chào anh/chị! Anh/chị cần đặt sân thể thao vào khung giờ nào để em hỗ trợ tra cứu nhanh nhất ạ?",
-        "Dạ rất hân hạnh được hỗ trợ anh/chị! Nếu cần tìm sân đá banh, đánh cầu lông hoặc hỏi chính sách sân, anh/chị cứ nhắn em nhé!"
+        "Dạ **Trợ lý Đặt Sân SPORTY** xin chào anh/chị! Anh/chị cần đặt sân thể thao vào khung giờ nào để em hỗ trợ tra cứu nhanh nhất ạ?",
+        "Dạ rất hân hạnh được hỗ trợ anh/chị! Em là **Trợ lý Đặt Sân**. Nếu cần tìm sân đá banh, đánh cầu lông hoặc hỏi chính sách sân, anh/chị cứ nhắn em nhé!"
     ],
     "staff": [
         "Chào đồng chí trực ca! Tôi là **Điều Phối Viên Ca Trực SPORTY (Staff Persona)**. Bạn cần hỗ trợ quét mã QR check-in, kiểm tra tình trạng sân hay tra cứu nội quy cơ sở vật chất?",
-        "Xin chào nhân viên ca trực! Hãy nhớ đối chiếu mã QR vé và kiểm tra mặt sân trước khi bật hệ thống đèn chiếu sáng cho khách nhé."
+        "Xin chào nhân viên ca trực! Tôi là **Điều Phối Viên Ca Trực SPORTY**. Hãy nhớ đối chiếu mã QR vé và kiểm tra mặt sân trước khi bật hệ thống đèn chiếu sáng cho khách nhé."
     ],
     "admin": [
         "Kính chào Quản trị viên! Tôi là **Chuyên Viên Phân Tích Vận Hành SPORTY (Admin Persona)**. Hệ thống AI sẵn sàng cung cấp báo cáo doanh thu, dự báo nhu cầu ML và phê duyệt bảng giá động.",
-        "Chào Quản trị viên! Hôm nay anh muốn xem tổng quan doanh thu, tỷ lệ lấp đầy sân hay cấu hình chiến dịch Voucher mới ạ?"
+        "Chào Quản trị viên! Tôi là **Chuyên Viên Phân Tích Vận Hành SPORTY**. Hôm nay anh muốn xem tổng quan doanh thu, tỷ lệ lấp đầy sân hay cấu hình chiến dịch Voucher mới ạ?"
     ]
 }
 
@@ -151,8 +151,10 @@ class SemanticQueryRouter:
         Returns: (route_name, confidence, reason)
         """
         t0 = time.time()
+        raw_clean = re.sub(r"[?!.,:;]+$", "", raw_query.strip().lower())
         normalized = SlangNormalizer.normalize(raw_query).strip()
-        lowered = normalized.lower()
+        lowered = re.sub(r"[?!.,:;]+$", "", normalized.lower())
+        search_targets = [raw_clean, lowered]
 
         # -------------------------------------------------------------
         # BƯỚC 1: KIỂM TRA NGỮ CẢNH HỘI THOẠI ĐA LƯỢT (SESSION STATE AWARENESS)
@@ -197,25 +199,25 @@ class SemanticQueryRouter:
 
         # 2.1. Phân tích & Báo cáo (ANALYTICS_REPORT)
         for pattern in PATTERNS_ANALYTICS_REPORT:
-            if re.search(pattern, lowered):
+            if any(re.search(pattern, st) for st in search_targets):
                 elapsed_ms = (time.time() - t0) * 1000
                 return ROUTE_ANALYTICS_REPORT, 0.95, f"Regex match: {pattern} ({elapsed_ms:.2f}ms)"
 
         # 2.2. FAQ & Chính sách chung (FAQ_POLICY) - Kiểm tra trước Booking để bắt rõ các câu hỏi về hủy sân, hoàn tiền, bãi xe
         for pattern in PATTERNS_FAQ_POLICY:
-            if re.search(pattern, lowered):
+            if any(re.search(pattern, st) for st in search_targets):
                 elapsed_ms = (time.time() - t0) * 1000
                 return ROUTE_FAQ_POLICY, 0.95, f"Regex match: {pattern} ({elapsed_ms:.2f}ms)"
 
         # 2.3. Nghiệp vụ Đặt sân (BOOKING_ACTION)
         for pattern in PATTERNS_BOOKING_ACTION:
-            if re.search(pattern, lowered):
+            if any(re.search(pattern, st) for st in search_targets):
                 elapsed_ms = (time.time() - t0) * 1000
                 return ROUTE_BOOKING_ACTION, 0.95, f"Regex match: {pattern} ({elapsed_ms:.2f}ms)"
 
         # 2.4. Chào hỏi Xã giao (SMALL_TALK)
         for pattern in PATTERNS_SMALL_TALK:
-            if re.search(pattern, lowered):
+            if any(re.search(pattern, st) for st in search_targets):
                 elapsed_ms = (time.time() - t0) * 1000
                 return ROUTE_SMALL_TALK, 0.98, f"Regex match: {pattern} ({elapsed_ms:.2f}ms)"
 

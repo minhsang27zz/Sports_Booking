@@ -30,7 +30,7 @@ export const bookingProxy = createProxyMiddleware({
   ws: false,
   onProxyReq: fixRequestBody,
   onProxyReqWs: (_proxyReq: any, _req: any, socket: any) => {
-    socket.on('error', () => {});
+    socket.on('error', () => { });
   },
   onError: proxyErrorHandler,
 });
@@ -70,7 +70,7 @@ export const aiProxy = createProxyMiddleware({
             proxyReq.setHeader('x-branch-id', String(payload.branchId || payload.branch_id));
           }
         }
-      } catch {}
+      } catch { }
     }
   },
   onProxyRes: (proxyRes: any, req: any, res: any) => {
