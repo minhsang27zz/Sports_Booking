@@ -82,6 +82,15 @@ export const aiProxy = createProxyMiddleware({
       res.setHeader('Connection', 'keep-alive');
       res.setHeader('X-Accel-Buffering', 'no');
     }
+    if (proxyRes.headers['x-ai-trace-id']) {
+      res.setHeader('X-AI-Trace-Id', proxyRes.headers['x-ai-trace-id']);
+    }
+    if (proxyRes.headers['x-ai-route']) {
+      res.setHeader('X-AI-Route', proxyRes.headers['x-ai-route']);
+    }
+    if (proxyRes.headers['x-ai-cache-status']) {
+      res.setHeader('X-AI-Cache-Status', proxyRes.headers['x-ai-cache-status']);
+    }
   },
   onError: proxyErrorHandler,
 });

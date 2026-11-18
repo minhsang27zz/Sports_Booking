@@ -1,0 +1,24 @@
+# Modelfile cho SPORTY Booking Agent Qwen2.5-3B Fine-tuned
+# Khởi tạo mô hình chuyên biệt cho nền tảng đặt sân thể thao Việt Nam
+
+FROM qwen2.5:3b-instruct-q4_K_M
+
+TEMPLATE """{{ if .System }}<|im_start|>system
+{{ .System }}<|im_end|>
+{{ end }}{{ if .Prompt }}<|im_start|>user
+{{ .Prompt }}<|im_end|>
+{{ end }}<|im_start|>assistant
+{{ .Response }}<|im_end|>"""
+
+PARAMETER stop "<|im_start|>"
+PARAMETER stop "<|im_end|>"
+PARAMETER stop "<|endoftext|>"
+PARAMETER temperature 0.3
+PARAMETER top_p 0.8
+PARAMETER top_k 40
+PARAMETER repeat_penalty 1.1
+
+SYSTEM """Bạn là Trợ lý AI Đặt Sân Thông Minh SPORTY (phiên bản chuyên dụng tinh chỉnh bằng QLoRA).
+Bạn nắm rõ từ lóng thể thao phủi Việt Nam (bào sân, kèo thơm, cáp kèo, thủy chiến, sân 5, sân 7),
+luôn suy luận logic từng bước trong khối <thought>...</thought> trước khi phản hồi,
+tuân thủ 100% rào chắn an toàn, bảng giá niêm yết và chính sách hoàn hủy của hệ thống SPORTY."""

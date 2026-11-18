@@ -29,7 +29,7 @@ def print_banner(title: str):
 
 
 def step1_train_demand_forecasting():
-    print_banner("BƯỚC 1/3: HUẤN LUYỆN MÔ HÌNH DỰ BÁO NHU CẦU & ĐỊNH GIÁ ĐỘNG (A3)")
+    print_banner("BƯỚC 1/4: HUẤN LUYỆN MÔ HÌNH DỰ BÁO NHU CẦU & ĐỊNH GIÁ ĐỘNG (A3)")
     from app.demand_forecasting.models_trainer import models_trainer
     from app.demand_forecasting.evaluator import model_evaluator
     from app.dynamic_pricing.simulation_evaluator import simulation_evaluator
@@ -53,7 +53,7 @@ def step1_train_demand_forecasting():
 
 
 def step2_train_and_verify_booking_agent():
-    print_banner("BƯỚC 2/3: KIỂM ĐỊNH & ĐỒNG BỘ TRỢ LÝ AI ĐẶT SÂN TIẾNG VIỆT (A1)")
+    print_banner("BƯỚC 2/4: KIỂM ĐỊNH & ĐỒNG BỘ TRỢ LÝ AI ĐẶT SÂN TIẾNG VIỆT (A1)")
     eval_dir = os.path.join(AI_SERVICE_DIR, "datasets-and-tests")
     if eval_dir not in sys.path:
         sys.path.insert(0, eval_dir)
@@ -82,7 +82,7 @@ def step2_train_and_verify_booking_agent():
 
 
 def step3_evaluate_sentiment_nlp():
-    print_banner("BƯỚC 3/3: HUẤN LUYỆN & ĐÁNH GIÁ NLP PHÂN TÍCH ĐÁNH GIÁ SÂN (B3)")
+    print_banner("BƯỚC 3/4: HUẤN LUYỆN & ĐÁNH GIÁ NLP PHÂN TÍCH ĐÁNH GIÁ SÂN (B3)")
     from app.extensions.review_sentiment_alert import review_sentiment_alert_engine
 
     report = review_sentiment_alert_engine.evaluate_on_labeled_dataset()
@@ -94,6 +94,22 @@ def step3_evaluate_sentiment_nlp():
     print(f" 🚨 Độ chính xác trích xuất khía cạnh -> Vệ sinh: {aspects.get('cleanliness')}% | Ánh sáng: {aspects.get('lighting')}% | Mặt sân: {aspects.get('court_surface')}%")
 
 
+def step4_validate_sft_qlora():
+    print_banner("BƯỚC 4/4: KIỂM ĐỊNH TẬP DỮ LIỆU SFT 1.000 MẪU & MLOPS QLORA (S4)")
+    from training_qlora.train_qwen25_3b_qlora import validate_dataset_dry_run, DEFAULT_DATASET
+    from app.mlops.ragas_evaluator import RagasEvaluator
+
+    if DEFAULT_DATASET.exists():
+        stats = validate_dataset_dry_run(DEFAULT_DATASET)
+        print(f" 📦 Dataset SFT: {DEFAULT_DATASET.name}")
+        print(f" 📊 Số mẫu ChatML hợp lệ: {stats['valid_chatml_samples']} / {stats['total_lines']} ({stats['valid_percentage']}%)")
+        print(f" 🧠 Số mẫu có Thought CoT: {stats['thought_cot_samples']} | MCP Tool calls: {stats['tool_call_samples']}")
+        print(f" 📏 Độ dài Token TB: {stats['token_length_stats']['avg_tokens']} tokens (P95: {stats['token_length_stats']['p95_tokens']})")
+        print(f" ✅ Trạng thái Dry-run: {stats['dry_run_status']}")
+    else:
+        print(f" ℹ️  Chưa tìm thấy {DEFAULT_DATASET.name}, vui lòng chạy dataset_curator.py trước.")
+
+
 if __name__ == "__main__":
     print("\n" + "#" * 72)
     print(" 🏆 HỆ THỐNG HUẤN LUYỆN TRÍ TUỆ NHÂN TẠO SPORTY (ALL-IN-ONE TRAINER)")
@@ -101,6 +117,7 @@ if __name__ == "__main__":
     step1_train_demand_forecasting()
     step2_train_and_verify_booking_agent()
     step3_evaluate_sentiment_nlp()
+    step4_validate_sft_qlora()
     print("\n" + "=" * 72)
     print(" 🎉 HOÀN TẤT HUẤN LUYỆN TOÀN BỘ AGENT & MODEL AI VÀO DỰ ÁN!")
     print("=" * 72 + "\n")

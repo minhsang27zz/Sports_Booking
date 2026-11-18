@@ -1,4 +1,5 @@
 import json
+import time
 import datetime
 import asyncio
 from typing import Dict, Any, Optional, List, AsyncGenerator
@@ -18,6 +19,9 @@ from app.router_cache.query_router import (
 )
 from app.router_cache.semantic_cache import SemanticCache
 from app.database.connection import execute_non_query, execute_query
+from app.mlops.tracer import AIObservabilityTracer, SpanTimer
+from app.mlops.feedback_loop import ActiveLearningFeedbackLoop
+import uuid
 
 # Bộ nhớ tạm theo phiên hội thoại (In-memory session state)
 _SESSION_STATES: Dict[str, Dict[str, Any]] = {}
@@ -44,11 +48,18 @@ class BookingAgent:
             "history": []
         })
 
+        span_timer = SpanTimer()
+        trace_id = str(uuid.uuid4())
+        tracer = AIObservabilityTracer.get_instance()
+
         # -------------------------------------------------------------
         # BƯỚC 0: RÀO CHẮN ĐẦU VÀO LỚP 1 (INPUT GUARDRAIL - CPU < 5ms)
         # -------------------------------------------------------------
         t_start = time.time()
+        span_timer.start("guardrail_ms")
         is_safe, violation_type, rejection_payload = InputGuardrail.inspect(user_message)
+        dur_guard = span_timer.stop("guardrail_ms")
+
         if not is_safe and rejection_payload:
             # Chặn ngay từ vòng ngoài, không gọi GPU/Ollama
             masked_input = InputGuardrail.mask_pii_and_secrets(user_message)
@@ -63,24 +74,44 @@ class BookingAgent:
             except Exception:
                 pass
 
+            span_timer.record("total_e2e_ms", dur_guard)
+            tracer.record_trace(
+                session_id=session_id,
+                user_role=user_role or "user",
+                intent_route="GUARDRAIL_BLOCKED",
+                cache_status="BYPASS",
+                latencies=span_timer.get_all(),
+                metadata={
+                    "raw_query": user_message,
+                    "raw_reply": rejection_payload.get("reply_message"),
+                    "violation": violation_type
+                },
+                user_id=user_id,
+                trace_id=trace_id,
+                error_flag=False
+            )
+
             res = dict(rejection_payload)
             res["reply"] = rejection_payload.get("reply_message")
             res["session_id"] = session_id
             res["user_role"] = user_role
             res["route"] = "GUARDRAIL_BLOCKED"
             res["cache_status"] = "BYPASS"
+            res["trace_id"] = trace_id
             res["latency_ms"] = round((time.time() - t_start) * 1000, 2)
             return res
 
         # -------------------------------------------------------------
         # BƯỚC 0.5: ĐỊNH TUYẾN Ý ĐỊNH NGỮ NGHĨA 4 LUỒNG (TẦNG 7 - QUERY ROUTER < 10ms)
         # -------------------------------------------------------------
+        span_timer.start("router_ms")
         router = SemanticQueryRouter.get_instance()
         route_name, route_conf, route_reason = router.route_query(
             raw_query=user_message,
             session_context=session,
             user_role=user_role or "user"
         )
+        span_timer.stop("router_ms")
         cache_status = "BYPASS"
 
         # 0.5.1. LUỒNG CHÀO HỎI XÃ GIAO (SMALL_TALK - Phản hồi siêu tốc < 5ms, 0% GPU)
@@ -89,8 +120,20 @@ class BookingAgent:
             sem_cache = SemanticCache.get_instance()
             sem_cache.stats["small_talk_count"] += 1
             sem_cache.stats["route_distribution"][ROUTE_SMALL_TALK] = sem_cache.stats["route_distribution"].get(ROUTE_SMALL_TALK, 0) + 1
-            
+
             elapsed_ms = round((time.time() - t_start) * 1000, 2)
+            span_timer.record("total_e2e_ms", elapsed_ms)
+            tracer.record_trace(
+                session_id=session_id,
+                user_role=user_role or "user",
+                intent_route=ROUTE_SMALL_TALK,
+                cache_status="BYPASS",
+                latencies=span_timer.get_all(),
+                metadata={"raw_query": user_message, "raw_reply": reply_msg},
+                user_id=user_id,
+                trace_id=trace_id
+            )
+
             return {
                 "intent": "small_talk",
                 "reply": reply_msg,
@@ -105,6 +148,7 @@ class BookingAgent:
                 "executed_tool": None,
                 "route": ROUTE_SMALL_TALK,
                 "cache_status": "BYPASS",
+                "trace_id": trace_id,
                 "latency_ms": elapsed_ms,
                 "suggestions": [
                     "Đặt sân bóng đá cỏ nhân tạo",
@@ -117,20 +161,40 @@ class BookingAgent:
         if route_name == ROUTE_FAQ_POLICY:
             sem_cache = SemanticCache.get_instance()
             branch_id_val = int(session.get("last_entities", {}).get("branch_id") or 0)
+            span_timer.start("cache_lookup_ms")
             is_hit, cached_payload, sim_score, lookup_ms = sem_cache.lookup(
                 query=user_message,
                 intent_route=ROUTE_FAQ_POLICY,
                 persona_role=user_role or "user",
                 branch_scope=branch_id_val
             )
+            span_timer.stop("cache_lookup_ms")
+
             if is_hit and cached_payload:
                 cached_res = dict(cached_payload)
                 elapsed_ms = round((time.time() - t_start) * 1000, 2)
+                span_timer.record("total_e2e_ms", elapsed_ms)
+                tracer.record_trace(
+                    session_id=session_id,
+                    user_role=user_role or "user",
+                    intent_route=ROUTE_FAQ_POLICY,
+                    cache_status="HIT",
+                    latencies=span_timer.get_all(),
+                    metadata={
+                        "raw_query": user_message,
+                        "raw_reply": cached_res.get("reply") or cached_res.get("reply_message"),
+                        "top_similarity_score": sim_score
+                    },
+                    user_id=user_id,
+                    trace_id=trace_id
+                )
+
                 cached_res["session_id"] = session_id
                 cached_res["user_role"] = user_role
                 cached_res["route"] = ROUTE_FAQ_POLICY
                 cached_res["cache_status"] = "HIT"
                 cached_res["cache_similarity"] = sim_score
+                cached_res["trace_id"] = trace_id
                 cached_res["latency_ms"] = elapsed_ms
                 return cached_res
             else:
@@ -147,6 +211,18 @@ class BookingAgent:
                     "Quý khách có thể xem bảng giá thuê sân hoặc các chương trình ưu đãi hiện có nhé!"
                 )
                 elapsed_ms = round((time.time() - t_start) * 1000, 2)
+                span_timer.record("total_e2e_ms", elapsed_ms)
+                tracer.record_trace(
+                    session_id=session_id,
+                    user_role=user_role or "user",
+                    intent_route=ROUTE_ANALYTICS_REPORT,
+                    cache_status="BYPASS",
+                    latencies=span_timer.get_all(),
+                    metadata={"raw_query": user_message, "raw_reply": reply_msg, "rbac_denied": True},
+                    user_id=user_id,
+                    trace_id=trace_id
+                )
+
                 return {
                     "intent": "analytics_denied",
                     "reply": reply_msg,
@@ -161,6 +237,7 @@ class BookingAgent:
                     "executed_tool": None,
                     "route": ROUTE_ANALYTICS_REPORT,
                     "cache_status": "BYPASS",
+                    "trace_id": trace_id,
                     "latency_ms": elapsed_ms,
                     "suggestions": [
                         "Xem bảng giá sân",
@@ -239,6 +316,7 @@ class BookingAgent:
                 end_time = pending.get("time_slot", "18:00 - 19:00").split(" - ")[-1]
 
                 # Gọi Tool tạo giữ chỗ vào 2-booking-service
+                span_timer.start("mcp_tool_ms")
                 hold_res = await agent_tools.create_booking_hold(
                     field_id=field_id,
                     date=date,
@@ -247,10 +325,15 @@ class BookingAgent:
                     user_id=user_id or 9,
                     user_role=user_role
                 )
+                span_timer.stop("mcp_tool_ms")
 
                 session["pending_confirmation"] = None  # Xóa trạng thái chờ
 
                 if hold_res.get("success"):
+                    try:
+                        ActiveLearningFeedbackLoop.get_instance().record_booking_success_bonus(session_id, user_id)
+                    except Exception:
+                        pass
                     reply = (
                         f"🎉 **Xác nhận giữ chỗ thành công!**\n\n"
                         f"🏟️ Sân: **{pending.get('field_name')}**\n"
@@ -323,7 +406,9 @@ class BookingAgent:
             start_time = last_entities.get("start_time") or "18:00"
             end_time = last_entities.get("end_time") or "19:00"
 
+            span_timer.start("mcp_tool_ms")
             matching_fields = await agent_tools.find_available_fields(sport, branch)
+            span_timer.stop("mcp_tool_ms")
             chosen_field = matching_fields[0] if matching_fields else {
                 "id": 1,
                 "name": f"Sân {sport.capitalize()} SPORTY",
@@ -345,7 +430,9 @@ class BookingAgent:
             date = last_entities.get("date") or datetime.date.today().strftime("%Y-%m-%d")
             start_time = last_entities.get("start_time") or "18:00"
             end_time = last_entities.get("end_time") or "19:00"
+            span_timer.start("mcp_tool_ms")
             fields = await agent_tools.find_available_fields(sport, branch)
+            span_timer.stop("mcp_tool_ms")
 
             top_proposal = None
             if fields:
@@ -436,6 +523,7 @@ class BookingAgent:
             # Thực hiện tìm kiếm tri thức nghiệp vụ RAG trên CPU (< 80ms)
             rag_context = ""
             rag_sources = []
+            span_timer.start("rag_retrieval_ms")
             try:
                 retriever = SportyKnowledgeRetriever.get_instance()
                 rag_context, retrieved_chunks = retriever.get_formatted_rag_context(
@@ -454,6 +542,8 @@ class BookingAgent:
                     ]
             except Exception as e:
                 pass
+            finally:
+                span_timer.stop("rag_retrieval_ms")
 
             try:
                 health = await ollama_client.check_health()
@@ -465,14 +555,16 @@ class BookingAgent:
                     if rag_context:
                         combined_prompt = f"{rag_context}\n\n{ctx_str}Người dùng hỏi: '{user_message}'. Hãy dựa vào Tri thức SPORTY ở trên để giải đáp chính xác, trích dẫn tên chính sách quy định."
 
+                    span_timer.start("llm_total_ms")
                     llm_response = await ollama_client.generate_response(
                         prompt=combined_prompt,
                         system_prompt=system_prompt_4b
                     )
+                    span_timer.stop("llm_total_ms")
                     if llm_response:
                         llm_reply = llm_response
             except Exception:
-                pass
+                span_timer.stop("llm_total_ms")
 
             # Nếu có dữ liệu RAG nhưng LLM không sinh được (hoặc offline), tổng hợp trực tiếp từ tri thức RAG
             if not llm_reply and rag_sources and retrieved_chunks:
@@ -574,8 +666,31 @@ class BookingAgent:
                 pass
 
         elapsed_ms = round((time.time() - t_start) * 1000, 2)
+        span_timer.record("total_e2e_ms", elapsed_ms)
+
+        tracer.record_trace(
+            session_id=session_id,
+            user_role=user_role or "user",
+            intent_route=route_name,
+            cache_status=cache_status,
+            latencies=span_timer.get_all(),
+            metadata={
+                "raw_query": user_message,
+                "raw_reply": result_payload.get("reply_message") or result_payload.get("reply"),
+                "mcp_tool_name": executed_tool,
+                "mcp_status": "success" if executed_tool else None,
+                "prompt_tokens_est": int(len(user_message) / 3.2),
+                "completion_tokens_est": int(len(str(result_payload.get("reply", ""))) / 3.2),
+                "model_name": "sporty-booking-agent:latest"
+            },
+            user_id=user_id,
+            trace_id=trace_id,
+            error_flag=not is_valid
+        )
+
         result_payload["route"] = route_name
         result_payload["cache_status"] = cache_status
+        result_payload["trace_id"] = trace_id
         result_payload["latency_ms"] = elapsed_ms
         return result_payload
 
@@ -642,6 +757,7 @@ class BookingAgent:
             "intent": result_payload.get("intent"),
             "route": route_name,
             "cache_status": cache_stat,
+            "trace_id": result_payload.get("trace_id"),
             "latency_ms": result_payload.get("latency_ms", 0.0),
             "entities": result_payload.get("entities"),
             "need_clarification": result_payload.get("need_clarification"),

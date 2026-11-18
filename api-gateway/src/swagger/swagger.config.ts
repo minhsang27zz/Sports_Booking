@@ -45,6 +45,9 @@ export function setupSwagger(app: INestApplication) {
     .addTag('AI - Review Sentiment & Alerts', 'Phân loại sắc thái đánh giá, trích xuất 3 khía cạnh cơ sở hạ tầng & Cảnh báo đỏ (B3)')
     .addTag('AI - RAG & MCP Protocol', 'Động cơ tri thức ChromaDB & Giao thức MCP JSON-RPC 2.0 (S2)')
     .addTag('AI - Semantic Cache & Router', 'Bộ nhớ đệm ngữ nghĩa SQLite & Bộ định tuyến 4 luồng tối ưu độ trễ < 20ms (S3)')
+    .addTag('AI - MLOps & Tracing', 'Giám sát vết thực thi 8 tầng, đo lường độ trễ P50/P95/P99 & Phát hiện Data Drift (S4)')
+    .addTag('AI - Ragas Evaluation', 'Đánh giá tự động chất lượng RAG & Agent theo 4 thước đo Ragas trên CPU (S4)')
+    .addTag('AI - Active Learning & Feedback', 'Vòng lặp thu thập phản hồi, hàng đợi kiểm duyệt & xuất dữ liệu Fine-tuning QLoRA (S4)')
     .build();
 
   const document = SwaggerModule.createDocument(app, config);

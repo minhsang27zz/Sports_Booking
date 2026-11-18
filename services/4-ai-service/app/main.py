@@ -33,6 +33,9 @@ from app.mcp_server.server import SportyMCPServer
 from app.security.contextual_rbac import ContextualRBAC
 from app.router_cache.semantic_cache import SemanticCache
 from app.router_cache.query_router import SemanticQueryRouter
+from app.mlops.tracer import AIObservabilityTracer
+from app.mlops.ragas_evaluator import RagasEvaluator
+from app.mlops.feedback_loop import ActiveLearningFeedbackLoop
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -199,10 +202,11 @@ async def chat(
         user_role=user_role
     )
 
-    # Gắn Response Headers chẩn đoán Tầng 7 (không ảnh hưởng JSON body của frontend)
+    # Gắn Response Headers chẩn đoán Tầng 7 & 8 (không ảnh hưởng JSON body của frontend)
     response.headers["X-AI-Route"] = str(result.get("route", "BOOKING_ACTION"))
     response.headers["X-AI-Cache-Status"] = str(result.get("cache_status", "BYPASS"))
     response.headers["X-AI-Latency-Ms"] = str(result.get("latency_ms", "0.0"))
+    response.headers["X-AI-Trace-Id"] = str(result.get("trace_id", ""))
 
     return result
 
@@ -1220,3 +1224,199 @@ def clear_admin_conversations():
         "success": True,
         "message": "Đã làm mới toàn bộ bộ nhớ phiên hội thoại (Session Context) của AI Agent!"
     }
+
+
+# =============================================================================
+# TẦNG 8: MLOPS, TRACING, ĐÁNH GIÁ RAGAS & ACTIVE LEARNING (GIAI ĐOẠN S4)
+# =============================================================================
+
+class FeedbackSubmitRequest(BaseModel):
+    session_id: str = Field(..., description="Mã phiên hội thoại")
+    rating: int = Field(..., description="Điểm đánh giá: 1-5 sao hoặc 1/-1 (thumbs up/down)")
+    feedback_category: Optional[str] = Field("other", description="Phân loại: wrong_intent, hallucination, slow_response, polite_issue, perfect, other")
+    user_comment: Optional[str] = Field(None, description="Ý kiến đóng góp chi tiết")
+    trace_id: Optional[str] = Field(None, description="Mã vết thực thi trace_id tương ứng")
+    user_id: Optional[int] = Field(None, description="Mã người dùng (nếu có)")
+
+class ApproveSampleRequest(BaseModel):
+    feedback_id: str = Field(..., description="Mã định danh bản ghi phản hồi")
+    decision: Optional[str] = Field("APPROVED_FOR_SFT", description="Quyết định: APPROVED_FOR_SFT hoặc REJECTED")
+    corrected_response: Optional[str] = Field(None, description="Câu trả lời chuẩn do Admin hiệu chỉnh (Ground Truth)")
+
+class EvalRunRequest(BaseModel):
+    sample_limit: Optional[int] = Field(None, description="Giới hạn số mẫu kiểm định (để trống để chạy toàn bộ 30 kịch bản)")
+
+
+@app.get("/api/ai/observability/traces", summary="Truy vấn danh sách vết thực thi 8 tầng AI (Chỉ Admin)")
+async def get_observability_traces(
+    session_id: Optional[str] = Query(None, description="Lọc theo session_id"),
+    user_role: Optional[str] = Query(None, description="Lọc theo vai trò (user/staff/admin)"),
+    intent_route: Optional[str] = Query(None, description="Lọc theo luồng (SMALL_TALK, FAQ_POLICY, BOOKING_ACTION, ANALYTICS_REPORT)"),
+    cache_status: Optional[str] = Query(None, description="Lọc theo cache_status (HIT, MISS, BYPASS)"),
+    error_only: bool = Query(False, description="Chỉ lấy các yêu cầu bị lỗi"),
+    limit: int = Query(50, ge=1, le=200),
+    offset: int = Query(0, ge=0),
+    authorization: Optional[str] = Header(None),
+    x_user_role: Optional[str] = Header(None),
+    x_user_id: Optional[str] = Header(None)
+):
+    ctx = ContextualRBAC.extract_auth_context(authorization=authorization, x_user_role=x_user_role, x_user_id=x_user_id)
+    if ctx.get("role") != "admin":
+        raise HTTPException(
+            status_code=403,
+            detail=f"FORBIDDEN: Chỉ Quản trị viên (admin) mới có quyền truy cập nhật ký vết thực thi Tracing. Quyền hiện tại: '{ctx.get('role')}'"
+        )
+    tracer = AIObservabilityTracer.get_instance()
+    traces, total = tracer.get_traces(
+        session_id=session_id,
+        user_role=user_role,
+        intent_route=intent_route,
+        cache_status=cache_status,
+        error_only=error_only,
+        limit=limit,
+        offset=offset
+    )
+    return {
+        "success": True,
+        "total": total,
+        "limit": limit,
+        "offset": offset,
+        "traces": traces
+    }
+
+
+@app.get("/api/ai/observability/metrics", summary="Báo cáo số liệu hiệu năng MLOps thời gian thực & Cảnh báo Drift (Chỉ Admin)")
+async def get_observability_metrics(
+    authorization: Optional[str] = Header(None),
+    x_user_role: Optional[str] = Header(None),
+    x_user_id: Optional[str] = Header(None)
+):
+    ctx = ContextualRBAC.extract_auth_context(authorization=authorization, x_user_role=x_user_role, x_user_id=x_user_id)
+    if ctx.get("role") != "admin":
+        raise HTTPException(
+            status_code=403,
+            detail=f"FORBIDDEN: Chỉ Quản trị viên (admin) mới có quyền xem báo cáo số liệu MLOps. Quyền hiện tại: '{ctx.get('role')}'"
+        )
+    tracer = AIObservabilityTracer.get_instance()
+    return tracer.get_metrics_summary()
+
+
+@app.get("/api/ai/observability/traces/{trace_id}/export", summary="Xuất vết thực thi chuẩn OpenTelemetry / Langfuse JSON (Chỉ Admin)")
+async def export_trace(
+    trace_id: str,
+    authorization: Optional[str] = Header(None),
+    x_user_role: Optional[str] = Header(None),
+    x_user_id: Optional[str] = Header(None)
+):
+    ctx = ContextualRBAC.extract_auth_context(authorization=authorization, x_user_role=x_user_role, x_user_id=x_user_id)
+    if ctx.get("role") != "admin":
+        raise HTTPException(status_code=403, detail="FORBIDDEN: Quyền admin yêu cầu.")
+    tracer = AIObservabilityTracer.get_instance()
+    otel_data = tracer.export_trace_to_langfuse_or_otel(trace_id)
+    if "error" in otel_data:
+        raise HTTPException(status_code=404, detail="Bản ghi trace không tồn tại.")
+    return otel_data
+
+
+@app.post("/api/ai/eval/run", summary="Chạy kiểm định tự động chuẩn Ragas trên CPU (Chỉ Admin)")
+async def run_ragas_eval(
+    request: Optional[EvalRunRequest] = Body(None),
+    authorization: Optional[str] = Header(None),
+    x_user_role: Optional[str] = Header(None),
+    x_user_id: Optional[str] = Header(None)
+):
+    ctx = ContextualRBAC.extract_auth_context(authorization=authorization, x_user_role=x_user_role, x_user_id=x_user_id)
+    if ctx.get("role") != "admin":
+        raise HTTPException(
+            status_code=403,
+            detail=f"FORBIDDEN: Chỉ Quản trị viên (admin) mới có quyền chạy kiểm định Ragas. Quyền hiện tại: '{ctx.get('role')}'"
+        )
+    limit = request.sample_limit if request else None
+    evaluator = RagasEvaluator.get_instance()
+    report = evaluator.evaluate_dataset(sample_limit=limit)
+    return report
+
+
+@app.get("/api/ai/eval/reports", summary="Lịch sử các đợt đánh giá Ragas (Chỉ Admin)")
+async def get_eval_reports(
+    limit: int = Query(20, ge=1, le=100),
+    authorization: Optional[str] = Header(None),
+    x_user_role: Optional[str] = Header(None),
+    x_user_id: Optional[str] = Header(None)
+):
+    ctx = ContextualRBAC.extract_auth_context(authorization=authorization, x_user_role=x_user_role, x_user_id=x_user_id)
+    if ctx.get("role") != "admin":
+        raise HTTPException(status_code=403, detail="FORBIDDEN: Quyền admin yêu cầu.")
+    evaluator = RagasEvaluator.get_instance()
+    history = evaluator.get_evaluation_history(limit=limit)
+    return {
+        "success": True,
+        "count": len(history),
+        "reports": history
+    }
+
+
+@app.post("/api/ai/feedback", summary="Gửi phản hồi đánh giá chất lượng hội thoại AI (User/Staff/Admin)")
+async def submit_user_feedback(
+    request: FeedbackSubmitRequest,
+    authorization: Optional[str] = Header(None),
+    x_user_role: Optional[str] = Header(None),
+    x_user_id: Optional[str] = Header(None)
+):
+    ctx = ContextualRBAC.extract_auth_context(authorization=authorization, x_user_role=x_user_role, x_user_id=x_user_id)
+    user_role = ctx.get("role") or "user"
+    user_id = ctx.get("user_id") or request.user_id
+
+    feedback_loop = ActiveLearningFeedbackLoop.get_instance()
+    res = feedback_loop.submit_feedback(
+        session_id=request.session_id,
+        rating=request.rating,
+        feedback_category=request.feedback_category or "other",
+        user_comment=request.user_comment,
+        trace_id=request.trace_id,
+        user_id=user_id,
+        user_role=user_role
+    )
+    return res
+
+
+@app.get("/api/ai/feedback/review-queue", summary="Hàng đợi kiểm duyệt phản hồi Active Learning (Chỉ Admin)")
+async def get_feedback_review_queue(
+    status: Optional[str] = Query("PENDING_REVIEW", description="Trạng thái: PENDING_REVIEW, APPROVED_FOR_SFT, REJECTED, hoặc để trống để lấy tất cả"),
+    limit: int = Query(50, ge=1, le=200),
+    offset: int = Query(0, ge=0),
+    authorization: Optional[str] = Header(None),
+    x_user_role: Optional[str] = Header(None),
+    x_user_id: Optional[str] = Header(None)
+):
+    ctx = ContextualRBAC.extract_auth_context(authorization=authorization, x_user_role=x_user_role, x_user_id=x_user_id)
+    if ctx.get("role") != "admin":
+        raise HTTPException(status_code=403, detail="FORBIDDEN: Chỉ Quản trị viên mới có quyền xem hàng đợi kiểm duyệt.")
+    feedback_loop = ActiveLearningFeedbackLoop.get_instance()
+    queue, total = feedback_loop.get_review_queue(status=status, limit=limit, offset=offset)
+    return {
+        "success": True,
+        "total": total,
+        "limit": limit,
+        "offset": offset,
+        "queue": queue
+    }
+
+
+@app.post("/api/ai/feedback/approve-sample", summary="Phê duyệt & Hiệu chỉnh mẫu câu trả lời chuẩn cho SFT (Chỉ Admin)")
+async def approve_feedback_sample(
+    request: ApproveSampleRequest,
+    authorization: Optional[str] = Header(None),
+    x_user_role: Optional[str] = Header(None),
+    x_user_id: Optional[str] = Header(None)
+):
+    ctx = ContextualRBAC.extract_auth_context(authorization=authorization, x_user_role=x_user_role, x_user_id=x_user_id)
+    if ctx.get("role") != "admin":
+        raise HTTPException(status_code=403, detail="FORBIDDEN: Chỉ Quản trị viên mới có quyền phê duyệt mẫu huấn luyện.")
+    feedback_loop = ActiveLearningFeedbackLoop.get_instance()
+    res = feedback_loop.approve_sample(
+        feedback_id=request.feedback_id,
+        decision=request.decision or "APPROVED_FOR_SFT",
+        corrected_response=request.corrected_response
+    )
+    return res
