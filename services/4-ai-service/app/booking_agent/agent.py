@@ -8,6 +8,7 @@ from app.booking_agent.persona_prompts import build_system_prompt_4blocks
 from app.booking_agent.guardrails import InputGuardrail, BusinessBounds, OutputValidatorAndSelfCorrector
 from app.booking_agent.agent_tools import agent_tools
 from app.booking_agent.json_schema_validator import AgentOutputValidator
+from app.rag_engine.retriever import SportyKnowledgeRetriever
 from app.database.connection import execute_non_query, execute_query
 
 # Bộ nhớ tạm theo phiên hội thoại (In-memory session state)
@@ -319,22 +320,59 @@ class BookingAgent:
                 ]
             }
 
-        # 2.6. CHÀO HỎI / CÂU HỎI CHUNG (GENERAL INQUIRY - LOCAL LLM QWEN2.5 3B)
+        # 2.6. CHÀO HỎI / CÂU HỎI CHUNG & TRUY VẤN TRI THỨC DOANH NGHIỆP RAG (TẦNG 3)
         else:
             system_prompt_4b = build_system_prompt_4blocks(user_role=user_role or "user")
+            
+            # Thực hiện tìm kiếm tri thức nghiệp vụ RAG trên CPU (< 80ms)
+            rag_context = ""
+            rag_sources = []
+            try:
+                retriever = SportyKnowledgeRetriever.get_instance()
+                rag_context, retrieved_chunks = retriever.get_formatted_rag_context(
+                    query=user_message,
+                    top_k=3,
+                    threshold=0.78
+                )
+                if retrieved_chunks:
+                    rag_sources = [
+                        {
+                            "title": c["doc_title"],
+                            "category": c["category"],
+                            "score": c["score"]
+                        }
+                        for c in retrieved_chunks
+                    ]
+            except Exception as e:
+                pass
+
             try:
                 health = await ollama_client.check_health()
                 if health.get("status") == "connected":
                     history_lines = "\n".join(session.get("history", [])[-4:])
                     ctx_str = f"Ngữ cảnh đã biết: {json.dumps(last_entities, ensure_ascii=False)}\n{history_lines}\n" if (last_entities or history_lines) else ""
+                    
+                    combined_prompt = f"{ctx_str}Người dùng nói: '{user_message}'."
+                    if rag_context:
+                        combined_prompt = f"{rag_context}\n\n{ctx_str}Người dùng hỏi: '{user_message}'. Hãy dựa vào Tri thức SPORTY ở trên để giải đáp chính xác, trích dẫn tên chính sách quy định."
+
                     llm_response = await ollama_client.generate_response(
-                        prompt=f"{ctx_str}Người dùng nói: '{user_message}'. Hãy phản hồi ngắn gọn, thân thiện bằng tiếng Việt phù hợp vai trò của bạn.",
+                        prompt=combined_prompt,
                         system_prompt=system_prompt_4b
                     )
                     if llm_response:
                         llm_reply = llm_response
             except Exception:
                 pass
+
+            # Nếu có dữ liệu RAG nhưng LLM không sinh được (hoặc offline), tổng hợp trực tiếp từ tri thức RAG
+            if not llm_reply and rag_sources and retrieved_chunks:
+                top_chunk = retrieved_chunks[0]
+                llm_reply = (
+                    f"📖 **Theo quy định của SPORTY** (Căn cứ: *{top_chunk['doc_title']}*):\n\n"
+                    f"{top_chunk['content']}\n\n"
+                    f"👉 Nếu cần thêm thông tin chi tiết hoặc hỗ trợ khẩn cấp, bạn có thể gọi Hotline **1900-SPORTY**."
+                )
 
             default_reply = (
                 llm_reply or
@@ -346,13 +384,14 @@ class BookingAgent:
                 "Hôm nay bạn muốn chơi môn thể thao nào và vào thời gian nào ạ?"
             )
             raw_output = {
-                "intent": "general_inquiry",
+                "intent": "general_inquiry" if not rag_sources else "knowledge_faq",
                 "entities": last_entities,
                 "need_clarification": False,
                 "clarification_question": None,
                 "requires_user_confirmation": False,
                 "confirmation_payload": None,
                 "reply_message": default_reply,
+                "rag_sources": rag_sources,
                 "suggestions": [
                     "Tìm sân bóng đá Quận 1",
                     "Tìm sân cầu lông hôm nay",

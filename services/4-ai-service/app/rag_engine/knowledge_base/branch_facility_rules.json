@@ -1,0 +1,222 @@
+[
+  {
+    "id": "BRANCH_Q7_HOURS",
+    "category": "branch_facility",
+    "branch_id": 1,
+    "branch_name": "SPORTY Quận 7 (Cơ sở Nguyễn Văn Linh)",
+    "title": "Giờ mở cửa và đóng cửa chi nhánh Quận 7",
+    "question": "Cơ sở SPORTY Quận 7 mở cửa từ mấy giờ đến mấy giờ?",
+    "answer": "Chi nhánh SPORTY Quận 7 (Địa chỉ: 456 Nguyễn Văn Linh, P. Tân Phú, Quận 7, TP.HCM) mở cửa hoạt động liên tục từ 06:00 sáng đến 23:00 đêm tất cả các ngày trong tuần (kể cả Thứ 7, Chủ Nhật và ngày Lễ).",
+    "keywords": ["quận 7", "giờ mở cửa", "đóng cửa", "thời gian hoạt động", "nguyễn văn linh"],
+    "updated_at": "2026-11-01"
+  },
+  {
+    "id": "BRANCH_Q7_PARKING",
+    "category": "branch_facility",
+    "branch_id": 1,
+    "branch_name": "SPORTY Quận 7 (Cơ sở Nguyễn Văn Linh)",
+    "title": "Quy định bãi đỗ xe ô tô và xe máy tại Quận 7",
+    "question": "Sân Quận 7 có chỗ đậu ô tô không và phí gửi xe máy bao nhiêu?",
+    "answer": "SPORTY Quận 7 sở hữu khuôn viên rộng hơn 5000m2 với bãi đậu xe ô tô có sức chứa trên 40 xe hơi hoàn toàn miễn phí cho khách đặt sân. Bãi giữ xe máy có mái che, bảo vệ ghi vé và camera giám sát 24/7, miễn phí giữ xe máy cho toàn bộ vận động viên thi đấu.",
+    "keywords": ["đậu ô tô quận 7", "bãi giữ xe", "gửi xe máy", "miễn phí đỗ xe", "quận 7"],
+    "updated_at": "2026-11-01"
+  },
+  {
+    "id": "BRANCH_Q7_RENTAL_SERVICES",
+    "category": "branch_facility",
+    "branch_id": 1,
+    "branch_name": "SPORTY Quận 7 (Cơ sở Nguyễn Văn Linh)",
+    "title": "Bảng giá dịch vụ phụ trợ và thuê trang thiết bị tại Quận 7",
+    "question": "Chi nhánh Quận 7 có cho thuê giày, áo bib và bóng thi đấu không, giá bao nhiêu?",
+    "answer": "Tại SPORTY Quận 7 có quầy trang thiết bị thể thao phục vụ: Thuê giày bóng đá đinh TF tiêu chuẩn: 30.000đ/đôi (đủ size 38-44 kèm vớ mới 15.000đ/đôi); Thuê bóng đá tiêu chuẩn FIFA số 5: 20.000đ/trận; Áo bib chia đội 2 màu: 30.000đ/bộ 10 áo; Nước khoáng, trà đá và nước giải khát điện giải: 10.000đ - 20.000đ/chai.",
+    "keywords": ["thuê giày quận 7", "thuê bóng", "áo bib", "giá thuê đồ", "quận 7", "nước uống"],
+    "updated_at": "2026-11-01"
+  },
+  {
+    "id": "BRANCH_Q7_SURFACE_RULES",
+    "category": "branch_facility",
+    "branch_id": 1,
+    "branch_name": "SPORTY Quận 7 (Cơ sở Nguyễn Văn Linh)",
+    "title": "Nội quy an toàn mặt cỏ và trang phục thi đấu tại Quận 7",
+    "question": "Quy định loại giày thi đấu trên sân cỏ nhân tạo Quận 7 là gì?",
+    "answer": "Để bảo vệ mặt cỏ nhân tạo và an toàn khớp gối cho vận động viên, chi nhánh Quận 7 quy định: Bắt buộc sử dụng giày đinh dăm cao su TF (Turf) hoặc đinh tròn AG (Artificial Grass). Tuyệt đối NGHIÊM CẤM mang giày đinh sắt SG (Soft Ground) hoặc đinh nhựa dài FG mũi nhọn lên sân.",
+    "keywords": ["đinh tf", "giày đinh sắt", "nội quy mặt cỏ", "cấm đinh sg", "an toàn mặt sân"],
+    "updated_at": "2026-11-01"
+  },
+  {
+    "id": "BRANCH_Q7_AMENITIES",
+    "category": "branch_facility",
+    "branch_id": 1,
+    "branch_name": "SPORTY Quận 7 (Cơ sở Nguyễn Văn Linh)",
+    "title": "Tiện ích phòng thay đồ và tắm nóng lạnh tại Quận 7",
+    "question": "Sân Quận 7 có phòng tắm và tủ khóa locker cá nhân không?",
+    "answer": "Chi nhánh Quận 7 có khu nhà dịch vụ hiện đại trang bị 8 phòng tắm nóng lạnh riêng biệt miễn phí, 12 phòng thay đồ sạch sẽ và hệ thống tủ khóa locker thông minh bằng thẻ từ (mượn chìa miễn phí tại quầy lễ tân khi gửi lại CCCD/bằng lái).",
+    "keywords": ["phòng tắm", "tắm nóng lạnh", "thay đồ", "tủ locker", "quận 7"],
+    "updated_at": "2026-11-01"
+  },
+  {
+    "id": "BRANCH_THUDUC_HOURS",
+    "category": "branch_facility",
+    "branch_id": 2,
+    "branch_name": "SPORTY TP. Thủ Đức (Cơ sở Lê Văn Việt)",
+    "title": "Giờ mở cửa và đóng cửa chi nhánh Thủ Đức",
+    "question": "Cơ sở SPORTY Thủ Đức mở cửa và nhận khách vào những khung giờ nào?",
+    "answer": "Cơ sở SPORTY Thủ Đức (Địa chỉ: 789 Lê Văn Việt, Phường Tăng Nhơn Phú A, TP. Thủ Đức, TP.HCM) mở cửa từ 05:30 sáng đến 23:30 đêm hàng ngày. Khung giờ sáng sớm từ 05:30 - 08:00 có giá ưu đãi đặc biệt cho học sinh, sinh viên và câu lạc bộ rèn luyện sức khỏe.",
+    "keywords": ["thủ đức", "giờ mở cửa", "lê văn việt", "thời gian đóng cửa", "sáng sớm sinh viên"],
+    "updated_at": "2026-11-01"
+  },
+  {
+    "id": "BRANCH_THUDUC_PARKING",
+    "category": "branch_facility",
+    "branch_id": 2,
+    "branch_name": "SPORTY TP. Thủ Đức (Cơ sở Lê Văn Việt)",
+    "title": "Bãi đỗ xe và hướng dẫn di chuyển tại Thủ Đức",
+    "question": "Bãi xe chi nhánh Thủ Đức nằm ở đâu, có nhận xe ô tô 7 chỗ không?",
+    "answer": "Bãi giữ xe SPORTY Thủ Đức nằm ngay cổng chính số 789 Lê Văn Việt, có lối vào rộng rãi thuận tiện cho xe ô tô 4-16 chỗ quay đầu. Bãi đỗ xe ô tô chứa được 25 xe, bãi xe máy chứa được 200 xe. Toàn bộ phương tiện của khách đặt sân được trông giữ miễn phí 100%.",
+    "keywords": ["bãi xe thủ đức", "đậu ô tô", "xe máy", "lê văn việt", "miễn phí gửi xe"],
+    "updated_at": "2026-11-01"
+  },
+  {
+    "id": "BRANCH_THUDUC_BADMINTON_RENTAL",
+    "category": "branch_facility",
+    "branch_id": 2,
+    "branch_name": "SPORTY TP. Thủ Đức (Cơ sở Lê Văn Việt)",
+    "title": "Bảng giá thuê vợt cầu lông và phụ kiện tại Thủ Đức",
+    "question": "Sân cầu lông Sky Thủ Đức có cho thuê vợt và mua quả cầu lông không?",
+    "answer": "Tại cụm sân cầu lông thảm PVC tiêu chuẩn BWF Sky Thủ Đức: Thuê vợt cầu lông Yonex/Victor đã căng sẵn cước: 25.000đ/cây/buổi; Mua ống cầu lông Thành Công / Ba Sao: 230.000đ/ống (hoặc bán lẻ 20.000đ/quả cầu); Quấn cán vợt cao su chống trượt: 15.000đ/lần.",
+    "keywords": ["cầu lông thủ đức", "thuê vợt cầu lông", "quả cầu", "yonex", "bán lẻ cầu"],
+    "updated_at": "2026-11-01"
+  },
+  {
+    "id": "BRANCH_THUDUC_INDOOR_RULES",
+    "category": "branch_facility",
+    "branch_id": 2,
+    "branch_name": "SPORTY TP. Thủ Đức (Cơ sở Lê Văn Việt)",
+    "title": "Nội quy mặt thảm sân cầu lông trong nhà Thủ Đức",
+    "question": "Có được mang dép lê hoặc giày đế đen vào sân cầu lông Thủ Đức không?",
+    "answer": "Để bảo vệ độ bám và không làm xước mặt thảm PVC chuyên dụng, quý khách bắt buộc mang giày thể thao đế cao su mềm Non-Marking (đế không để lại vệt màu trên thảm). Nghiêm cấm tuyệt đối đi chân đất, mang dép tông/dép lê, giày cao gót hoặc giày đế da cứng vào khu vực thi đấu.",
+    "keywords": ["thảm cầu lông", "non-marking", "nội quy trong nhà", "cấm dép lê", "thủ đức"],
+    "updated_at": "2026-11-01"
+  },
+  {
+    "id": "BRANCH_THUDUC_STUDENT_DISCOUNT",
+    "category": "branch_facility",
+    "branch_id": 2,
+    "branch_name": "SPORTY TP. Thủ Đức (Cơ sở Lê Văn Việt)",
+    "title": "Chính sách ưu đãi thẻ sinh viên tại chi nhánh Thủ Đức",
+    "question": "Sinh viên các trường đại học tại Thủ Đức có được giảm giá thuê sân không?",
+    "answer": "SPORTY Thủ Đức áp dụng chương trình Campus Sport: Giảm ngay 15% tổng hóa đơn đặt sân bóng đá và cầu lông vào các khung giờ từ 08:00 đến 16:00 từ Thứ 2 đến Thứ 6 khi người đại diện đặt sân xuất trình Thẻ sinh viên chính chủ còn hiệu lực tại quầy check-in.",
+    "keywords": ["sinh viên", "giảm 15%", "thủ đức", "thẻ sinh viên", "giờ thấp điểm"],
+    "updated_at": "2026-11-01"
+  },
+  {
+    "id": "BRANCH_BINHTHANH_Q1_HOURS",
+    "category": "branch_facility",
+    "branch_id": 3,
+    "branch_name": "SPORTY Trung Tâm (Cơ sở Lê Lợi, Q.1 - Bình Thạnh)",
+    "title": "Giờ mở cửa và đóng cửa chi nhánh Trung Tâm",
+    "question": "Chi nhánh SPORTY Trung Tâm hoạt động vào thời gian nào?",
+    "answer": "Cơ sở SPORTY Trung Tâm (Địa chỉ: 123 Lê Lợi, P. Bến Nghé, Quận 1 / giáp ranh Bình Thạnh) mở cửa phục vụ từ 06:00 đến 23:00 tất cả các ngày trong năm. Đây là cụm sân cỏ nhân tạo sợi kim cương đệm hạt cao su EPDM êm ái chống chấn thương.",
+    "keywords": ["quận 1", "bình thạnh", "giờ mở cửa", "lê lợi", "trung tâm"],
+    "updated_at": "2026-11-01"
+  },
+  {
+    "id": "BRANCH_BINHTHANH_PARKING",
+    "category": "branch_facility",
+    "branch_id": 3,
+    "branch_name": "SPORTY Trung Tâm (Cơ sở Lê Lợi, Q.1 - Bình Thạnh)",
+    "title": "Quy định gửi xe và giới hạn bãi đậu tại chi nhánh Trung Tâm",
+    "question": "Sân Quận 1 có chỗ đậu ô tô không?",
+    "answer": "Do vị trí trung tâm sầm uất, bãi xe SPORTY Quận 1 ưu tiên miễn phí 100% chỗ gửi xe máy trong tầng hầm có bảo vệ an ninh. Đối với xe ô tô con từ 4-7 chỗ, cơ sở có 15 vị trí đậu xe nội bộ; trường hợp kín chỗ, nhân viên bảo vệ sẽ hướng dẫn quý khách sang bãi đỗ xe công cộng cách sân 50 mét.",
+    "keywords": ["bãi xe quận 1", "đậu xe ô tô trung tâm", "gửi xe máy", "lê lợi"],
+    "updated_at": "2026-11-01"
+  },
+  {
+    "id": "BRANCH_REFEREE_SERVICE",
+    "category": "branch_facility",
+    "branch_id": 0,
+    "branch_name": "Toàn hệ thống SPORTY",
+    "title": "Dịch vụ thuê trọng tài chính bắt trận thi đấu",
+    "question": "Các đội bóng muốn thuê trọng tài bắt trận giao lưu hoặc giải đấu thì đăng ký thế nào?",
+    "answer": "SPORTY cung cấp dịch vụ trọng tài chuyên nghiệp có chứng chỉ cấp liên đoàn: Chi phí 150.000đ/trận 60 phút (hoặc 250.000đ/trận 90 phút có kèm 01 giám sát bấm giờ và ghi biên bản ELO). Quý khách có thể tích chọn dịch vụ trọng tài khi đặt sân hoặc báo trước với lễ tân tối thiểu 24 giờ trước trận.",
+    "keywords": ["thuê trọng tài", "giá trọng tài", "150k", "bắt trận", "chứng chỉ trọng tài"],
+    "updated_at": "2026-11-01"
+  },
+  {
+    "id": "BRANCH_WATER_CANTEEN",
+    "category": "branch_facility",
+    "branch_id": 0,
+    "branch_name": "Toàn hệ thống SPORTY",
+    "title": "Dịch vụ căn tin nước uống giải khát và y tế sơ cấp cứu",
+    "question": "Sân có bán nước uống đóng chai và có túi cứu thương sơ cứu chấn thương không?",
+    "answer": "Mỗi chi nhánh SPORTY đều có quầy Canteen phục vụ nước khoáng Lavie/Aquafina 10.000đ/chai, nước điện giải Pocari/Revive mát lạnh 15.000đ/chai. Ngoài ra, quầy lễ tân trang bị hộp sơ cứu y tế miễn phí với bình xịt lạnh giảm đau chấn thương, băng gạc vô trùng, oxy già và túi chườm đá lạnh.",
+    "keywords": ["nước uống", "căn tin", "sơ cứu", "bình xịt lạnh", "chấn thương", "y tế"],
+    "updated_at": "2026-11-01"
+  },
+  {
+    "id": "BRANCH_SMOKING_ALCOHOL_BAN",
+    "category": "branch_facility",
+    "branch_id": 0,
+    "branch_name": "Toàn hệ thống SPORTY",
+    "title": "Nghiêm cấm hút thuốc lá và sử dụng chất có cồn trên mặt sân",
+    "question": "Có được hút thuốc hoặc mang bia rượu vào khu vực sân thi đấu không?",
+    "answer": "SPORTY cam kết môi trường thể thao văn minh và an toàn phòng chống cháy nổ: Tuyệt đối NGHIÊM CẤM hút thuốc lá, thuốc lá điện tử, uống bia rượu và sử dụng chất kích thích trong khuôn viên sân thi đấu. Tàn thuốc lá có thể làm cháy lụi cỏ nhân tạo. Khách vi phạm sẽ bị mời ra khỏi sân và từ chối phục vụ.",
+    "keywords": ["cấm hút thuốc", "cấm bia rượu", "văn minh thể thao", "an toàn cháy nổ"],
+    "updated_at": "2026-11-01"
+  },
+  {
+    "id": "BRANCH_LIGHTING_STANDARD",
+    "category": "branch_facility",
+    "branch_id": 0,
+    "branch_name": "Toàn hệ thống SPORTY",
+    "title": "Tiêu chuẩn hệ thống dàn đèn LED chiếu sáng ban đêm",
+    "question": "Đèn sân ban đêm có đủ sáng để đá bóng hoặc đánh cầu lông không?",
+    "answer": "Toàn bộ hệ thống sân cỏ nhân tạo và sân cầu lông trong nhà tại các chi nhánh SPORTY đều được lắp đặt hệ thống đèn LED Philips công suất cao đạt độ rọi từ 350 - 500 Lux chuẩn thi đấu quốc tế, ánh sáng trắng đều không gây chói mắt và không để lại góc khuất tối.",
+    "keywords": ["đèn led", "độ sáng ban đêm", "độ rọi lux", "chiếu sáng"],
+    "updated_at": "2026-11-01"
+  },
+  {
+    "id": "BRANCH_LIVESTREAM_CAMERA",
+    "category": "branch_facility",
+    "branch_id": 0,
+    "branch_name": "Toàn hệ thống SPORTY",
+    "title": "Dịch vụ hỗ trợ quay video trận đấu và livestream",
+    "question": "Đội bóng có thể mượn chân quay hoặc nhờ livestream trận đấu không?",
+    "answer": "Tại mỗi sân thi đấu đều có cột gắn camera góc cao có thể kết nối Wi-Fi tốc độ cao miễn phí để đội bóng tự livestream lên Facebook/YouTube. Ngoài ra, chi nhánh cung cấp gói Kỹ thuật viên quay highlight 4K và biên tập bàn thắng đẹp với chi phí 200.000đ/trận.",
+    "keywords": ["livestream", "quay video", "highlight trận đấu", "camera góc cao"],
+    "updated_at": "2026-11-01"
+  },
+  {
+    "id": "BRANCH_RESTROOM_HYGIENE",
+    "category": "branch_facility",
+    "branch_id": 0,
+    "branch_name": "Toàn hệ thống SPORTY",
+    "title": "Quy định vệ sinh khu vực vệ sinh và rác thải",
+    "question": "Quy định giữ gìn vệ sinh chung tại khu vực thi đấu và khán đài là gì?",
+    "answer": "SPORTY bố trí thùng rác phân loại (rác tái chế và rác hữu cơ) khắp khuôn viên sân. Vận động viên và khán giả vui lòng bỏ chai nhựa, vỏ kẹo và rác thải vào đúng thùng rác sau khi kết thúc buổi tập, chung tay giữ gìn sân bãi luôn sạch đẹp và trong lành.",
+    "keywords": ["vệ sinh", "xả rác", "thùng rác", "giữ sạch sân"],
+    "updated_at": "2026-11-01"
+  },
+  {
+    "id": "BRANCH_TENNIS_BASKETBALL",
+    "category": "branch_facility",
+    "branch_id": 1,
+    "branch_name": "SPORTY Quận 7 (Cơ sở Nguyễn Văn Linh)",
+    "title": "Tiện ích sân Tennis và sân Bóng rổ ngoài trời tại Quận 7",
+    "question": "Sân Quận 7 có sân Tennis và Bóng rổ không, giá thuê thế nào?",
+    "answer": "Khu phức hợp thể thao SPORTY Quận 7 có trang bị 02 sân Tennis mặt cứng chuẩn US Open (giá từ 150.000đ - 220.000đ/giờ) và 01 sân Bóng rổ tiêu chuẩn FIBA (giá 80.000đ - 120.000đ/giờ). Quý khách có thể thuê thêm máy bắn bóng Tennis tự động với giá 50.000đ/giờ.",
+    "keywords": ["tennis quận 7", "bóng rổ", "us open", "fiba", "máy bắn bóng"],
+    "updated_at": "2026-11-01"
+  },
+  {
+    "id": "BRANCH_HOTLINE_SUPPORT",
+    "category": "branch_facility",
+    "branch_id": 0,
+    "branch_name": "Toàn hệ thống SPORTY",
+    "title": "Số điện thoại đường dây nóng hỗ trợ khẩn cấp",
+    "question": "Số Hotline hỗ trợ đặt sân và khiếu nại của hệ thống là gì?",
+    "answer": "Tổng đài hỗ trợ khách hàng và điều phối sân SPORTY hoạt động từ 06:00 đến 23:30 hàng ngày qua Hotline duy nhất: 1900-SPORTY (1900-776789) hoặc liên hệ trực tiếp nhân viên trực chi nhánh qua kênh chat AI trên website.",
+    "keywords": ["hotline", "số điện thoại", "tổng đài", "liên hệ sân", "hỗ trợ khẩn cấp"],
+    "updated_at": "2026-11-01"
+  }
+]

@@ -66,6 +66,9 @@ export const aiProxy = createProxyMiddleware({
           if (payload && (payload.userId || payload.id)) {
             proxyReq.setHeader('x-user-id', String(payload.userId || payload.id));
           }
+          if (payload && (payload.branchId || payload.branch_id)) {
+            proxyReq.setHeader('x-branch-id', String(payload.branchId || payload.branch_id));
+          }
         }
       } catch {}
     }

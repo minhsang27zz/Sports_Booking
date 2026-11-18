@@ -1,0 +1,137 @@
+[
+  {
+    "id": "MATCH_ELO_SYSTEM",
+    "category": "matchmaking_rules",
+    "title": "Hệ thống tính và cập nhật điểm trình độ ELO Rating",
+    "question": "Hệ thống chấm và tính điểm trình độ ELO thi đấu thể thao như thế nào?",
+    "answer": "Hệ thống Ghép đội SPORTY áp dụng thuật toán ELO Rating chuẩn quốc tế với hệ số K-factor = 32. Mỗi thành viên mới bắt đầu với mức ELO mặc định là 1200 điểm. Sau mỗi trận đấu giao lưu có trọng tài hoặc hai đội trưởng xác nhận kết quả: Đội thắng nhận điểm ELO cộng thêm (cộng nhiều điểm hơn nếu thắng đối thủ có ELO cao hơn); Đội thua bị trừ điểm tương ứng. Điểm ELO giúp phân hạng thành viên: Phong trào (1000-1300), Bán chuyên (1301-1600) và Chuyên nghiệp (1601+).",
+    "keywords": ["elo rating", "cách tính elo", "k-factor", "hệ số 32", "trình độ", "thắng cộng elo", "thua trừ elo"],
+    "updated_at": "2026-11-01"
+  },
+  {
+    "id": "MATCH_HAVERSINE_DISTANCE",
+    "category": "matchmaking_rules",
+    "title": "Cơ chế tính khoảng cách địa lý Haversine để gợi ý kèo",
+    "question": "Làm thế nào để hệ thống tìm và gợi ý đối thủ hoặc đồng đội ở gần tôi nhất?",
+    "answer": "SPORTY sử dụng công thức lượng giác mặt cầu Haversine tính toán khoảng cách địa lý chính xác theo tọa độ GPS giữa vị trí hiện tại của người chơi và các sân thể thao. Hệ thống ưu tiên đề xuất các bài đăng ghép đội, tuyển người hoặc tìm đối thủ trong bán kính vàng từ 3km đến tối đa 10km quanh khu vực bạn sinh sống để đảm bảo việc di chuyển nhanh chóng và đúng giờ.",
+    "keywords": ["haversine", "khoảng cách địa lý", "gần tôi", "bán kính", "3km", "10km", "tọa độ gps"],
+    "updated_at": "2026-11-01"
+  },
+  {
+    "id": "MATCH_SPLIT_BILL_RULE",
+    "category": "matchmaking_rules",
+    "title": "Quy tắc tự động chia đều tiền sân (Split Bill)",
+    "question": "Tính năng Chia tiền sân Split Bill hoạt động như thế nào khi đá bóng ghép đội?",
+    "answer": "Khi người tạo bài đăng ghép đội (chủ kèo) chọn hình thức Chia đều tiền sân (Split Bill), hệ thống sẽ lấy tổng tiền thuê sân chia đều cho số lượng người tham gia đăng ký thực tế. Mỗi thành viên khi nhấn Tham gia kèo sẽ nhận mã thanh toán VietQR với đúng phần tiền của mình (Ví dụ: Tiền sân 400.000đ chia cho 10 người thì mỗi người chuyển 40.000đ). Trạng thái nộp tiền của từng người được cập nhật minh bạch theo thời gian thực trên danh sách kèo.",
+    "keywords": ["split bill", "chia tiền sân", "chia đều", "tiền sân minh bạch", "nộp tiền", "vietqr ghép đội"],
+    "updated_at": "2026-11-01"
+  },
+  {
+    "id": "MATCH_FAIRPLAY_PENALTY_DROP",
+    "category": "community_policy",
+    "title": "Quy định trừ điểm Fair-play và phạt thẻ đỏ khi tự ý bỏ kèo sát giờ",
+    "question": "Nếu tôi đăng ký tham gia kèo ghép đội nhưng phút chót tự ý không đến (bùng kèo) thì bị phạt gì?",
+    "answer": "Để bảo vệ tinh thần thể thao công bằng, SPORTY áp dụng thang điểm uy tín Fair-play (khởi điểm 100 điểm): (1) Nếu hủy kèo trước 2 tiếng: không bị trừ điểm; (2) Hủy kèo dưới 1 tiếng trước giờ thi đấu: trừ 15 điểm Fair-play; (3) Tự ý bỏ kèo không đến (No-show / Bùng kèo) sau khi đã đăng ký: bị phạt thẻ đỏ, trừ 50 điểm Fair-play và khóa quyền tạo bài đăng / tham gia ghép đội trong vòng 7 ngày. Thành viên có điểm Fair-play dưới 60 điểm sẽ bị cấm vĩnh viễn tính năng ghép đội cộng đồng.",
+    "keywords": ["fair-play", "bỏ kèo", "bùng kèo", "thẻ đỏ", "trừ điểm uy tín", "phạt no-show", "khóa tạo kèo"],
+    "updated_at": "2026-11-01"
+  },
+  {
+    "id": "MATCH_CREATE_SOLO_POST",
+    "category": "matchmaking_rules",
+    "title": "Phân biệt tạo kèo tuyển người đá chung và tạo kèo tìm đối thủ 2 đội",
+    "question": "Tôi chơi một mình muốn tìm đội đá chung khác gì với đội bóng tìm đối thủ giao hữu?",
+    "answer": "SPORTY phân chia 2 chế độ ghép rõ ràng: (1) 'Tuyển người chơi đơn' dành cho cá nhân chơi một mình muốn tìm đội hoặc nhóm bạn đang thiếu chân (hiển thị số lượng chỗ còn trống như Còn 2 chỗ, Còn 3 chỗ); (2) 'Tìm đối tác đối kháng' dành cho 1 đội đã có đủ thành viên cần tìm 1 đội đối thủ cân tài cân sức theo điểm ELO để thi đấu giao hữu (hiển thị tỉ lệ 1/2 đội nhận kèo).",
+    "keywords": ["chơi đơn", "tuyển người đá chung", "thiếu chân", "tìm đối thủ", "kèo 2 đội", "giao lưu"],
+    "updated_at": "2026-11-01"
+  },
+  {
+    "id": "MATCH_DISPUTE_RESULT_REPORT",
+    "category": "community_policy",
+    "title": "Khiếu nại tranh chấp kết quả trận đấu ELO",
+    "question": "Nếu đội đối thủ gian lận tỷ số hoặc khai báo sai kết quả thi đấu ELO thì làm sao?",
+    "answer": "Sau trận đấu, kết quả tỷ số chỉ được duyệt cập nhật ELO khi cả 2 đội trưởng cùng xác nhận trên hệ thống. Nếu có tranh chấp hoặc không thống nhất, trận đấu sẽ chuyển sang trạng thái Chờ xử lý khiếu nại. Ban quản trị SPORTY sẽ yêu cầu trích xuất biên bản trọng tài hoặc video camera góc cao tại sân để đưa ra phán quyết tỷ số chính thức trong 24 giờ.",
+    "keywords": ["tranh chấp kết quả", "gian lận elo", "khiếu nại tỷ số", "xác nhận 2 đội"],
+    "updated_at": "2026-11-01"
+  },
+  {
+    "id": "MATCH_HOST_BENEFIT",
+    "category": "matchmaking_rules",
+    "title": "Quyền lợi và trách nhiệm của Chủ kèo (Người tạo bài ghép)",
+    "question": "Người đứng ra tạo kèo ghép đội có được ưu đãi gì không?",
+    "answer": "Chủ kèo có quyền xét duyệt thành viên tham gia dựa trên chỉ số ELO và tỷ lệ uy tín Fair-play. Khi tổ chức thành công trận đấu và các thành viên thanh toán đầy đủ qua Split Bill, Chủ kèo được tặng 50 điểm thưởng SportyPoints (dùng quy đổi nước uống miễn phí hoặc voucher giảm giá) và cộng 5 điểm uy tín cộng đồng.",
+    "keywords": ["chủ kèo", "tạo kèo", "duyệt thành viên", "sportypoints", "quyền lợi host"],
+    "updated_at": "2026-11-01"
+  },
+  {
+    "id": "MATCH_COMMUNITY_CONDUCT",
+    "category": "community_policy",
+    "title": "Quy tắc ứng xử và cấm bạo lực sân cỏ",
+    "question": "Nếu xảy ra xô xát hoặc ẩu đả trong trận đấu ghép giao lưu thì ban quản lý xử lý như thế nào?",
+    "answer": "SPORTY tuyệt đối tuân thủ tinh thần thể thao cao thượng (Fair-play). Mọi hành vi cố ý triệt hạ, đe dọa hoặc ẩu đả xô xát trên sân sẽ bị nhân viên an ninh lập biên bản, tịch thu tài khoản người vi phạm vĩnh viễn, đưa vào danh sách đen (Blacklist) cấm đặt sân trên toàn hệ thống và chuyển hồ sơ cho cơ quan chức năng địa phương nếu có thương tích.",
+    "keywords": ["xô xát", "ẩu đả", "bạo lực sân cỏ", "blacklist", "danh sách đen", "fair-play"],
+    "updated_at": "2026-11-01"
+  },
+  {
+    "id": "MATCH_AUTO_MATCHMAKING_QUEUE",
+    "category": "matchmaking_rules",
+    "title": "Hàng đợi ghép đội thông minh tự động (AI Auto-Match)",
+    "question": "Tôi có thể bấm Tìm trận nhanh để AI tự ghép đội cho tôi không?",
+    "answer": "Có. Với tính năng AI Quick Match, bạn chỉ cần chọn môn thể thao, vị trí sở trường, khung giờ rảnh và chi nhánh mong muốn. Thuật toán AI sẽ tự động phân tích ma trận ELO và khoảng cách địa lý Haversine để xếp bạn vào đội hình đang thiếu người phù hợp nhất trong vòng dưới 60 giây.",
+    "keywords": ["tìm trận nhanh", "ghép đội tự động", "ai quick match", "xếp trận", "vị trí sở trường"],
+    "updated_at": "2026-11-01"
+  },
+  {
+    "id": "MATCH_CAPTAIN_APPROVAL",
+    "category": "matchmaking_rules",
+    "title": "Thời hạn phê duyệt yêu cầu tham gia kèo",
+    "question": "Sau khi tôi bấm Tham gia kèo thì bao lâu chủ kèo phải duyệt?",
+    "answer": "Chủ kèo có tối đa 30 phút để bấm Chấp nhận hoặc Từ chối yêu cầu tham gia của bạn. Nếu sau 30 phút chủ kèo không thao tác hoặc trước giờ thi đấu 1 tiếng kèo chưa đủ người, yêu cầu tham gia sẽ tự động hủy và tiền tạm giữ (nếu có) được hoàn trả ngay lập tức vào ví của bạn.",
+    "keywords": ["phê duyệt tham gia", "chấp nhận", "từ chối", "thời hạn duyệt", "30 phút"],
+    "updated_at": "2026-11-01"
+  },
+  {
+    "id": "MATCH_RATING_OPPONENT",
+    "category": "community_policy",
+    "title": "Đánh giá thái độ thi đấu của đối thủ sau trận (Star Rating)",
+    "question": "Sau trận đấu tôi có thể chấm điểm thái độ và kỹ năng của đối thủ không?",
+    "answer": "Có. Sau mỗi trận giao lưu, quý khách được gửi thông báo đánh giá đối thủ từ 1 đến 5 sao kèm các huy hiệu nhận xét như: 'Đá đẹp - Fair-play', 'Kỹ thuật tốt', 'Đúng giờ', hoặc phản ánh 'Đá xấu - Chặt chém', 'Đi trễ'. Đánh giá này ảnh hưởng trực tiếp đến điểm hồ sơ và cơ hội được nhận kèo tiếp theo của người chơi.",
+    "keywords": ["chấm điểm đối thủ", "đánh giá 5 sao", "huy hiệu", "thái độ thi đấu", "review"],
+    "updated_at": "2026-11-01"
+  },
+  {
+    "id": "MATCH_GENDER_DIVERSITY",
+    "category": "matchmaking_rules",
+    "title": "Kèo thể thao Nam - Nữ và giao lưu phong trào",
+    "question": "Nữ giới hoặc người mới tập chơi có thể tham gia các kèo ghép đội không?",
+    "answer": "SPORTY có nhãn phân loại 'Kèo phong trào - Giao lưu vui vẻ' và 'Kèo Mixed Nam - Nữ' dành cho người mới tập chơi hoặc muốn rèn luyện sức khỏe không đặt nặng thắng thua. Các trận này có quy định riêng hạn chế va chạm mạnh và ưu tiên tính gắn kết cộng đồng.",
+    "keywords": ["nữ giới", "mới tập chơi", "phong trào", "vui vẻ", "không va chạm"],
+    "updated_at": "2026-11-01"
+  },
+  {
+    "id": "MATCH_EQUIPMENT_PREPARE",
+    "category": "community_policy",
+    "title": "Chuẩn bị trang phục khi đi đá bóng ghép đội",
+    "question": "Khi tham gia kèo ghép tôi cần mang theo những gì?",
+    "answer": "Bạn chỉ cần mang giày thi đấu đúng chuẩn (đinh TF cho sân cỏ nhân tạo hoặc đế cao su non cho sân trong nhà) và trang phục thể thao thoải mái. Chủ kèo hoặc sân sẽ chuẩn bị sẵn bóng và áo bib 2 màu để phân đội rõ ràng trước khi vào trận.",
+    "keywords": ["chuẩn bị đi đá", "áo bib", "giày thể thao", "trang phục ghép đội"],
+    "updated_at": "2026-11-01"
+  },
+  {
+    "id": "MATCH_LEADERBOARD_SEASON",
+    "category": "matchmaking_rules",
+    "title": "Bảng xếp hạng mùa giải thể thao SPORTY và phần thưởng",
+    "question": "Leo top bảng xếp hạng ELO SPORTY có nhận được phần thưởng gì không?",
+    "answer": "Mỗi mùa giải xếp hạng SPORTY kéo dài 3 tháng. Top 3 đội bóng và Top 5 cá nhân có điểm ELO cao nhất cùng điểm Fair-play trên 90 sẽ nhận cúp vinh danh, huy chương mùa giải và gói tài trợ 01 tháng thuê sân miễn phí tại bất kỳ chi nhánh nào trong hệ thống SPORTY.",
+    "keywords": ["bảng xếp hạng", "mùa giải", "phần thưởng", "top 1 elo", "thuê sân miễn phí"],
+    "updated_at": "2026-11-01"
+  },
+  {
+    "id": "MATCH_PRIVATE_VS_PUBLIC",
+    "category": "matchmaking_rules",
+    "title": "Chế độ tạo kèo Công khai (Public) và Riêng tư (Private có mật khẩu)",
+    "question": "Tôi có thể tạo kèo chỉ dành riêng cho bạn bè trong công ty tham gia không?",
+    "answer": "Có. Khi đăng bài ghép, quý khách có thể chọn chế độ 'Riêng tư (Private)' và đặt mật khẩu 4 số hoặc chia sẻ liên kết kín cho đồng nghiệp công ty. Chỉ những người có mật khẩu hoặc link liên kết mới có thể xem và tham gia chia tiền sân.",
+    "keywords": ["kèo riêng tư", "private", "mật khẩu kèo", "nội bộ công ty", "link chia sẻ"],
+    "updated_at": "2026-11-01"
+  }
+]

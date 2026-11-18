@@ -28,6 +28,9 @@ from app.dynamic_pricing.simulation_evaluator import simulation_evaluator
 from app.extensions.whisper_stt_local import whisper_stt_local
 from app.extensions.auto_marketing_llm import auto_marketing_llm
 from app.extensions.review_sentiment_alert import review_sentiment_alert_engine
+from app.rag_engine.retriever import SportyKnowledgeRetriever
+from app.mcp_server.server import SportyMCPServer
+from app.security.contextual_rbac import ContextualRBAC
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -36,6 +39,15 @@ async def lifespan(app: FastAPI):
         init_database()
     except Exception as e:
         print(f"[AI Service Lifespan] DB Init Warning: {e}")
+
+    # Khởi tạo RAG Vector Store & MCP Server trên CPU (Singleton)
+    try:
+        retriever = SportyKnowledgeRetriever.get_instance()
+        mcp_server = SportyMCPServer.get_instance()
+        print(f"[AI Service Lifespan] RAG & MCP Ready: {retriever.collection.count()} chunks in ChromaDB")
+    except Exception as e:
+        print(f"[AI Service Lifespan] RAG/MCP Warning: {e}")
+
     yield
     # Tắt dịch vụ
 
@@ -250,7 +262,7 @@ async def health_resources():
     return {
         "service": "4-ai-service",
         "status": "online",
-        "stage": "Giai đoạn S1 - Nền tảng bền vững & Rào chắn an toàn (Tầng 1, Tầng 2, Tầng 6)",
+        "stage": "Giai đoạn S1 & S2 - Nền tảng AI, RAG Knowledge Engine & MCP Server",
         "ollama_status": health.get("status"),
         "latency_ms": health.get("latency_ms"),
         "model": ollama_client.model,
@@ -262,6 +274,91 @@ async def health_resources():
         "soft_rejection_active": metrics.get("overloaded", False),
         "warnings": metrics.get("warnings", [])
     }
+
+# =========================================================================
+# GIAI ĐOẠN S2: RAG KNOWLEDGE REINDEX & MCP PROTOCOL ENDPOINTS (TẦNG 3, 4, 5)
+# =========================================================================
+
+@app.post("/api/ai/rag/reindex", summary="Tái lập chỉ mục toàn bộ kho tri thức ChromaDB (Chỉ Quản trị viên)")
+async def reindex_rag_knowledge(
+    authorization: Optional[str] = Header(None),
+    x_user_role: Optional[str] = Header(None),
+    x_user_id: Optional[str] = Header(None)
+):
+    """
+    Quản trị viên tái lập chỉ mục (reindex) toàn bộ kho tri thức 3 miền SPORTY
+    vào ChromaDB nhúng trên ổ cứng SSD (CPU vietnamese-sbert, < 80ms retrieval).
+    """
+    ctx = ContextualRBAC.extract_auth_context(
+        authorization=authorization,
+        x_user_role=x_user_role,
+        x_user_id=x_user_id
+    )
+    if ctx.get("role") != "admin":
+        raise HTTPException(
+            status_code=403,
+            detail=f"FORBIDDEN: Chỉ vai trò 'admin' (Mã: 1) mới có quyền tái lập chỉ mục Vector Store RAG. Vai trò hiện tại: '{ctx.get('role')}'"
+        )
+    retriever = SportyKnowledgeRetriever.get_instance()
+    result = retriever.reindex_all()
+    return result
+
+@app.get("/api/ai/mcp/tools", summary="Lấy danh mục công cụ MCP theo quyền của vai trò hiện tại (Pre-LLM Filtering)")
+async def get_mcp_tools(
+    authorization: Optional[str] = Header(None),
+    x_user_role: Optional[str] = Header(None),
+    x_user_id: Optional[str] = Header(None),
+    x_branch_id: Optional[str] = Header(None)
+):
+    """
+    Trả về danh sách các công cụ MCP được phép truy cập theo ma trận Contextual RBAC:
+    - User (Role 3): Chỉ thấy 6 công cụ tra cứu & đặt giữ chỗ.
+    - Staff (Role 2): Thấy 7 công cụ (+ scan_qr_checkin, cô lập branch).
+    - Admin (Role 1): Toàn quyền 11 công cụ.
+    """
+    ctx = ContextualRBAC.extract_auth_context(
+        authorization=authorization,
+        x_user_role=x_user_role,
+        x_user_id=x_user_id,
+        x_branch_id=x_branch_id
+    )
+    server = SportyMCPServer.get_instance()
+    tools = server.list_tools(ctx)
+    return {
+        "status": "success",
+        "caller_role": ctx.get("role"),
+        "role_code": ctx.get("role_code"),
+        "total_tools": len(tools),
+        "tools": tools
+    }
+
+@app.post("/api/ai/mcp/rpc", summary="Thực thi thông điệp JSON-RPC 2.0 chuẩn MCP (tools/list, tools/call)")
+async def mcp_jsonrpc_endpoint(
+    request: Dict[str, Any] = Body(...),
+    authorization: Optional[str] = Header(None),
+    x_user_role: Optional[str] = Header(None),
+    x_user_id: Optional[str] = Header(None),
+    x_branch_id: Optional[str] = Header(None)
+):
+    """
+    Máy chủ In-process MCP Server tiếp nhận yêu cầu JSON-RPC 2.0:
+    - method 'tools/list': Trả về schema công cụ đã lọc theo vai trò.
+    - method 'tools/call': Thực thi công cụ với chốt chặn RBAC, cô lập chi nhánh và che giấu PII.
+    """
+    ctx = ContextualRBAC.extract_auth_context(
+        authorization=authorization,
+        x_user_role=x_user_role,
+        x_user_id=x_user_id,
+        x_branch_id=x_branch_id
+    )
+    server = SportyMCPServer.get_instance()
+    response = await server.handle_jsonrpc(request, auth_context=ctx)
+    if "error" in response and response["error"].get("code") == -32003:
+        raise HTTPException(
+            status_code=403,
+            detail=response["error"].get("message")
+        )
+    return response
 
 @app.post("/api/ai/agent/confirm-hold", summary="Xác nhận giữ chỗ sau khi người dùng đồng ý")
 async def confirm_hold(request: ConfirmHoldRequest, authorization: Optional[str] = Header(None)):

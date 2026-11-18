@@ -9,3 +9,6 @@ pandas
 numpy
 scikit-learn
 joblib
+chromadb>=1.5.0
+sentence-transformers>=3.0.0
+pyjwt>=2.8.0
