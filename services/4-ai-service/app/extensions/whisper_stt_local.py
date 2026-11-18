@@ -18,7 +18,8 @@ from typing import Optional, Dict, Any
 class WhisperSTTLocal:
     def __init__(self, model_name: str = "base"):
         self.model_name = model_name
-        self.device = "cuda" if os.environ.get("USE_GPU", "false").lower() == "true" else "cpu"
+        # Giai đoạn S1: Ép buộc chạy 100% trên CPU để bảo toàn trọn vẹn 4GB VRAM GPU cho mô hình Qwen2.5 3B Q4
+        self.device = "cpu"
         self.whisper_model = None
         self._init_model()
 

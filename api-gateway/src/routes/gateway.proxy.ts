@@ -44,12 +44,42 @@ export const paymentProxy = createProxyMiddleware({
   onError: proxyErrorHandler,
 });
 
-// 4. Proxy cho AI Service (Port 5004)
+// 4. Proxy cho AI Service (Port 5004) - Hỗ trợ SSE Streaming & Forwarding User Role
 export const aiProxy = createProxyMiddleware({
   target: AI_URL,
   changeOrigin: true,
   logLevel: 'warn',
-  onProxyReq: fixRequestBody,
+  onProxyReq: (proxyReq: any, req: any) => {
+    fixRequestBody(proxyReq, req);
+
+    // Trích xuất JWT token để chuyển tiếp x-user-role và x-user-id cho 4-ai-service
+    const authHeader = req.headers['authorization'] || '';
+    if (authHeader.startsWith('Bearer ')) {
+      try {
+        const token = authHeader.substring(7);
+        const parts = token.split('.');
+        if (parts.length === 3) {
+          const payload = JSON.parse(Buffer.from(parts[1], 'base64').toString('utf-8'));
+          if (payload && payload.role) {
+            proxyReq.setHeader('x-user-role', payload.role);
+          }
+          if (payload && (payload.userId || payload.id)) {
+            proxyReq.setHeader('x-user-id', String(payload.userId || payload.id));
+          }
+        }
+      } catch {}
+    }
+  },
+  onProxyRes: (proxyRes: any, req: any, res: any) => {
+    // Tắt hoàn toàn bộ đệm phản hồi cho luồng SSE Streaming (/api/ai/chat/stream)
+    const reqUrl = req.url || '';
+    const contentType = proxyRes.headers['content-type'] || '';
+    if (reqUrl.includes('/stream') || contentType.includes('text/event-stream')) {
+      res.setHeader('Cache-Control', 'no-cache');
+      res.setHeader('Connection', 'keep-alive');
+      res.setHeader('X-Accel-Buffering', 'no');
+    }
+  },
   onError: proxyErrorHandler,
 });
 

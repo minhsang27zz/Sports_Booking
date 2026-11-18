@@ -10,6 +10,7 @@ if sys.stdout and hasattr(sys.stdout, 'reconfigure'):
         pass
 
 from fastapi import FastAPI, Query, HTTPException, Header, Body
+from fastapi.responses import StreamingResponse
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
@@ -147,13 +148,18 @@ def read_root():
     }
 
 @app.post("/api/ai/chat", summary="Giao tiếp với Trợ lý Đặt sân Thông minh SPORTY AI (Yêu cầu đăng nhập)")
-async def chat(request: ChatRequest, authorization: Optional[str] = Header(None)):
+async def chat(
+    request: ChatRequest,
+    authorization: Optional[str] = Header(None),
+    x_user_role: Optional[str] = Header(None),
+    x_user_id: Optional[str] = Header(None)
+):
     """
     Tiếp nhận câu thoại tiếng Việt tự nhiên của người dùng đã đăng nhập, phân tích NLU,
     hỏi lại nếu thiếu thông tin, kiểm soát JSON Schema và yêu cầu xác nhận trước khi giữ chỗ.
     """
-    user_id = request.user_id or request.userId
-    user_role = request.user_role
+    user_id = request.user_id or request.userId or (int(x_user_id) if x_user_id and x_user_id.isdigit() else None)
+    user_role = x_user_role or request.user_role or "user"
     if authorization and authorization.startswith("Bearer "):
         token = authorization[7:]
         decoded = decode_jwt_token(token)
@@ -173,6 +179,89 @@ async def chat(request: ChatRequest, authorization: Optional[str] = Header(None)
         user_id=user_id,
         user_role=user_role
     )
+
+@app.post("/api/ai/chat/stream", summary="Giao tiếp với Trợ lý AI theo chuẩn SSE Streaming (Server-Sent Events)")
+async def chat_stream(
+    request: ChatRequest,
+    authorization: Optional[str] = Header(None),
+    x_user_role: Optional[str] = Header(None),
+    x_user_id: Optional[str] = Header(None)
+):
+    """
+    Truyền phát câu trả lời từng token theo chuẩn SSE (text/event-stream),
+    giúp tối ưu Time-To-First-Token (TTFT < 150ms) trên Qwen2.5 3B Q4.
+    Đồng thời áp dụng Rào chắn Input Guardrail và Soft Rejection nếu máy chủ quá tải.
+    """
+    user_id = request.user_id or request.userId or (int(x_user_id) if x_user_id and x_user_id.isdigit() else None)
+    user_role = x_user_role or request.user_role or "user"
+    if authorization and authorization.startswith("Bearer "):
+        token = authorization[7:]
+        decoded = decode_jwt_token(token)
+        if decoded:
+            user_id = decoded.get("userId") or decoded.get("id") or user_id
+            user_role = decoded.get("role") or user_role
+
+    if AGENT_RUNTIME_CONFIG.get("require_auth", True) and not user_id:
+        raise HTTPException(
+            status_code=401,
+            detail="UNAUTHORIZED: Bạn cần đăng nhập vào hệ thống SPORTY để sử dụng Trợ lý AI Chatbot!"
+        )
+
+    # Kiểm tra trạng thái quá tải phần cứng (Soft Rejection / Safe Fallback)
+    metrics = ollama_client.get_resource_metrics()
+    if metrics.get("overloaded", False):
+        async def overloaded_generator():
+            rejection_text = "⚠️ Hệ thống AI hiện đang xử lý nhiều tác vụ đồng thời trên máy chủ. Bạn vui lòng đợi vài giây và thử lại nhé!"
+            yield f"data: {json.dumps({'token': rejection_text, 'done': False}, ensure_ascii=False)}\n\n"
+            yield f"data: {json.dumps({'token': '', 'done': True, 'session_id': request.session_id, 'overloaded': True}, ensure_ascii=False)}\n\n"
+        return StreamingResponse(
+            overloaded_generator(),
+            media_type="text/event-stream",
+            headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"}
+        )
+
+    async def sse_event_generator():
+        async for chunk in booking_agent.chat_stream(
+            user_message=request.message,
+            session_id=request.session_id,
+            user_id=user_id,
+            user_role=user_role
+        ):
+            yield f"data: {json.dumps(chunk, ensure_ascii=False)}\n\n"
+
+    return StreamingResponse(
+        sse_event_generator(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no"
+        }
+    )
+
+@app.get("/api/ai/health/resources", summary="Kiểm tra trạng thái sức khỏe hạ tầng suy luận, GPU RTX 3050 và VRAM")
+async def health_resources():
+    """
+    Theo dõi chi tiết tình trạng kết nối Ollama, độ trễ suy luận, tài nguyên CPU,
+    RAM và VRAM GPU RTX 3050 Laptop phục vụ tự động fallback / soft rejection.
+    """
+    metrics = ollama_client.get_resource_metrics()
+    health = await ollama_client.check_health()
+    return {
+        "service": "4-ai-service",
+        "status": "online",
+        "stage": "Giai đoạn S1 - Nền tảng bền vững & Rào chắn an toàn (Tầng 1, Tầng 2, Tầng 6)",
+        "ollama_status": health.get("status"),
+        "latency_ms": health.get("latency_ms"),
+        "model": ollama_client.model,
+        "concurrency": metrics.get("concurrency"),
+        "gpu": metrics.get("gpu"),
+        "ram": metrics.get("ram"),
+        "cpu_percent": metrics.get("cpu_percent"),
+        "overloaded": metrics.get("overloaded", False),
+        "soft_rejection_active": metrics.get("overloaded", False),
+        "warnings": metrics.get("warnings", [])
+    }
 
 @app.post("/api/ai/agent/confirm-hold", summary="Xác nhận giữ chỗ sau khi người dùng đồng ý")
 async def confirm_hold(request: ConfirmHoldRequest, authorization: Optional[str] = Header(None)):

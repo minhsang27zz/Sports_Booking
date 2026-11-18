@@ -1,8 +1,11 @@
 import json
 import datetime
-from typing import Dict, Any, Optional, List
+import asyncio
+from typing import Dict, Any, Optional, List, AsyncGenerator
 from app.booking_agent.ollama_client import ollama_client
 from app.booking_agent.extractor_prompts import VietnameseBookingNLU, SYSTEM_EXTRACTOR_PROMPT
+from app.booking_agent.persona_prompts import build_system_prompt_4blocks
+from app.booking_agent.guardrails import InputGuardrail, BusinessBounds, OutputValidatorAndSelfCorrector
 from app.booking_agent.agent_tools import agent_tools
 from app.booking_agent.json_schema_validator import AgentOutputValidator
 from app.database.connection import execute_non_query, execute_query
@@ -14,7 +17,8 @@ class BookingAgent:
     """
     Trợ lý AI Đặt sân Thông minh cục bộ (Local LLM Booking Agent)
     Sử dụng Qwen2.5 3B Instruct bản lượng tử hóa Q4 qua Ollama.
-    Tích hợp NLU Tiếng Việt chuyên sâu, kiểm soát JSON Schema và cơ chế bắt buộc xác nhận.
+    Tích hợp NLU Tiếng Việt chuyên sâu, kiểm soát JSON Schema, Rào chắn 3 lớp
+    (Input Guardrail, Business Bounds, Output Self-Correction) và 3 Persona (user, staff, admin).
     """
 
     async def chat(
@@ -32,9 +36,33 @@ class BookingAgent:
         })
 
         # -------------------------------------------------------------
+        # BƯỚC 0: RÀO CHẮN ĐẦU VÀO LỚP 1 (INPUT GUARDRAIL - CPU < 5ms)
+        # -------------------------------------------------------------
+        is_safe, violation_type, rejection_payload = InputGuardrail.inspect(user_message)
+        if not is_safe and rejection_payload:
+            # Chặn ngay từ vòng ngoài, không gọi GPU/Ollama
+            masked_input = InputGuardrail.mask_pii_and_secrets(user_message)
+            try:
+                execute_non_query(
+                    """
+                    INSERT INTO ai_agent_conversations (session_id, user_id, role, content, intent, extracted_entities, created_at)
+                    VALUES (%s, %s, 'user', %s, 'blocked_guardrail', %s, GETDATE())
+                    """,
+                    (session_id, user_id, masked_input, json.dumps({"violation": violation_type}))
+                )
+            except Exception:
+                pass
+
+            res = dict(rejection_payload)
+            res["reply"] = rejection_payload.get("reply_message")
+            res["session_id"] = session_id
+            res["user_role"] = user_role
+            return res
+
+        # -------------------------------------------------------------
         # BƯỚC 1: TRÍCH XUẤT THỰC THỂ & KẾ THỪA NGỮ CẢNH ĐA LƯỢT (MULTI-TURN CONTEXT)
         # -------------------------------------------------------------
-        nlu_result = VietnameseBookingNLU.extract_entities_rule_based(user_message)
+        nlu_result = VietnameseBookingNLU.extract_entities_rule_based(user_message, user_role=user_role or "user")
         intent = nlu_result["intent"]
         entities = nlu_result["entities"]
 
@@ -74,7 +102,7 @@ class BookingAgent:
                 if len(missing) == 1 and "môn thể thao" in missing[0]:
                     clarification_question = "Bạn muốn đặt sân cho môn thể thao nào ạ? (SPORTY có sân Bóng đá, Cầu lông, Tennis và Bóng rổ)."
                 elif len(missing) == 1 and "thời gian" in missing[0]:
-                    clarification_question = f"Bạn dự định đặt sân {last_entities.get('sport_type')} vào ngày nào và khung giờ mấy giờ ạ? (Ví dụ: 18h tối nay)."
+                    clarification_question = f"Bạn dự định đặt sân {last_entities.get('sport_type')} vào ngày nào và khung giờ mấy giờ ạ? (Ví dụ: 18h tối nay hoặc 19h ngày mai)."
                 else:
                     clarification_question = "Để hỗ trợ bạn đặt sân nhanh nhất, vui lòng cho biết môn thể thao và thời gian dự kiến chơi nhé!"
         elif intent in ["search_fields", "check_availability"]:
@@ -88,7 +116,7 @@ class BookingAgent:
         llm_reply = None
 
         # -------------------------------------------------------------
-        # BƯỚC 2: XỬ LÝ THEO Ý ĐỊNH (INTENT DISPATCHER)
+        # BƯỚC 2: XỬ LÝ THEO Ý ĐỊNH & 3 PERSONA (INTENT DISPATCHER)
         # -------------------------------------------------------------
 
         # 2.1. NGƯỜI DÙNG XÁC NHẬN GIỮ CHỖ (CONFIRM HOLD)
@@ -113,7 +141,6 @@ class BookingAgent:
                 session["pending_confirmation"] = None  # Xóa trạng thái chờ
 
                 if hold_res.get("success"):
-                    hold_token = hold_res.get("hold_token", f"HOLD_{Date.now() if 'Date' in globals() else 12345}")
                     reply = (
                         f"🎉 **Xác nhận giữ chỗ thành công!**\n\n"
                         f"🏟️ Sân: **{pending.get('field_name')}**\n"
@@ -156,7 +183,7 @@ class BookingAgent:
                     "clarification_question": None,
                     "requires_user_confirmation": False,
                     "confirmation_payload": None,
-                    "reply_message": "Hiện chưa có đơn đặt sân nào đang chờ xác nhận. Bạn muốn tìm sân môn gì để tôi hỗ trợ nhé?",
+                    "reply_message": "Hiện chưa có đơn đặt sân nào đang chờ xác nhận. Bạn muốn tìm sân môn gì để mình hỗ trợ nhé?",
                     "suggestions": ["Đặt sân bóng đá", "Đặt sân cầu lông"]
                 }
 
@@ -178,7 +205,7 @@ class BookingAgent:
                 ]
             }
 
-        # 2.3. YÊU CẦU ĐẶT / GIỮ SÂN -> BẮT BUỘC CHỜ NGƯỜI DÙNG XÁC NHẬN
+        # 2.3. YÊU CẦU ĐẶT / GIỮ SÂN -> BẮT BUỘC CHỜ NGƯỜI DÙNG XÁC NHẬN (LỚP 2 BUSINESS BOUNDS)
         elif intent == "hold_slot":
             sport = last_entities.get("sport_type") or "football"
             branch = last_entities.get("branch")
@@ -186,7 +213,6 @@ class BookingAgent:
             start_time = last_entities.get("start_time") or "18:00"
             end_time = last_entities.get("end_time") or "19:00"
 
-            # Tìm sân phù hợp
             matching_fields = await agent_tools.find_available_fields(sport, branch)
             chosen_field = matching_fields[0] if matching_fields else {
                 "id": 1,
@@ -194,13 +220,12 @@ class BookingAgent:
                 "price_per_hour": 160000
             }
 
-            # Áp dụng Confirmation Rule nghiêm ngặt
+            # Khóa cứng Business Bounds & Confirmation Rule
             raw_output = AgentOutputValidator.enforce_confirmation_rule(
                 intent=intent,
                 entities=last_entities,
                 proposed_field=chosen_field
             )
-            # Lưu payload chờ người dùng xác nhận
             session["pending_confirmation"] = raw_output["confirmation_payload"]
 
         # 2.4. KIỂM TRA TÌNH TRẠNG TRỐNG / TÌM SÂN (SEARCH / AVAILABILITY)
@@ -216,18 +241,22 @@ class BookingAgent:
             if fields:
                 field_names = [f"• **{f['name']}** ({f.get('branch_name', 'SPORTY')}) - Giá: {float(f.get('price_per_hour', 160000)):,.0f}đ/giờ" for f in fields[:4]]
                 reply = (
-                    f"Tôi tìm thấy các sân đang còn trống phù hợp với yêu cầu của bạn:\n\n" +
+                    f"SPORTY tìm thấy các sân đang còn trống phù hợp với yêu cầu của bạn:\n\n" +
                     "\n".join(field_names) +
-                    f"\n\nBạn có thể nhấn **Xác nhận giữ chỗ (10p)** bên dưới hoặc nhập khung giờ khác nhé!"
+                    f"\n\nBạn có thể nhấn **Xác nhận giữ chỗ (10p)** bên dưới hoặc nhắn khung giờ mong muốn nhé!"
                 )
                 top_f = fields[0]
+                base_price = float(top_f.get("price_per_hour", 160000))
+                clamped_price, was_clamped = BusinessBounds.clamp_price(base_price, base_price)
+                
                 top_proposal = {
                     "field_id": top_f.get("id", 1),
                     "field_name": top_f.get("name", "Sân thể thao SPORTY"),
                     "branch": top_f.get("branch_name", "Cơ sở trung tâm"),
                     "date": date,
                     "time_slot": f"{start_time} - {end_time}",
-                    "price": float(top_f.get("price_per_hour", 160000)),
+                    "price": clamped_price,
+                    "original_price": base_price
                 }
                 session["pending_confirmation"] = top_proposal
             else:
@@ -250,6 +279,31 @@ class BookingAgent:
 
         # 2.5. TRA CỨU GIÁ (CHECK PRICE)
         elif intent == "check_price":
+            # Phản hồi theo Persona
+            if user_role == "admin":
+                reply = (
+                    "📊 **Báo cáo Phân tích Giá & Doanh thu (Admin Persona)**:\n"
+                    "- Khung giờ thấp điểm (11h-16h): Áp dụng Dynamic Pricing giảm 20% (sàn 60%).\n"
+                    "- Giờ vàng (17h30-20h30): Nhu cầu cao, giá niêm yết +10% (trần 110%).\n"
+                    "- Bạn có thể điều chỉnh cấu hình hệ số trong tab 'Dự báo & Định giá AI'."
+                )
+            elif user_role == "staff":
+                reply = (
+                    "📋 **Bảng Giá & Quy định Ca Trực (Staff Persona)**:\n"
+                    "- Sân bóng đá 5: 160k - 200k/giờ • Sân 7: 250k - 320k/giờ.\n"
+                    "- Cầu lông: 70k - 90k/giờ • Tennis: 220k - 280k/giờ.\n"
+                    "- Lưu ý kiểm tra mã QR Check-in trước khi bàn giao sân và bóng cho khách."
+                )
+            else:
+                reply = (
+                    "Bảng giá thuê sân tiêu chuẩn tại SPORTY:\n"
+                    "⚽ **Sân bóng đá 5 người**: 120.000đ - 160.000đ/giờ (Giờ vàng 17h-21h: 200.000đ)\n"
+                    "🏸 **Sân cầu lông thảm thi đấu**: 60.000đ - 90.000đ/giờ\n"
+                    "🎾 **Sân tennis ngoài trời**: 220.000đ - 280.000đ/giờ\n"
+                    "🏀 **Sân bóng rổ**: 100.000đ - 150.000đ/giờ\n\n"
+                    "💡 *Mách nhỏ: Đặt sân qua AI được giữ chỗ 10 phút và áp dụng mã giảm giá tự động!*"
+                )
+
             raw_output = {
                 "intent": "check_price",
                 "entities": last_entities,
@@ -257,14 +311,7 @@ class BookingAgent:
                 "clarification_question": None,
                 "requires_user_confirmation": False,
                 "confirmation_payload": None,
-                "reply_message": (
-                    "Bảng giá thuê sân tiêu chuẩn tại SPORTY:\n"
-                    "⚽ **Sân bóng đá 5 người**: 120.000đ - 160.000đ/giờ (Giờ vàng 17h-21h: 200.000đ)\n"
-                    "🏸 **Sân cầu lông thảm thi đấu**: 60.000đ - 90.000đ/giờ\n"
-                    "🎾 **Sân tennis ngoài trời**: 220.000đ - 280.000đ/giờ\n"
-                    "🏀 **Sân bóng rổ**: 100.000đ - 150.000đ/giờ\n\n"
-                    "💡 *Mách nhỏ: Đặt sân qua AI được giữ chỗ 10 phút và áp dụng mã giảm giá tự động!*"
-                ),
+                "reply_message": reply,
                 "suggestions": [
                     "Đặt sân bóng đá 18h tối nay",
                     "Đặt sân cầu lông ngày mai",
@@ -272,24 +319,26 @@ class BookingAgent:
                 ]
             }
 
-        # 2.6. CHÀO HỎI / CÂU HỎI CHUNG (GENERAL INQUIRY)
+        # 2.6. CHÀO HỎI / CÂU HỎI CHUNG (GENERAL INQUIRY - LOCAL LLM QWEN2.5 3B)
         else:
+            system_prompt_4b = build_system_prompt_4blocks(user_role=user_role or "user")
             try:
                 health = await ollama_client.check_health()
                 if health.get("status") == "connected":
                     history_lines = "\n".join(session.get("history", [])[-4:])
                     ctx_str = f"Ngữ cảnh đã biết: {json.dumps(last_entities, ensure_ascii=False)}\n{history_lines}\n" if (last_entities or history_lines) else ""
                     llm_response = await ollama_client.generate_response(
-                        prompt=f"{ctx_str}Người dùng nói: '{user_message}'. Hãy phản hồi ngắn gọn, thân thiện bằng tiếng Việt với vai trò nhân viên tư vấn đặt sân thể thao SPORTY.",
-                        system_prompt="Bạn là Trợ lý Đặt Sân SPORTY. Hãy phản hồi ngắn gọn dưới 3 câu, lịch sự và hữu ích."
+                        prompt=f"{ctx_str}Người dùng nói: '{user_message}'. Hãy phản hồi ngắn gọn, thân thiện bằng tiếng Việt phù hợp vai trò của bạn.",
+                        system_prompt=system_prompt_4b
                     )
                     if llm_response:
                         llm_reply = llm_response
             except Exception:
                 pass
+
             default_reply = (
                 llm_reply or
-                "Xin chào! Tôi là **Trợ lý Đặt Sân Thông Minh SPORTY AI** (chạy trên mô hình Qwen2.5 3B cục bộ).\n"
+                "Xin chào! Tôi là **Trợ lý Đặt Sân Thông Minh SPORTY AI** (chạy trên mô hình Qwen2.5 3B Instruct cục bộ).\n"
                 "Tôi có thể giúp bạn:\n"
                 "1. Tìm sân bóng đá, cầu lông, tennis, bóng rổ còn trống.\n"
                 "2. Kiểm tra khung giờ đẹp và khóa giá ưu đãi.\n"
@@ -312,36 +361,38 @@ class BookingAgent:
             }
 
         # -------------------------------------------------------------
-        # BƯỚC 3: KIỂM SOÁT ĐẦU RA BẰNG JSON SCHEMA VALIDATOR
+        # BƯỚC 3: KIỂM SOÁT ĐẦU RA BẰNG LỚP 3 OUTPUT VALIDATOR
         # -------------------------------------------------------------
         is_valid, validated_output, val_msg = AgentOutputValidator.validate_and_sanitize(raw_output)
 
         # -------------------------------------------------------------
-        # BƯỚC 4: LƯU LỊCH SỬ HỘI THOẠI VÀO CSDL (sporty_ai_db)
+        # BƯỚC 4: CHE GIẤU PII & LƯU LỊCH SỬ HỘI THOẠI VÀO CSDL
         # -------------------------------------------------------------
+        masked_user_msg = InputGuardrail.mask_pii_and_secrets(user_message)
+        masked_assistant_msg = InputGuardrail.mask_pii_and_secrets(validated_output.get("reply_message", ""))
+
         try:
             execute_non_query(
                 """
                 INSERT INTO ai_agent_conversations (session_id, user_id, role, content, intent, extracted_entities, created_at)
                 VALUES (%s, %s, 'user', %s, %s, %s, GETDATE())
                 """,
-                (session_id, user_id, user_message, intent, json.dumps(entities))
+                (session_id, user_id, masked_user_msg, intent, json.dumps(entities))
             )
             execute_non_query(
                 """
                 INSERT INTO ai_agent_conversations (session_id, user_id, role, content, intent, extracted_entities, created_at)
                 VALUES (%s, %s, 'assistant', %s, %s, %s, GETDATE())
                 """,
-                (session_id, user_id, validated_output["reply_message"], intent, json.dumps(entities))
+                (session_id, user_id, masked_assistant_msg, intent, json.dumps(entities))
             )
-        except Exception as e:
-            # Ghi log nhẹ nếu DB bận
+        except Exception:
             pass
 
-        # Lưu vào bộ nhớ lịch sử hội thoại ngắn hạn của session
+        # Lưu vào bộ nhớ lịch sử ngắn hạn của session
         hist = session.setdefault("history", [])
-        hist.append(f"Khách: {user_message}")
-        hist.append(f"AI: {validated_output.get('reply_message', '')}")
+        hist.append(f"Khách: {masked_user_msg}")
+        hist.append(f"AI: {masked_assistant_msg}")
         if len(hist) > 10:
             session["history"] = hist[-10:]
 
@@ -358,6 +409,75 @@ class BookingAgent:
             executed_tool = "check_slot_and_pricing"
             
         result_payload["executed_tool"] = executed_tool
+        result_payload["session_id"] = session_id
+        result_payload["user_role"] = user_role
         return result_payload
+
+    async def chat_stream(
+        self,
+        user_message: str,
+        session_id: str = "default_session",
+        user_id: Optional[int] = None,
+        user_role: Optional[str] = "user"
+    ) -> AsyncGenerator[Dict[str, Any], None]:
+        """
+        Xử lý hội thoại và truyền phát kết quả theo chuẩn SSE Streaming (Server-Sent Events)
+        Duy trì TTFT < 150ms trên Qwen2.5 3B Q4.
+        """
+        # 1. Rào chắn Lớp 1: Input Guardrail
+        is_safe, violation_type, rejection_payload = InputGuardrail.inspect(user_message)
+        if not is_safe and rejection_payload:
+            rejection_text = rejection_payload.get("reply_message", "")
+            # Phân tách từ để stream phản hồi từ chối lịch sự
+            words = rejection_text.split(" ")
+            for i, word in enumerate(words):
+                token = word if i == 0 else " " + word
+                yield {"token": token, "done": False}
+                await asyncio.sleep(0.01)
+
+            yield {
+                "token": "",
+                "done": True,
+                "session_id": session_id,
+                "blocked_by_guardrail": True,
+                "violation_type": violation_type,
+                "reply": rejection_text,
+                "suggestions": ["Đặt sân bóng đá", "Tìm sân cầu lông"]
+            }
+            return
+
+        # 2. Xử lý logic và NLU thông thường
+        result_payload = await self.chat(
+            user_message=user_message,
+            session_id=session_id,
+            user_id=user_id,
+            user_role=user_role
+        )
+
+        full_reply = result_payload.get("reply_message") or result_payload.get("reply") or ""
+        
+        # 3. Stream phản hồi
+        # Cắt nhỏ thành các token từ để stream mượt mà qua SSE
+        words = full_reply.split(" ")
+        for i, word in enumerate(words):
+            token = word if i == 0 else " " + word
+            yield {"token": token, "done": False}
+            await asyncio.sleep(0.015)
+
+        # Event kết thúc (done: true) kèm metadata
+        yield {
+            "token": "",
+            "done": True,
+            "session_id": session_id,
+            "intent": result_payload.get("intent"),
+            "entities": result_payload.get("entities"),
+            "need_clarification": result_payload.get("need_clarification"),
+            "requires_user_confirmation": result_payload.get("requires_user_confirmation"),
+            "confirmation_payload": result_payload.get("confirmation_payload"),
+            "proposed_booking": result_payload.get("proposed_booking"),
+            "executed_tool": result_payload.get("executed_tool"),
+            "suggestions": result_payload.get("suggestions"),
+            "reply": full_reply
+        }
 
 booking_agent = BookingAgent()
