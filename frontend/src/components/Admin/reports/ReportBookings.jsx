@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { calendarDateKey, formatBookingDateTime, formatDateOnly } from '../../../utils/dateTime';
 import { BarChart, Bar, LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
 
 export default function ReportBookings({ data }) {
@@ -15,8 +16,8 @@ export default function ReportBookings({ data }) {
   const displayed = list.slice((page - 1) * rowsPerPage, page * rowsPerPage);
 
   const bookingsByDate = Object.values(list.reduce((acc, x) => {
-    const d = new Date(x.booking_date).toLocaleDateString('vi-VN');
-    if (!acc[d]) acc[d] = { name: d, count: 0 };
+    const d = calendarDateKey(x.booking_date);
+    if (!acc[d]) acc[d] = { name: formatDateOnly(d), count: 0 };
     acc[d].count += 1;
     return acc;
   }, {})).slice(-14);
@@ -86,7 +87,7 @@ export default function ReportBookings({ data }) {
                   <span className="text-gray-500">{r.branch}</span>
                 </div>
                 <div className="text-[11px] text-gray-400 flex items-center justify-between pt-1 border-t border-white/5">
-                  <span>{new Date(r.booking_date).toLocaleDateString('vi-VN')} ({r.start_time?.slice(0,5)} - {r.end_time?.slice(0,5)})</span>
+                  <span>{formatBookingDateTime(r.booking_date, r.start_time, r.end_time)}</span>
                   <span className="font-bold text-[#2ecc71]">{Number(r.total_price || 0).toLocaleString()}đ</span>
                 </div>
               </div>
@@ -116,7 +117,7 @@ export default function ReportBookings({ data }) {
                     <td className="px-4 py-3 font-medium text-[#8b5cf6]">{r.booking_code}</td>
                     <td className="px-4 py-3">{r.customer}</td>
                     <td className="px-4 py-3">{r.field} <br/><span className="text-gray-500 text-[10px]">{r.branch}</span></td>
-                    <td className="px-4 py-3">{new Date(r.booking_date).toLocaleDateString('vi-VN')} <br/><span className="text-gray-500 text-[10px]">{r.start_time?.slice(0,5)} - {r.end_time?.slice(0,5)}</span></td>
+                    <td className="px-4 py-3">{formatBookingDateTime(r.booking_date, r.start_time, r.end_time)}</td>
                     <td className="px-4 py-3 text-right font-bold text-[#2ecc71]">{Number(r.total_price || 0).toLocaleString()}đ</td>
                     <td className="px-4 py-3 text-center">
                       <span className={`px-2 py-1 rounded text-[10px] font-bold ${r.booking_status?.includes('huỷ') ? 'bg-rose-500/10 text-rose-500' : 'bg-[#2ecc71]/10 text-[#2ecc71]'}`}>

@@ -1,26 +1,15 @@
-import { Controller, Post, Get, Put, Body, Headers, UnauthorizedException, HttpCode } from '@nestjs/common';
+import { Controller, Post, Get, Put, Body, Headers, HttpCode } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth } from '@nestjs/swagger';
 import { AuthService } from './auth.service';
-import * as jwt from 'jsonwebtoken';
+import { extractBearerUserId } from '../../common/loyalty.utils';
 
 @ApiTags('Auth')
 @Controller('api/auth')
 export class AuthController {
-  private readonly jwtSecret = process.env.JWT_SECRET || 'sporty_jwt_super_secret_key_2026';
-
   constructor(private readonly authService: AuthService) {}
 
   private extractUserId(authHeader?: string): number {
-    if (!authHeader || !authHeader.startsWith('Bearer ')) {
-      throw new UnauthorizedException('Thiếu token xác thực hoặc Bearer token không hợp lệ.');
-    }
-    const token = authHeader.replace('Bearer ', '');
-    try {
-      const decoded: any = jwt.verify(token, this.jwtSecret);
-      return decoded.id;
-    } catch {
-      throw new UnauthorizedException('Token không hợp lệ hoặc phiên đăng nhập đã hết hạn.');
-    }
+    return extractBearerUserId(authHeader);
   }
 
   @Post('register')

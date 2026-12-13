@@ -1,5 +1,5 @@
-import { Controller, Get, Post, Delete, Body, Param, HttpCode } from '@nestjs/common';
-import { ApiTags, ApiOperation, ApiResponse } from '@nestjs/swagger';
+import { Controller, Get, Post, Delete, Body, Param, Headers, HttpCode } from '@nestjs/common';
+import { ApiTags, ApiOperation } from '@nestjs/swagger';
 import { ReviewsService } from './reviews.service';
 
 @ApiTags('Reviews')
@@ -30,9 +30,12 @@ export class ReviewsController {
 
   @Post()
   @HttpCode(200)
-  @ApiOperation({ summary: 'Gửi đánh giá và bình luận về sân thể thao' })
-  async createReview(@Body() body: any) {
-    return this.reviewsService.createReview(body);
+  @ApiOperation({ summary: 'Gửi đánh giá và bình luận về sân thể thao (+15 điểm Loyalty)' })
+  async createReview(
+    @Body() body: any,
+    @Headers('authorization') authHeader?: string,
+  ) {
+    return this.reviewsService.createReview(body, authHeader);
   }
 
   @Delete(':id')

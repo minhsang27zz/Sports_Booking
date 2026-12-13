@@ -15,9 +15,10 @@ export class ReconciliationController {
     @Query('endDate') endDate?: string,
     @Query('status') status?: string,
     @Query('paymentMethod') paymentMethod?: string,
+    @Query('paymentType') paymentType?: string,
     @Query('search') search?: string,
   ) {
-    return this.reconciliationService.getPayments({ startDate, endDate, status, paymentMethod, search });
+    return this.reconciliationService.getPayments({ startDate, endDate, status, paymentMethod, paymentType, search });
   }
 
   // 2. Thống kê thanh toán

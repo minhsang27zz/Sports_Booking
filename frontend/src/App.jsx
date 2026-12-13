@@ -9,16 +9,35 @@ import Payment from './pages/Payment';
 import Dashboard from './pages/Dashboard';
 import Profile from './pages/Profile';
 import Matchmaking from './pages/Matchmaking';
+import EventsHub from './pages/EventsHub';
+import TournamentDetail from './pages/TournamentDetail';
+import LeaderboardPage from './pages/LeaderboardPage';
+import UnsubscribePage from './pages/UnsubscribePage';
+import SportsNewsHub from './pages/SportsNewsHub';
+import SportsNewsDetail from './pages/SportsNewsDetail';
 import FloatingChatWidget from './components/FloatingChatWidget';
+import CampaignPosterQueueModal from './components/marketing/CampaignPosterQueueModal';
 
 import { useTheme } from './context/ThemeContext';
+import { captureAttributionFromUrl } from './utils/attributionTracker';
+import { captureReferralFromUrl } from './utils/referralTracker';
 
 function App() {
   const { theme } = useTheme();
   const [currentBgIndex, setCurrentBgIndex] = useState(0);
+  const [hasTopTicker, setHasTopTicker] = useState(false);
   const location = useLocation();
   const navigate = useNavigate();
-  const [user, setUser] = useState(null);
+  const [user, setUser] = useState(() => {
+    try {
+      const storedUser = localStorage.getItem('user');
+      if (!storedUser) return null;
+      const parsed = JSON.parse(storedUser);
+      return parsed && typeof parsed === 'object' ? parsed : null;
+    } catch {
+      return null;
+    }
+  });
 
   const backgrounds = [
     "/soccer_bg.png",
@@ -27,23 +46,39 @@ function App() {
   ];
 
   useEffect(() => {
-    const storedUser = localStorage.getItem('user');
-    if (storedUser) {
-      try {
-        const parsed = JSON.parse(storedUser);
-        setUser(parsed);
-        
-        // Redirect Admin away from public pages
-        const publicPaths = ['/', '/fields', '/contact', '/payment'];
-        if (parsed.role_id === 1 && publicPaths.includes(location.pathname)) {
-          navigate('/dashboard');
+    const syncAuthUser = () => {
+      const storedUser = localStorage.getItem('user');
+      if (storedUser) {
+        try {
+          const parsed = JSON.parse(storedUser);
+          if (parsed && typeof parsed === 'object') {
+            setUser(parsed);
+
+            // Redirect Admin away from public pages
+            const publicPaths = ['/', '/fields', '/contact', '/payment'];
+            if (Number(parsed.role_id) === 1 && publicPaths.includes(location.pathname)) {
+              navigate('/dashboard');
+            }
+          } else {
+            localStorage.removeItem('user');
+            setUser(null);
+          }
+        } catch (e) {
+          localStorage.removeItem('user');
+          setUser(null);
         }
-      } catch (e) {
-        localStorage.removeItem('user');
+      } else {
+        setUser(null);
       }
-    } else {
-      setUser(null);
-    }
+    };
+
+    syncAuthUser();
+    window.addEventListener('sporty:auth-changed', syncAuthUser);
+    window.addEventListener('storage', syncAuthUser);
+    return () => {
+      window.removeEventListener('sporty:auth-changed', syncAuthUser);
+      window.removeEventListener('storage', syncAuthUser);
+    };
   }, [location.pathname, navigate]);
 
   useEffect(() => {
@@ -74,6 +109,20 @@ function App() {
   }, [location.pathname, backgrounds.length]);
 
   const isDashboard = location.pathname.startsWith('/dashboard');
+  const isPosterSuppressedRoute =
+    isDashboard ||
+    location.pathname.startsWith('/login') ||
+    location.pathname.startsWith('/unsubscribe');
+
+  // Capture stateless Last-Touch attribution params & 14-day referral code (?ref=...) on route/location changes
+  useEffect(() => {
+    captureAttributionFromUrl(location.search);
+    captureReferralFromUrl(location.search, location.pathname);
+  }, [location.pathname, location.search]);
+
+  useEffect(() => {
+    if (isDashboard) setHasTopTicker(false);
+  }, [isDashboard]);
 
   return (
     <div className={!isDashboard ? `container-fluid p-0 hero-container ${theme === 'light' ? 'light-mode' : ''}` : ''}>
@@ -91,10 +140,19 @@ function App() {
         </div>
       )}
 
-      {!isDashboard && <Navbar />}
-      <div className={!isDashboard ? "layout-content" : ""}>
+      {!isDashboard && <Navbar onTickerVisibilityChange={setHasTopTicker} />}
+      <div
+        className={!isDashboard ? "layout-content" : ""}
+        style={
+          !isDashboard && hasTopTicker
+            ? { paddingTop: '48px', transition: 'padding-top 0.2s ease' }
+            : { transition: 'padding-top 0.2s ease' }
+        }
+      >
         <Routes>
-          <Route path="/" element={<Home bgIndex={currentBgIndex} />} />
+          <Route path="/" element={<Home bgIndex={currentBgIndex} user={user} />} />
+          <Route path="/events" element={<EventsHub />} />
+          <Route path="/events/:slug" element={<TournamentDetail />} />
           <Route path="/fields" element={<FieldList />} />
           <Route path="/fields/:sport" element={<FieldList />} />
           <Route path="/login" element={<Auth />} />
@@ -103,8 +161,15 @@ function App() {
           <Route path="/dashboard" element={<Dashboard />} />
           <Route path="/profile" element={<Profile />} />
           <Route path="/matchmaking" element={<Matchmaking />} />
+          <Route path="/leaderboard" element={<LeaderboardPage />} />
+          <Route path="/unsubscribe" element={<UnsubscribePage />} />
+          <Route path="/news" element={<SportsNewsHub />} />
+          <Route path="/news/:slug" element={<SportsNewsDetail />} />
         </Routes>
       </div>
+
+      {/* Global Daily Campaign Poster Modal (logged-in customers only, resets at 00:00 VN midnight) */}
+      {!isPosterSuppressedRoute && <CampaignPosterQueueModal user={user} />}
 
       {/* Floating AI Booking & Voice Assistant Widget */}
       {!isDashboard && <FloatingChatWidget />}

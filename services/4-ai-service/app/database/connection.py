@@ -1,5 +1,6 @@
 import os
 import sys
+from pathlib import Path
 import pymssql
 from dotenv import load_dotenv
 
@@ -9,13 +10,20 @@ if sys.stdout and hasattr(sys.stdout, 'reconfigure'):
     except:
         pass
 
-# Tự động nạp cấu hình từ .env
-load_dotenv()
+# Tự động nạp cấu hình từ .env của 4-ai-service (ưu tiên) và .env thư mục gốc
+_SERVICE_ENV = Path(__file__).resolve().parents[2] / ".env"
+_ROOT_ENV = Path(__file__).resolve().parents[4] / ".env"
+if _SERVICE_ENV.exists():
+    load_dotenv(dotenv_path=_SERVICE_ENV, override=False)
+if _ROOT_ENV.exists():
+    load_dotenv(dotenv_path=_ROOT_ENV, override=False)
+load_dotenv(override=False)
 
-SERVER = os.getenv("DB_SERVER", "localhost").split("\\")[0]
-USER = os.getenv("DB_USER", "sa")
+_RAW_SERVER = os.getenv("DB_SERVER", "localhost").strip()
+SERVER = _RAW_SERVER.split("\\")[0].split(",")[0].strip() or "localhost"
+USER = os.getenv("DB_USER", "sa").strip()
 PASSWORD = os.getenv("DB_PASSWORD", "123456")
-DATABASE = os.getenv("AI_DB_NAME", "sporty_ai_db")
+DATABASE = os.getenv("AI_DB_NAME", "sporty_ai_db").strip()
 PORT = int(os.getenv("DB_PORT", "1433"))
 
 def get_connection(db_name: str = None):
@@ -27,12 +35,14 @@ def get_connection(db_name: str = None):
             password=PASSWORD,
             database=target_db,
             port=PORT,
+            login_timeout=15,
+            timeout=60,
             charset="utf8",
             as_dict=True
         )
         return conn
     except Exception as e:
-        # Ghi log cảnh báo khi kết nối gặp sự cố
+        print(f"[AI Service DB] Connection warning ({SERVER}:{PORT}/{target_db}): {e}")
         return None
 
 def execute_query(query: str, params: tuple = ()):
@@ -81,13 +91,14 @@ def init_database():
     if master_conn:
         try:
             with master_conn.cursor() as cursor:
-                cursor.execute(f"SELECT database_id FROM sys.databases WHERE name = '{DATABASE}'")
+                cursor.execute("SELECT database_id FROM sys.databases WHERE name = %s", (DATABASE,))
                 row = cursor.fetchone()
                 if not row:
                     print(f"[AI Service DB] Đang tạo cơ sở dữ liệu {DATABASE}...")
                     # Autocommit để chạy lệnh CREATE DATABASE
                     master_conn.autocommit(True)
-                    cursor.execute(f"CREATE DATABASE [{DATABASE}]")
+                    safe_db_ident = DATABASE.replace("]", "]]")
+                    cursor.execute(f"CREATE DATABASE [{safe_db_ident}]")
                     print(f"[AI Service DB] ✅ Đã tạo thành công database {DATABASE}!")
         except Exception as e:
             print(f"[AI Service DB] Master check warning: {e}")
@@ -140,10 +151,83 @@ def init_database():
                     factor_peak_hour FLOAT DEFAULT 1.0,
                     reason NVARCHAR(500) NULL,
                     applied_at DATETIME2 DEFAULT GETDATE(),
-                    created_at DATETIME2 DEFAULT GETDATE()
+                    created_at DATETIME2 DEFAULT GETDATE(),
+                    sync_status NVARCHAR(30) NULL DEFAULT 'PENDING',
+                    synced_slots_count INT NULL DEFAULT 0,
+                    synced_at DATETIME2 NULL,
+                    proposal_code NVARCHAR(64) NULL,
+                    version_tag NVARCHAR(20) NULL,
+                    status NVARCHAR(30) NULL DEFAULT 'APPROVED',
+                    sync_error NVARCHAR(500) NULL
                 );
                 CREATE INDEX IX_pricing_logs_field ON pricing_logs(field_id);
             END;
+            """)
+
+            # Migration idempotent bổ sung các cột đồng bộ Live & Revoke cho pricing_logs
+            cursor.execute("""
+            IF COL_LENGTH('dbo.pricing_logs', 'sync_status') IS NULL
+                ALTER TABLE dbo.pricing_logs ADD sync_status NVARCHAR(30) NULL DEFAULT 'PENDING';
+            IF COL_LENGTH('dbo.pricing_logs', 'synced_slots_count') IS NULL
+                ALTER TABLE dbo.pricing_logs ADD synced_slots_count INT NULL DEFAULT 0;
+            IF COL_LENGTH('dbo.pricing_logs', 'synced_at') IS NULL
+                ALTER TABLE dbo.pricing_logs ADD synced_at DATETIME2 NULL;
+            IF COL_LENGTH('dbo.pricing_logs', 'proposal_code') IS NULL
+                ALTER TABLE dbo.pricing_logs ADD proposal_code NVARCHAR(64) NULL;
+            IF COL_LENGTH('dbo.pricing_logs', 'version_tag') IS NULL
+                ALTER TABLE dbo.pricing_logs ADD version_tag NVARCHAR(20) NULL;
+            IF COL_LENGTH('dbo.pricing_logs', 'status') IS NULL
+                ALTER TABLE dbo.pricing_logs ADD status NVARCHAR(30) NULL DEFAULT 'APPROVED';
+            IF COL_LENGTH('dbo.pricing_logs', 'sync_error') IS NULL
+                ALTER TABLE dbo.pricing_logs ADD sync_error NVARCHAR(500) NULL;
+            """)
+
+            # Nếu tồn tại bảng dbo.PricingLogs (tên alias không dấu gạch dưới), cũng migration idempotent
+            cursor.execute("""
+            IF OBJECT_ID('dbo.PricingLogs', 'U') IS NOT NULL
+            BEGIN
+                IF COL_LENGTH('dbo.PricingLogs', 'sync_status') IS NULL
+                    ALTER TABLE dbo.PricingLogs ADD sync_status NVARCHAR(30) NULL DEFAULT 'PENDING';
+                IF COL_LENGTH('dbo.PricingLogs', 'synced_slots_count') IS NULL
+                    ALTER TABLE dbo.PricingLogs ADD synced_slots_count INT NULL DEFAULT 0;
+                IF COL_LENGTH('dbo.PricingLogs', 'synced_at') IS NULL
+                    ALTER TABLE dbo.PricingLogs ADD synced_at DATETIME2 NULL;
+                IF COL_LENGTH('dbo.PricingLogs', 'proposal_code') IS NULL
+                    ALTER TABLE dbo.PricingLogs ADD proposal_code NVARCHAR(64) NULL;
+                IF COL_LENGTH('dbo.PricingLogs', 'version_tag') IS NULL
+                    ALTER TABLE dbo.PricingLogs ADD version_tag NVARCHAR(20) NULL;
+                IF COL_LENGTH('dbo.PricingLogs', 'status') IS NULL
+                    ALTER TABLE dbo.PricingLogs ADD status NVARCHAR(30) NULL DEFAULT 'APPROVED';
+                IF COL_LENGTH('dbo.PricingLogs', 'sync_error') IS NULL
+                    ALTER TABLE dbo.PricingLogs ADD sync_error NVARCHAR(500) NULL;
+            END;
+            """)
+
+            # Bảng PricingPolicyConfigs (Lưu cấu hình chính sách định giá, khóa cứng Guardrails [60%, 110%])
+            cursor.execute("""
+            IF NOT EXISTS (SELECT * FROM sys.objects WHERE object_id = OBJECT_ID(N'[dbo].[PricingPolicyConfigs]') AND type in (N'U'))
+            BEGIN
+                CREATE TABLE PricingPolicyConfigs (
+                    id INT IDENTITY(1,1) PRIMARY KEY,
+                    config_key NVARCHAR(50) NOT NULL UNIQUE DEFAULT 'GLOBAL_CONFIG',
+                    min_guardrail_pct FLOAT DEFAULT 0.60,
+                    max_guardrail_pct FLOAT DEFAULT 1.10,
+                    rules_config_json NVARCHAR(MAX) NULL,
+                    slot_overrides_json NVARCHAR(MAX) NULL,
+                    updated_by NVARCHAR(100) NULL,
+                    updated_at DATETIME2 DEFAULT GETDATE()
+                );
+            END;
+            IF NOT EXISTS (SELECT 1 FROM PricingPolicyConfigs WHERE config_key = 'GLOBAL_CONFIG')
+            BEGIN
+                INSERT INTO PricingPolicyConfigs (config_key, min_guardrail_pct, max_guardrail_pct, rules_config_json, updated_by)
+                VALUES ('GLOBAL_CONFIG', 0.60, 1.10, N'{"peak_hour_pct": 10.0, "morning_discount_pct": 25.0, "rain_discount_pct": 30.0}', 'SYSTEM');
+            END;
+            UPDATE PricingPolicyConfigs
+            SET min_guardrail_pct = CASE WHEN min_guardrail_pct IS NULL OR min_guardrail_pct < 0.60 OR min_guardrail_pct > 1.00 THEN 0.60 ELSE min_guardrail_pct END,
+                max_guardrail_pct = CASE WHEN max_guardrail_pct IS NULL OR max_guardrail_pct > 1.10 OR max_guardrail_pct < 1.00 THEN 1.10 ELSE max_guardrail_pct END
+            WHERE min_guardrail_pct IS NULL OR min_guardrail_pct < 0.60 OR min_guardrail_pct > 1.00
+               OR max_guardrail_pct IS NULL OR max_guardrail_pct > 1.10 OR max_guardrail_pct < 1.00;
             """)
 
             # Bảng ai_agent_conversations
@@ -164,6 +248,183 @@ def init_database():
             END;
             """)
 
+            # Bảng dbo.MarketingCampaigns (Phase 1 AI Marketing Co-Pilot)
+            cursor.execute("""
+            IF OBJECT_ID(N'dbo.MarketingCampaigns', N'U') IS NULL
+            BEGIN
+                CREATE TABLE dbo.MarketingCampaigns (
+                    id INT IDENTITY(1,1) PRIMARY KEY,
+                    campaign_code VARCHAR(64) NOT NULL UNIQUE,
+                    source_mode VARCHAR(30) NOT NULL DEFAULT 'ADMIN_IDEA_COPILOT',
+                    admin_idea_prompt NVARCHAR(MAX) NULL,
+                    latest_revision_note NVARCHAR(1000) NULL,
+                    version_no INT NOT NULL DEFAULT 1,
+                    branch_id INT NULL,
+                    branch_name NVARCHAR(150) NULL,
+                    sport_types NVARCHAR(255) NULL,
+                    applicable_time_window VARCHAR(50) NULL,
+                    start_at DATETIME2 NULL,
+                    end_at DATETIME2 NULL,
+                    voucher_code VARCHAR(64) NULL,
+                    discount_percent DECIMAL(5,2) NOT NULL DEFAULT 0,
+                    bonus_perks_json NVARCHAR(1000) NULL,
+                    price_floor_pct DECIMAL(5,2) NOT NULL DEFAULT 60.0,
+                    allow_floor_override BIT NOT NULL DEFAULT 0,
+                    target_placements_json NVARCHAR(500) NULL,
+                    campaign_title NVARCHAR(255) NULL,
+                    social_post_content NVARCHAR(MAX) NULL,
+                    homepage_banner_headline NVARCHAR(255) NULL,
+                    homepage_banner_subtext NVARCHAR(500) NULL,
+                    hashtags_json NVARCHAR(500) NULL,
+                    poster_image_path NVARCHAR(500) NULL,
+                    poster_theme VARCHAR(50) NULL DEFAULT 'emerald_stadium',
+                    rag_sources_json NVARCHAR(1000) NULL,
+                    ragas_faithfulness DECIMAL(5,4) NULL DEFAULT 0.90,
+                    guardrail_status VARCHAR(30) NULL DEFAULT 'PASS',
+                    trace_id VARCHAR(64) NULL,
+                    status VARCHAR(30) NOT NULL DEFAULT 'DRAFT',
+                    sync_status VARCHAR(50) NULL DEFAULT 'PENDING',
+                    created_by NVARCHAR(100) NULL,
+                    created_at DATETIME2 DEFAULT GETDATE(),
+                    updated_at DATETIME2 DEFAULT GETDATE()
+                );
+            END;
+            """)
+
+            # Migration idempotent cho các cột & chỉ mục của dbo.MarketingCampaigns
+            cursor.execute("""
+            IF COL_LENGTH('dbo.MarketingCampaigns', 'campaign_code') IS NULL
+                ALTER TABLE dbo.MarketingCampaigns ADD campaign_code VARCHAR(64) NOT NULL DEFAULT '';
+            IF COL_LENGTH('dbo.MarketingCampaigns', 'source_mode') IS NULL
+                ALTER TABLE dbo.MarketingCampaigns ADD source_mode VARCHAR(30) NOT NULL DEFAULT 'ADMIN_IDEA_COPILOT';
+            IF COL_LENGTH('dbo.MarketingCampaigns', 'admin_idea_prompt') IS NULL
+                ALTER TABLE dbo.MarketingCampaigns ADD admin_idea_prompt NVARCHAR(MAX) NULL;
+            IF COL_LENGTH('dbo.MarketingCampaigns', 'latest_revision_note') IS NULL
+                ALTER TABLE dbo.MarketingCampaigns ADD latest_revision_note NVARCHAR(1000) NULL;
+            IF COL_LENGTH('dbo.MarketingCampaigns', 'version_no') IS NULL
+                ALTER TABLE dbo.MarketingCampaigns ADD version_no INT NOT NULL DEFAULT 1;
+            IF COL_LENGTH('dbo.MarketingCampaigns', 'branch_id') IS NULL
+                ALTER TABLE dbo.MarketingCampaigns ADD branch_id INT NULL;
+            IF COL_LENGTH('dbo.MarketingCampaigns', 'branch_name') IS NULL
+                ALTER TABLE dbo.MarketingCampaigns ADD branch_name NVARCHAR(150) NULL;
+            IF COL_LENGTH('dbo.MarketingCampaigns', 'sport_types') IS NULL
+                ALTER TABLE dbo.MarketingCampaigns ADD sport_types NVARCHAR(255) NULL;
+            IF COL_LENGTH('dbo.MarketingCampaigns', 'applicable_time_window') IS NULL
+                ALTER TABLE dbo.MarketingCampaigns ADD applicable_time_window VARCHAR(50) NULL;
+            IF COL_LENGTH('dbo.MarketingCampaigns', 'start_at') IS NULL
+                ALTER TABLE dbo.MarketingCampaigns ADD start_at DATETIME2 NULL;
+            IF COL_LENGTH('dbo.MarketingCampaigns', 'end_at') IS NULL
+                ALTER TABLE dbo.MarketingCampaigns ADD end_at DATETIME2 NULL;
+            IF COL_LENGTH('dbo.MarketingCampaigns', 'voucher_code') IS NULL
+                ALTER TABLE dbo.MarketingCampaigns ADD voucher_code VARCHAR(64) NULL;
+            IF COL_LENGTH('dbo.MarketingCampaigns', 'discount_percent') IS NULL
+                ALTER TABLE dbo.MarketingCampaigns ADD discount_percent DECIMAL(5,2) NOT NULL DEFAULT 0;
+            IF COL_LENGTH('dbo.MarketingCampaigns', 'bonus_perks_json') IS NULL
+                ALTER TABLE dbo.MarketingCampaigns ADD bonus_perks_json NVARCHAR(1000) NULL;
+            IF COL_LENGTH('dbo.MarketingCampaigns', 'price_floor_pct') IS NULL
+                ALTER TABLE dbo.MarketingCampaigns ADD price_floor_pct DECIMAL(5,2) NOT NULL DEFAULT 60.0;
+            IF COL_LENGTH('dbo.MarketingCampaigns', 'allow_floor_override') IS NULL
+                ALTER TABLE dbo.MarketingCampaigns ADD allow_floor_override BIT NOT NULL DEFAULT 0;
+            IF COL_LENGTH('dbo.MarketingCampaigns', 'target_placements_json') IS NULL
+                ALTER TABLE dbo.MarketingCampaigns ADD target_placements_json NVARCHAR(500) NULL;
+            IF COL_LENGTH('dbo.MarketingCampaigns', 'campaign_title') IS NULL
+                ALTER TABLE dbo.MarketingCampaigns ADD campaign_title NVARCHAR(255) NULL;
+            IF COL_LENGTH('dbo.MarketingCampaigns', 'social_post_content') IS NULL
+                ALTER TABLE dbo.MarketingCampaigns ADD social_post_content NVARCHAR(MAX) NULL;
+            IF COL_LENGTH('dbo.MarketingCampaigns', 'homepage_banner_headline') IS NULL
+                ALTER TABLE dbo.MarketingCampaigns ADD homepage_banner_headline NVARCHAR(255) NULL;
+            IF COL_LENGTH('dbo.MarketingCampaigns', 'homepage_banner_subtext') IS NULL
+                ALTER TABLE dbo.MarketingCampaigns ADD homepage_banner_subtext NVARCHAR(500) NULL;
+            IF COL_LENGTH('dbo.MarketingCampaigns', 'hashtags_json') IS NULL
+                ALTER TABLE dbo.MarketingCampaigns ADD hashtags_json NVARCHAR(500) NULL;
+            IF COL_LENGTH('dbo.MarketingCampaigns', 'poster_image_path') IS NULL
+                ALTER TABLE dbo.MarketingCampaigns ADD poster_image_path NVARCHAR(500) NULL;
+            IF COL_LENGTH('dbo.MarketingCampaigns', 'poster_theme') IS NULL
+                ALTER TABLE dbo.MarketingCampaigns ADD poster_theme VARCHAR(50) NULL DEFAULT 'emerald_stadium';
+            IF COL_LENGTH('dbo.MarketingCampaigns', 'rag_sources_json') IS NULL
+                ALTER TABLE dbo.MarketingCampaigns ADD rag_sources_json NVARCHAR(1000) NULL;
+            IF COL_LENGTH('dbo.MarketingCampaigns', 'ragas_faithfulness') IS NULL
+                ALTER TABLE dbo.MarketingCampaigns ADD ragas_faithfulness DECIMAL(5,4) NULL DEFAULT 0.90;
+            IF COL_LENGTH('dbo.MarketingCampaigns', 'guardrail_status') IS NULL
+                ALTER TABLE dbo.MarketingCampaigns ADD guardrail_status VARCHAR(30) NULL DEFAULT 'PASS';
+            IF COL_LENGTH('dbo.MarketingCampaigns', 'trace_id') IS NULL
+                ALTER TABLE dbo.MarketingCampaigns ADD trace_id VARCHAR(64) NULL;
+            IF COL_LENGTH('dbo.MarketingCampaigns', 'status') IS NULL
+                ALTER TABLE dbo.MarketingCampaigns ADD status VARCHAR(30) NOT NULL DEFAULT 'DRAFT';
+            IF COL_LENGTH('dbo.MarketingCampaigns', 'sync_status') IS NULL
+                ALTER TABLE dbo.MarketingCampaigns ADD sync_status VARCHAR(50) NULL DEFAULT 'PENDING';
+            IF COL_LENGTH('dbo.MarketingCampaigns', 'created_by') IS NULL
+                ALTER TABLE dbo.MarketingCampaigns ADD created_by NVARCHAR(100) NULL;
+            IF COL_LENGTH('dbo.MarketingCampaigns', 'created_at') IS NULL
+                ALTER TABLE dbo.MarketingCampaigns ADD created_at DATETIME2 DEFAULT GETDATE();
+            IF COL_LENGTH('dbo.MarketingCampaigns', 'updated_at') IS NULL
+                ALTER TABLE dbo.MarketingCampaigns ADD updated_at DATETIME2 DEFAULT GETDATE();
+            """)
+
+            cursor.execute("""
+            IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_MarketingCampaigns_campaign_code' AND object_id = OBJECT_ID(N'dbo.MarketingCampaigns'))
+                CREATE INDEX IX_MarketingCampaigns_campaign_code ON dbo.MarketingCampaigns(campaign_code);
+            IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_MarketingCampaigns_status_created' AND object_id = OBJECT_ID(N'dbo.MarketingCampaigns'))
+                CREATE INDEX IX_MarketingCampaigns_status_created ON dbo.MarketingCampaigns(status, created_at DESC);
+            IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_MarketingCampaigns_branch_id' AND object_id = OBJECT_ID(N'dbo.MarketingCampaigns'))
+                CREATE INDEX IX_MarketingCampaigns_branch_id ON dbo.MarketingCampaigns(branch_id);
+            """)
+
+            # Bảng dbo.MarketingCampaignRevisions (Lịch sử phiên bản chỉnh sửa chiến dịch)
+            cursor.execute("""
+            IF OBJECT_ID(N'dbo.MarketingCampaignRevisions', N'U') IS NULL
+            BEGIN
+                CREATE TABLE dbo.MarketingCampaignRevisions (
+                    id INT IDENTITY(1,1) PRIMARY KEY,
+                    campaign_id INT NULL,
+                    campaign_code VARCHAR(64) NOT NULL,
+                    version_no INT NOT NULL,
+                    regenerate_scope VARCHAR(30) NOT NULL DEFAULT 'FULL',
+                    revision_note NVARCHAR(1000) NULL,
+                    draft_snapshot_json NVARCHAR(MAX) NULL,
+                    poster_image_path NVARCHAR(500) NULL,
+                    poster_theme VARCHAR(50) NULL,
+                    ragas_faithfulness DECIMAL(5,4) NULL,
+                    trace_id VARCHAR(64) NULL,
+                    created_by NVARCHAR(100) NULL,
+                    created_at DATETIME2 DEFAULT GETDATE()
+                );
+            END;
+            """)
+
+            # Migration idempotent cho các cột & chỉ mục của dbo.MarketingCampaignRevisions
+            cursor.execute("""
+            IF COL_LENGTH('dbo.MarketingCampaignRevisions', 'campaign_id') IS NULL
+                ALTER TABLE dbo.MarketingCampaignRevisions ADD campaign_id INT NULL;
+            IF COL_LENGTH('dbo.MarketingCampaignRevisions', 'campaign_code') IS NULL
+                ALTER TABLE dbo.MarketingCampaignRevisions ADD campaign_code VARCHAR(64) NOT NULL DEFAULT '';
+            IF COL_LENGTH('dbo.MarketingCampaignRevisions', 'version_no') IS NULL
+                ALTER TABLE dbo.MarketingCampaignRevisions ADD version_no INT NOT NULL DEFAULT 1;
+            IF COL_LENGTH('dbo.MarketingCampaignRevisions', 'regenerate_scope') IS NULL
+                ALTER TABLE dbo.MarketingCampaignRevisions ADD regenerate_scope VARCHAR(30) NOT NULL DEFAULT 'FULL';
+            IF COL_LENGTH('dbo.MarketingCampaignRevisions', 'revision_note') IS NULL
+                ALTER TABLE dbo.MarketingCampaignRevisions ADD revision_note NVARCHAR(1000) NULL;
+            IF COL_LENGTH('dbo.MarketingCampaignRevisions', 'draft_snapshot_json') IS NULL
+                ALTER TABLE dbo.MarketingCampaignRevisions ADD draft_snapshot_json NVARCHAR(MAX) NULL;
+            IF COL_LENGTH('dbo.MarketingCampaignRevisions', 'poster_image_path') IS NULL
+                ALTER TABLE dbo.MarketingCampaignRevisions ADD poster_image_path NVARCHAR(500) NULL;
+            IF COL_LENGTH('dbo.MarketingCampaignRevisions', 'poster_theme') IS NULL
+                ALTER TABLE dbo.MarketingCampaignRevisions ADD poster_theme VARCHAR(50) NULL;
+            IF COL_LENGTH('dbo.MarketingCampaignRevisions', 'ragas_faithfulness') IS NULL
+                ALTER TABLE dbo.MarketingCampaignRevisions ADD ragas_faithfulness DECIMAL(5,4) NULL;
+            IF COL_LENGTH('dbo.MarketingCampaignRevisions', 'trace_id') IS NULL
+                ALTER TABLE dbo.MarketingCampaignRevisions ADD trace_id VARCHAR(64) NULL;
+            IF COL_LENGTH('dbo.MarketingCampaignRevisions', 'created_by') IS NULL
+                ALTER TABLE dbo.MarketingCampaignRevisions ADD created_by NVARCHAR(100) NULL;
+            IF COL_LENGTH('dbo.MarketingCampaignRevisions', 'created_at') IS NULL
+                ALTER TABLE dbo.MarketingCampaignRevisions ADD created_at DATETIME2 DEFAULT GETDATE();
+            """)
+
+            cursor.execute("""
+            IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_MarketingCampaignRevisions_code_version' AND object_id = OBJECT_ID(N'dbo.MarketingCampaignRevisions'))
+                CREATE INDEX IX_MarketingCampaignRevisions_code_version ON dbo.MarketingCampaignRevisions(campaign_code, version_no DESC);
+            """)
+
             # Seed dữ liệu mẫu nếu chưa có
             cursor.execute("SELECT COUNT(1) AS cnt FROM forecasts")
             cnt = cursor.fetchone()
@@ -179,7 +440,7 @@ def init_database():
 
                 INSERT INTO pricing_logs (field_id, base_price, suggested_price, final_price, factor_demand, factor_peak_hour, reason)
                 VALUES 
-                (1, 200000, 230000, 230000, 1.15, 1.1, N'Giờ cao điểm chiều tối và nhu cầu đặt sân bóng đá tăng cao');
+                (1, 200000, 220000, 220000, 1.05, 1.1, N'Giờ cao điểm chiều tối và nhu cầu đặt sân bóng đá tăng cao (kẹp trần 110%)');
                 """)
 
             ai_conn.commit()

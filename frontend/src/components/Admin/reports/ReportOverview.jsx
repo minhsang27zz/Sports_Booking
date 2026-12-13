@@ -1,4 +1,5 @@
 import React from 'react';
+import { formatDateOnly } from '../../../utils/dateTime';
 import { ComposedChart, Bar, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, PieChart, Pie, Cell } from 'recharts';
 import { DollarSign, Calendar, FileText, CheckCircle, XCircle, Store, Users } from 'lucide-react';
 
@@ -53,10 +54,10 @@ export default function ReportOverview({ data }) {
             <ResponsiveContainer width="100%" height="100%">
               <ComposedChart data={revenueByDate} margin={{ top: 10, right: 10, left: -10, bottom: 0 }}>
                 <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="rgba(255,255,255,0.05)" />
-                <XAxis dataKey="date" axisLine={false} tickLine={false} tick={{ fill: '#6b7280', fontSize: 10 }} dy={5} tickFormatter={v => v ? v.slice(5) : ''} />
+                <XAxis dataKey="date" axisLine={false} tickLine={false} tick={{ fill: '#6b7280', fontSize: 10 }} dy={5} tickFormatter={formatDateOnly} />
                 <YAxis yAxisId="l" axisLine={false} tickLine={false} tick={{ fill: '#6b7280', fontSize: 10 }} width={30} />
                 <YAxis yAxisId="r" orientation="right" axisLine={false} tickLine={false} tick={{ fill: '#6b7280', fontSize: 10 }} width={35} tickFormatter={v => `${(v / 1000000).toFixed(0)}M`} />
-                <Tooltip contentStyle={{ backgroundColor: '#1a1d27', borderColor: 'rgba(255,255,255,0.1)', fontSize: '12px' }} itemStyle={{ color: '#fff' }} />
+                <Tooltip labelFormatter={formatDateOnly} contentStyle={{ backgroundColor: '#1a1d27', borderColor: 'rgba(255,255,255,0.1)', fontSize: '12px' }} itemStyle={{ color: '#fff' }} />
                 <Bar yAxisId="l" dataKey="bookings" name="Lượt đặt" fill="#3399ff" radius={[4, 4, 0, 0]} maxBarSize={30} />
                 <Line yAxisId="r" type="monotone" dataKey="revenue" name="Doanh thu" stroke="#2ecc71" strokeWidth={3} dot={{ fill: '#2ecc71', r: 3 }} />
               </ComposedChart>

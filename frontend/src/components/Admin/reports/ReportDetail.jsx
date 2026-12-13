@@ -1,4 +1,5 @@
 import React, { useState, useMemo } from 'react';
+import { calendarDateKey, formatDateOnly, formatTimeRange } from '../../../utils/dateTime';
 import { ChevronDown, ChevronRight, Calendar, User, Clock, CreditCard } from 'lucide-react';
 
 export default function ReportDetail({ data }) {
@@ -12,7 +13,6 @@ export default function ReportDetail({ data }) {
   const toggleDate = (dateKey) => setExpandedDates(p => ({ ...p, [dateKey]: !p[dateKey] }));
 
   const fmtCurrency = (val) => new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(val || 0);
-  const fmtTime = (timeStr) => timeStr ? timeStr.slice(0, 5) : '';
 
   // Grouping logic: Field -> Date -> Bookings
   const groupedData = useMemo(() => {
@@ -20,7 +20,7 @@ export default function ReportDetail({ data }) {
 
     list.forEach(bk => {
       const fieldKey = bk.field || 'Sân không xác định';
-      const dateKey = new Date(bk.booking_date).toLocaleDateString('vi-VN');
+      const dateKey = calendarDateKey(bk.booking_date);
       const compositeDateKey = `${fieldKey}_${dateKey}`;
 
       if (!fieldsMap[fieldKey]) {
@@ -55,11 +55,7 @@ export default function ReportDetail({ data }) {
 
     // Convert to sorted arrays
     return Object.values(fieldsMap).map(f => {
-      f.dates = Object.values(f.datesMap).sort((a, b) => {
-        const da = a.date.split('/').reverse().join('');
-        const db = b.date.split('/').reverse().join('');
-        return db.localeCompare(da); // Descending date
-      });
+      f.dates = Object.values(f.datesMap).sort((a, b) => b.date.localeCompare(a.date));
       return f;
     }).sort((a, b) => b.totalRevenue - a.totalRevenue);
 
@@ -121,7 +117,7 @@ export default function ReportDetail({ data }) {
                           </div>
                           <div className="flex items-center gap-1.5">
                             <Calendar size={14} className="text-[#8b5cf6]" />
-                            <span className="text-gray-300 font-semibold text-[12px]">{day.date}</span>
+                            <span className="text-gray-300 font-semibold text-[12px]">{formatDateOnly(day.date)}</span>
                           </div>
                         </div>
                         <div className="flex items-center gap-4 text-right">
@@ -142,7 +138,7 @@ export default function ReportDetail({ data }) {
                                   <span className="text-[#3399ff] font-mono text-[10px]">{bk.booking_code}</span>
                                 </div>
                                 <div className="flex items-center justify-between text-gray-400 text-[10px]">
-                                  <span>{fmtTime(bk.start_time)} - {fmtTime(bk.end_time)}</span>
+                                  <span>{formatTimeRange(bk.start_time, bk.end_time)}</span>
                                   <span className="font-bold text-[#2ecc71] text-xs">{fmtCurrency(bk.total_price)}</span>
                                 </div>
                                 <div className="flex items-center gap-1.5 pt-1 border-t border-white/5">
@@ -182,7 +178,7 @@ export default function ReportDetail({ data }) {
                                     <td className="px-4 py-2">
                                       <div className="flex items-center gap-1.5 text-gray-300">
                                         <Clock size={12} className="text-[#3399ff]" />
-                                        {fmtTime(bk.start_time)} - {fmtTime(bk.end_time)}
+                                        {formatTimeRange(bk.start_time, bk.end_time)}
                                       </div>
                                     </td>
                                     <td className="px-4 py-2 text-gray-400">{bk.booking_code}</td>

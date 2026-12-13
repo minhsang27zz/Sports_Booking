@@ -1,4 +1,6 @@
 import React, { useState, useEffect } from 'react';
+import DateInput from '../DateInput';
+import { formatMatchSchedule, vietnamDateKey } from '../../utils/dateTime';
 import { Users, Plus, Search, RefreshCw, DollarSign, Trophy, MapPin, Calendar, Clock, Eye, CheckCircle2, X } from 'lucide-react';
 import { API_BASE_URL } from '../../utils/apiConfig';
 
@@ -13,7 +15,7 @@ const TabMatchmakingAdmin = ({ fields = [], branches = [] }) => {
     title: '',
     sportType: 'Bóng đá',
     fieldName: '',
-    matchDate: new Date().toISOString().split('T')[0],
+    matchDate: vietnamDateKey(),
     timeSlot: '18:00 - 19:30',
     maxPlayers: 10,
     currentPlayers: 5,
@@ -257,7 +259,7 @@ const TabMatchmakingAdmin = ({ fields = [], branches = [] }) => {
                       <td className="py-3 px-3 text-slate-300">
                         <div className="flex items-center gap-1 text-[11px]">
                           <Clock size={11} className="text-emerald-400" />
-                          <span>{p.play_time || p.timeSlot || '19:00 - 20:30'}</span>
+                          <span>{formatMatchSchedule(p)}</span>
                         </div>
                       </td>
                       <td className="py-3 px-3">
@@ -426,9 +428,9 @@ const TabMatchmakingAdmin = ({ fields = [], branches = [] }) => {
                 />
               </div>
               <div>
-                <label className="text-slate-300 block mb-1">Ngày thi đấu</label>
-                <input
-                  type="date"
+                <label htmlFor="matchmaking-event-date" className="text-slate-300 block mb-1">Ngày thi đấu</label>
+                <DateInput
+                  id="matchmaking-event-date"
                   value={form.matchDate}
                   onChange={(e) => setForm({ ...form, matchDate: e.target.value })}
                   className="w-full bg-slate-900 border border-white/15 rounded-xl px-3 py-2 text-white"

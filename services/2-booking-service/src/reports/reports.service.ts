@@ -1,8 +1,35 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { executeQuery, sql } from '../database/ormconfig';
 import { CatalogClientService } from '../bookings/catalog-client.service';
+import { displayCalendarDate, displaySqlDateTime, displaySqlTime, displayVietnamDate, excelSqlDate } from '../common/date-display';
 import * as XLSX from 'xlsx';
 import PDFDocument from 'pdfkit';
+
+function reportValue(column: string, value: unknown) {
+  switch (column) {
+    case 'booking_date': return displayCalendarDate(value);
+    case 'created_at': return displaySqlDateTime(value);
+    case 'start_time':
+    case 'end_time': return displaySqlTime(value);
+    default: return value;
+  }
+}
+
+function excelReportValue(column: string, value: unknown) {
+  if (column === 'booking_date' || column === 'created_at') {
+    const withTime = column === 'created_at';
+    const serial = excelSqlDate(value, withTime);
+    if (serial !== null && serial >= 1) {
+      return { t: 'n', v: serial, z: withTime ? 'dd/mm/yy hh:mm' : 'dd/mm/yy' };
+    }
+  }
+  return reportValue(column, value);
+}
+
+function serializeBookingTime(value: unknown): string {
+  const time = displaySqlTime(value);
+  return time === '—' ? '' : time;
+}
 
 @Injectable()
 export class ReportsService {
@@ -154,8 +181,8 @@ export class ReportsService {
         field: b.field_name || f?.name || `Sân #${b.field_id}`,
         branch: b.branch_name || f?.branch_name || 'Hệ thống SPORTY',
         booking_date: b.booking_date,
-        start_time: typeof b.start_time === 'string' ? b.start_time.slice(0, 5) : '00:00',
-        end_time: typeof b.end_time === 'string' ? b.end_time.slice(0, 5) : '00:00',
+        start_time: serializeBookingTime(b.start_time),
+        end_time: serializeBookingTime(b.end_time),
         total_price: b.total_price,
         payment_status: b.payment_status,
         booking_status: b.booking_status || b.status,
@@ -365,7 +392,7 @@ export class ReportsService {
 
     for (const item of items) {
       const values = headers.map((k) => {
-        let val = item[k];
+        let val = reportValue(k, item[k]);
         if (val === null || val === undefined) val = '';
         val = String(val).replace(/"/g, '""');
         return `"${val}"`;
@@ -379,7 +406,14 @@ export class ReportsService {
   async exportReportExcel(subTab: string, query: any): Promise<Buffer> {
     const items = await this.getReportItems(subTab, query);
     const data = items.length ? items : [{ ThongBao: 'Không có dữ liệu báo cáo' }];
-    const worksheet = XLSX.utils.json_to_sheet(data);
+    const keys = Array.from(new Set(data.flatMap(item => Object.keys(item))));
+    const rows = [keys, ...data.map(item => keys.map(key => excelReportValue(key, item[key])))];
+    const worksheet = XLSX.utils.aoa_to_sheet(rows);
+    worksheet['!cols'] = keys.map(key => {
+      if (key === 'created_at') return { wch: 19 };
+      if (key === 'booking_date') return { wch: 13 };
+      return {};
+    });
     const workbook = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(workbook, worksheet, (subTab || 'REPORT').slice(0, 30).toUpperCase());
     return XLSX.write(workbook, { type: 'buffer', bookType: 'xlsx' });
@@ -395,7 +429,7 @@ export class ReportsService {
       doc.on('error', (err) => reject(err));
 
       doc.fontSize(18).fillColor('#2ecc71').text(`SPORTY - BAO CAO ${subTab.toUpperCase()}`, { align: 'center' });
-      doc.fontSize(10).fillColor('#666666').text(`Ngay xuat: ${new Date().toLocaleDateString('vi-VN')} | Tong so ban ghi: ${items.length}`, { align: 'center' });
+      doc.fontSize(10).fillColor('#666666').text(`Ngay xuat: ${displayVietnamDate(new Date())} | Tong so ban ghi: ${items.length}`, { align: 'center' });
       doc.moveDown(1.5);
 
       if (!items.length) {
@@ -404,7 +438,11 @@ export class ReportsService {
         return;
       }
 
-      const keys = Object.keys(items[0]).slice(0, 8);
+      const itemKeys = Object.keys(items[0]);
+      const keys = itemKeys.slice(0, 8);
+      if (itemKeys.includes('end_time') && keys.includes('start_time') && !keys.includes('end_time')) {
+        keys.push('end_time');
+      }
       const colWidth = (doc.page.width - 60) / keys.length;
       let y = doc.y;
 
@@ -422,7 +460,7 @@ export class ReportsService {
           y = 30;
         }
         keys.forEach((k, i) => {
-          let val = item[k] ?? '';
+          let val = reportValue(k, item[k]) ?? '';
           if (typeof val === 'object') val = JSON.stringify(val);
           doc.fontSize(8).text(String(val).slice(0, 25), 35 + i * colWidth, y, { width: colWidth - 10, ellipsis: true });
         });

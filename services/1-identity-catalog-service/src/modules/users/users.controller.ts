@@ -1,11 +1,121 @@
-import { Controller, Get, Post, Put, Delete, Body, Param, HttpCode } from '@nestjs/common';
-import { ApiTags, ApiOperation, ApiResponse } from '@nestjs/swagger';
+import {
+  Controller,
+  Get,
+  Post,
+  Put,
+  Delete,
+  Body,
+  Param,
+  Query,
+  Headers,
+  HttpCode,
+} from '@nestjs/common';
+import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
 import { UsersService } from './users.service';
+import {
+  assertValidInternalSecret,
+  extractBearerUserId,
+} from '../../common/loyalty.utils';
 
 @ApiTags('Admin - Users & Staff')
 @Controller('api')
 export class UsersController {
   constructor(private readonly usersService: UsersService) {}
+
+  // =========================================================================
+  // CUSTOMER PREFERENCES, LOYALTY & PUBLIC LEADERBOARD (Phase 4)
+  // Khai báo TRƯỚC các route có param :id để tránh xung đột định tuyến Express
+  // =========================================================================
+
+  @Put('users/me/preferences')
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Cập nhật sở thích môn thể thao, chi nhánh ưu tiên & tùy chọn email' })
+  async updateMyPreferences(
+    @Headers('authorization') authHeader: string,
+    @Body() body: any,
+  ) {
+    const userId = extractBearerUserId(authHeader);
+    return this.usersService.updateMyPreferences(userId, body || {});
+  }
+
+  @Get('users/me/loyalty')
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Xem điểm thưởng, hạng thành viên Loyalty, mã giới thiệu & lịch sử cộng điểm' })
+  async getMyLoyalty(@Headers('authorization') authHeader: string) {
+    const userId = extractBearerUserId(authHeader);
+    return this.usersService.getMyLoyalty(userId);
+  }
+
+  @Get('users/leaderboard')
+  @ApiOperation({ summary: 'Bảng xếp hạng công khai Top ELO & Top Fair-Play (ZERO PII)' })
+  async getPublicLeaderboard(
+    @Query('sport') sport?: string,
+    @Query('limit') limit?: string,
+  ) {
+    return this.usersService.getPublicLeaderboard(sport, limit);
+  }
+
+  // =========================================================================
+  // INTERNAL INTER-SERVICE APIS (Bảo vệ bằng x-internal-secret)
+  // =========================================================================
+
+  @Get('internal/users/:id/loyalty-profile')
+  @ApiOperation({ summary: 'API nội bộ: Tra cứu hồ sơ cá nhân hóa & hạng Loyalty của người dùng' })
+  async getInternalLoyaltyProfile(
+    @Param('id') id: string,
+    @Headers('x-internal-secret') internalSecret?: string,
+  ) {
+    assertValidInternalSecret(internalSecret);
+    return this.usersService.getInternalLoyaltyProfile(parseInt(id, 10));
+  }
+
+  @Post('internal/users/batch-profiles')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'API nội bộ: Tra cứu hàng loạt hồ sơ người dùng theo IDs / môn chơi / email opt-in' })
+  async getInternalBatchProfiles(
+    @Body() body: any,
+    @Headers('x-internal-secret') internalSecret?: string,
+  ) {
+    assertValidInternalSecret(internalSecret);
+    return this.usersService.getInternalBatchProfiles(body || {});
+  }
+
+  @Post('internal/users/unsubscribe-email')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'API nội bộ: Đồng bộ tắt email_notifications_enabled khi user hủy đăng ký nhận email' })
+  async unsubscribeEmailInternal(
+    @Body() body: any,
+    @Headers('x-internal-secret') internalSecret?: string,
+  ) {
+    assertValidInternalSecret(internalSecret);
+    return this.usersService.unsubscribeEmailInternal(body || {});
+  }
+
+  @Post('internal/loyalty/award')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'API nội bộ: Cộng điểm Loyalty idempotent (chống cộng trùng 100%) & nâng hạng tự động' })
+  async awardLoyaltyInternal(
+    @Body() body: any,
+    @Headers('x-internal-secret') internalSecret?: string,
+  ) {
+    assertValidInternalSecret(internalSecret);
+    return this.usersService.awardLoyaltyPoints(body || {});
+  }
+
+  @Post('internal/loyalty/set-tier')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'API nội bộ: Điều chỉnh hạng Loyalty trực tiếp (chỉ dùng nội bộ)' })
+  async setLoyaltyTierInternal(
+    @Body() body: any,
+    @Headers('x-internal-secret') internalSecret?: string,
+  ) {
+    assertValidInternalSecret(internalSecret);
+    return this.usersService.setInternalLoyaltyTier(body || {});
+  }
+
+  // =========================================================================
+  // EXISTING ADMIN & SPORT PROFILE ROUTES
+  // =========================================================================
 
   @Get('admin/users')
   @ApiOperation({ summary: 'Lấy toàn bộ danh sách người dùng cho Admin Dashboard' })
