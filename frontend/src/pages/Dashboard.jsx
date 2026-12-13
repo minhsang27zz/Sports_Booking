@@ -65,6 +65,7 @@ import TabQRScanner from '../components/Admin/TabQRScanner';
 import TabMatchmakingAdmin from '../components/Admin/TabMatchmakingAdmin';
 import ProfileModal from '../components/Admin/ProfileModal';
 import { API_BASE_URL } from '../utils/apiConfig';
+import { calendarDateKey, dateTimeParts, formatBookingDateTime, formatDateOnly, formatTime } from '../utils/dateTime';
 
 const COLORS = ['#10b981', '#3b82f6', '#8b5cf6', '#f59e0b', '#f43f5e'];
 
@@ -432,7 +433,8 @@ const NAV_GROUPS = [
     items: [
       { id: 'overview', label: 'Tổng quan hệ thống', icon: BarChart2 },
       { id: 'bookings', label: 'Quản lý Đặt sân', icon: Calendar, badgeKey: 'pendingBookings' },
-      { id: 'promotions', label: 'Quản lý Mã giảm giá', icon: Tag, isNew: true },
+      { id: 'marketing', label: 'Chiến dịch & Marketing', icon: Megaphone, badgeKey: 'liveCampaigns' },
+      { id: 'promotions', label: 'Quản lý Mã giảm giá', icon: Tag },
       { id: 'qr-scanner', label: 'Quét QR Check-in', icon: QrCode },
       { id: 'matchmaking', label: 'Ghép đội & Chia tiền', icon: Swords },
     ],
@@ -451,23 +453,10 @@ const NAV_GROUPS = [
     items: [
       { id: 'ai-agent-config', label: 'Cấu hình & Quản lý AI', icon: Bot, isAIHub: true },
       { id: 'dynamic-pricing', label: 'Dự báo & Định giá AI', icon: TrendingUp },
-      { id: 'marketing', label: 'Auto Marketing AI', icon: Megaphone },
       { id: 'facility-alerts', label: 'Cảnh báo Cơ sở NLP', icon: AlertTriangle },
     ],
   },
 ];
-
-const fmtTime = (d) => {
-  try {
-    const dt = new Date(d);
-    if (isNaN(dt.getTime())) return String(d || '');
-    return `${String(dt.getDate()).padStart(2, '0')}/${String(dt.getMonth() + 1).padStart(2, '0')}/${dt.getFullYear()} ${String(
-      dt.getHours()
-    ).padStart(2, '0')}:${String(dt.getMinutes()).padStart(2, '0')}`;
-  } catch {
-    return '';
-  }
-};
 
 const formatYAxisRight = (v) => {
   const num = Number(v || 0);
@@ -489,6 +478,17 @@ export default function Dashboard() {
   const [users, setUsers] = useState([]);
   const [branches, setBranches] = useState([]);
   const [staffList, setStaffList] = useState([]);
+  const [liveCampaigns, setLiveCampaigns] = useState([]);
+  const [marketingSummary, setMarketingSummary] = useState({
+    active: 0,
+    draft: 0,
+    archived: 0,
+    total: 0,
+  });
+  const [marketingOpenCfg, setMarketingOpenCfg] = useState({
+    viewMode: 'list',
+    trigger: 0,
+  });
   const [reportOpen, setReportOpen] = useState(false);
   const [showProfile, setShowProfile] = useState(false);
   const [showDropdown, setShowDropdown] = useState(false);
@@ -516,11 +516,19 @@ export default function Dashboard() {
     }
   }, [nav]);
 
+  const openMarketingTab = useCallback((viewMode = 'list') => {
+    setMarketingOpenCfg((prev) => ({ viewMode, trigger: prev.trigger + 1 }));
+    setTab('marketing');
+    setSidebarOpen(false);
+  }, []);
+
   const loadAllData = useCallback(async () => {
     if (!user) return;
     setRefreshing(true);
     try {
-      const [fr, br, bkr, ur, sr] = await Promise.all([
+      const token = localStorage.getItem('token') || '';
+      const authHeaders = token ? { Authorization: `Bearer ${token}` } : {};
+      const [fr, br, bkr, ur, sr, liveBannerRes, aiCampRes] = await Promise.all([
         fetch(`${API_BASE_URL}/api/admin/fields`).catch(() => ({ json: () => [] })),
         fetch(`${API_BASE_URL}/api/admin/branches`).catch(() => ({ json: () => [] })),
         fetch(`${API_BASE_URL}/api/admin/bookings`).catch(() => ({ json: () => [] })),
@@ -528,13 +536,77 @@ export default function Dashboard() {
           ? fetch(`${API_BASE_URL}/api/admin/users`).catch(() => ({ json: () => [] }))
           : Promise.resolve({ json: () => [] }),
         fetch(`${API_BASE_URL}/api/admin/staff`).catch(() => ({ json: () => [] })),
+        fetch(`${API_BASE_URL}/api/promotions/active-banners`).catch(() => ({ json: () => ({}) })),
+        user.role_id === 1
+          ? fetch(`${API_BASE_URL}/api/ai/marketing/campaigns?limit=60`, { headers: authHeaders }).catch(() => ({ json: () => ({}) }))
+          : Promise.resolve({ json: () => ({}) }),
       ]);
-      const [fd, bd, bkd, ud, sd] = await Promise.all([fr.json(), br.json(), bkr.json(), ur.json(), sr.json()]);
+      const [fd, bd, bkd, ud, sd, liveBannerData, aiCampData] = await Promise.all([
+        fr.json(),
+        br.json(),
+        bkr.json(),
+        ur.json(),
+        sr.json(),
+        liveBannerRes.json().catch(() => ({})),
+        aiCampRes.json().catch(() => ({})),
+      ]);
       setFields(Array.isArray(fd) ? fd : []);
       setBranches(Array.isArray(bd) ? bd : []);
       setBookings(Array.isArray(bkd) ? bkd : []);
       setUsers(Array.isArray(ud) ? ud : []);
       setStaffList(Array.isArray(sd) ? sd : []);
+
+      const banners = Array.isArray(liveBannerData?.banners)
+        ? liveBannerData.banners
+        : Array.isArray(liveBannerData?.data)
+        ? liveBannerData.data
+        : [];
+      const aiCamps = Array.isArray(aiCampData?.campaigns) ? aiCampData.campaigns : [];
+
+      const liveItems = banners.map((b, idx) => {
+        const matchedAi = aiCamps.find(
+          (c) =>
+            (c.campaign_code && (c.campaign_code === b.campaignCode || c.campaign_code === b.campaign_code)) ||
+            (c.voucher_code && (c.voucher_code === b.voucherCode || c.voucher_code === b.voucher_code))
+        );
+        const rawPoster = matchedAi?.poster_image_path || b.posterImageUrl || b.poster_image_url || '';
+        const posterUrl = rawPoster
+          ? /^https?:\/\//i.test(rawPoster)
+            ? rawPoster
+            : `${API_BASE_URL}${rawPoster.startsWith('/') ? rawPoster : `/${rawPoster}`}`
+          : '';
+        return {
+          key: b.campaignCode || b.campaign_code || `banner_${b.id || idx}`,
+          title:
+            matchedAi?.campaign_title ||
+            b.headline ||
+            b.title ||
+            b.homepageBannerHeadline ||
+            b.description ||
+            `Chiến dịch ${b.voucherCode || ''}`,
+          voucher: b.voucherCode || b.voucher_code || matchedAi?.voucher_code || '',
+          discount: Number(b.discountPercent ?? b.discount_percent ?? matchedAi?.discount_percent ?? 0),
+          branch: b.branchName || b.branch_name || matchedAi?.branch_name || 'Toàn hệ thống',
+          sport: b.sportType || b.sport_types || matchedAi?.sport_types || 'Đa bộ môn',
+          endAt: b.endAt || b.end_at || matchedAi?.end_at || null,
+          posterUrl,
+        };
+      });
+      setLiveCampaigns(liveItems);
+
+      let draftCount = 0;
+      let archivedCount = 0;
+      for (const c of aiCamps) {
+        const lc = String(c.lifecycle_status || c.status || '').toUpperCase();
+        if (lc === 'DRAFT') draftCount += 1;
+        else if (lc === 'EXPIRED' || lc === 'REVOKED') archivedCount += 1;
+      }
+      setMarketingSummary({
+        active: liveItems.length,
+        draft: draftCount,
+        archived: archivedCount,
+        total: Math.max(aiCamps.length, liveItems.length),
+      });
     } catch (e) {
       console.error('Lỗi tải dữ liệu Dashboard:', e);
     } finally {
@@ -600,22 +672,22 @@ export default function Dashboard() {
   // Build chronologically sorted chart data (oldest -> newest)
   const chartData = React.useMemo(() => {
     if (!bookings.length) {
+      const year = dateTimeParts(new Date()).year;
       return [
-        { name: '16/10', v: 2, r: 400000 },
-        { name: '17/10', v: 4, r: 850000 },
-        { name: '18/10', v: 3, r: 600000 },
-        { name: '19/10', v: 5, r: 1100000 },
-        { name: '20/10', v: 4, r: 900000 },
-        { name: '21/10', v: 6, r: 1350000 },
-        { name: '22/10', v: 5, r: 1050000 },
-      ];
+        { day: 16, v: 2, r: 400000 },
+        { day: 17, v: 4, r: 850000 },
+        { day: 18, v: 3, r: 600000 },
+        { day: 19, v: 5, r: 1100000 },
+        { day: 20, v: 4, r: 900000 },
+        { day: 21, v: 6, r: 1350000 },
+        { day: 22, v: 5, r: 1050000 },
+      ].map(({ day, ...point }) => ({ ...point, name: formatDateOnly(`${year}-10-${day}`) }));
     }
     const grouped = {};
     bookings.forEach((bk) => {
-      const d = new Date(bk.booking_date);
-      if (isNaN(d.getTime())) return;
-      const dayKey = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-      const label = `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}`;
+      const dayKey = calendarDateKey(bk.booking_date);
+      if (!dayKey) return;
+      const label = formatDateOnly(dayKey);
       if (!grouped[dayKey]) {
         grouped[dayKey] = { sortKey: dayKey, name: label, v: 0, r: 0 };
       }
@@ -729,13 +801,22 @@ export default function Dashboard() {
                 {grp.items.map((item) => {
                   const Icon = item.icon;
                   const active = tab === item.id;
-                  const badgeVal = item.badgeKey === 'pendingBookings' ? pendingBookingsCount : 0;
+                  const badgeVal =
+                    item.badgeKey === 'pendingBookings'
+                      ? pendingBookingsCount
+                      : item.badgeKey === 'liveCampaigns'
+                      ? marketingSummary.active
+                      : 0;
                   return (
                     <button
                       key={item.id}
                       onClick={() => {
-                        setTab(item.id);
-                        setSidebarOpen(false);
+                        if (item.id === 'marketing') {
+                          openMarketingTab('list');
+                        } else {
+                          setTab(item.id);
+                          setSidebarOpen(false);
+                        }
                       }}
                       className={`w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-[12.5px] font-medium transition-all ${
                         active
@@ -746,8 +827,14 @@ export default function Dashboard() {
                       <Icon size={15} className={active ? 'text-emerald-400' : 'text-slate-400'} />
                       <span className="truncate">{item.label}</span>
                       {badgeVal > 0 && (
-                        <span className="ml-auto text-[10px] bg-amber-500/20 text-amber-300 border border-amber-500/30 font-bold px-1.5 py-0.5 rounded-md">
-                          {badgeVal}
+                        <span
+                          className={`ml-auto text-[10px] font-bold px-1.5 py-0.5 rounded-md border ${
+                            item.badgeKey === 'liveCampaigns'
+                              ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
+                              : 'bg-amber-500/20 text-amber-300 border-amber-500/30'
+                          }`}
+                        >
+                          {item.badgeKey === 'liveCampaigns' ? `${badgeVal} live` : badgeVal}
                         </span>
                       )}
                       {item.isNew && (
@@ -850,11 +937,8 @@ export default function Dashboard() {
 
       {/* ── Main Content Area ── */}
       <div className="flex-1 flex flex-col h-full overflow-hidden">
-        {/* Topbar */}
-        <header
-          className="relative h-16 flex items-center justify-between px-4 md:px-6 gap-3 border-b border-white/[0.08] shrink-0 bg-[#080c17]/90 backdrop-blur-xl"
-          style={{ zIndex: 100 }}
-        >
+        {/* Topbar (z-30 so fixed z-50 Admin modals/drawers ALWAYS render cleanly above it) */}
+        <header className="relative z-30 h-16 flex items-center justify-between px-4 md:px-6 gap-3 border-b border-white/[0.08] shrink-0 bg-[#080c17]/90 backdrop-blur-xl">
           <div className="flex items-center gap-3 min-w-0">
             <button
               onClick={() => setSidebarOpen(true)}
@@ -921,7 +1005,7 @@ export default function Dashboard() {
             </button>
 
             {/* Avatar dropdown */}
-            <div className="relative" style={{ zIndex: 101 }}>
+            <div className="relative z-40">
               <button
                 onClick={() => setShowDropdown((d) => !d)}
                 onBlur={() => setTimeout(() => setShowDropdown(false), 200)}
@@ -944,10 +1028,7 @@ export default function Dashboard() {
 
               {/* Dropdown menu */}
               {showDropdown && (
-                <div
-                  className="absolute right-0 top-full mt-2 w-52 bg-[#0f1628] border border-white/15 rounded-2xl shadow-2xl overflow-hidden py-1"
-                  style={{ zIndex: 102 }}
-                >
+                <div className="absolute right-0 top-full mt-2 w-52 bg-[#0f1628] border border-white/15 rounded-2xl shadow-2xl overflow-hidden py-1 z-50">
                   <button
                     onMouseDown={(e) => {
                       e.preventDefault();
@@ -986,10 +1067,7 @@ export default function Dashboard() {
 
         {/* ── OVERVIEW DASHBOARD ── */}
         {tab === 'overview' && (
-          <div
-            className="flex-1 flex flex-col gap-4 p-4 md:p-6 overflow-y-auto touch-scroll relative"
-            style={{ zIndex: 1 }}
-          >
+          <div className="flex-1 flex flex-col gap-4 p-4 md:p-6 overflow-y-auto touch-scroll">
             {/* Welcome Banner */}
             <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 bg-gradient-to-r from-[#0d1527] via-[#0f1c2e] to-[#0d1527] border border-white/10 rounded-2xl p-4 shadow-lg shrink-0">
               <div>
@@ -998,7 +1076,7 @@ export default function Dashboard() {
                     Live Control Center
                   </span>
                   <span className="text-xs text-slate-400">
-                    Cập nhật lúc {new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}
+                    Cập nhật lúc {formatTime(new Date())}
                   </span>
                 </div>
                 <h1 className="text-lg md:text-xl font-extrabold text-white mt-1">
@@ -1092,6 +1170,102 @@ export default function Dashboard() {
                 }
                 onClick={() => setTab('users')}
               />
+            </div>
+
+            {/* Live Marketing Campaigns & Archive Quick Strip on Overview */}
+            <div className="bg-[#0d1322]/95 backdrop-blur-xl border border-emerald-500/25 rounded-2xl p-4 shadow-xl shrink-0 space-y-3">
+              <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h2 className="text-white font-extrabold text-sm flex items-center gap-2">
+                      <Megaphone size={15} className="text-emerald-400 shrink-0" />
+                      <span>Kho Chiến dịch &amp; Quảng cáo đang hiển thị ngoài Trang chủ</span>
+                    </h2>
+                    <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/40 text-[11px] font-bold text-emerald-300">
+                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                      {marketingSummary.active} đang chạy trên Web
+                    </span>
+                    <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-amber-500/10 border border-amber-500/30 text-[11px] font-semibold text-amber-200">
+                      {marketingSummary.draft} bản nháp
+                    </span>
+                    <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-slate-800 border border-slate-700 text-[11px] font-semibold text-slate-300">
+                      {marketingSummary.archived} đã lưu trữ
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-slate-400 mt-0.5">
+                    Đối soát trực tiếp với các Banner &amp; Popup khách hàng đang thấy ngoài Website — bấm vào từng thẻ để xem lịch sử, chỉnh sửa hoặc tắt ngay.
+                  </p>
+                </div>
+
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    onClick={() => openMarketingTab('list')}
+                    className="px-3.5 py-2 rounded-xl bg-white/[0.05] hover:bg-white/[0.1] border border-white/10 text-xs font-bold text-slate-100 transition-all cursor-pointer"
+                  >
+                    🗂️ Mở Kho lưu trữ ({marketingSummary.total}) →
+                  </button>
+                  <button
+                    onClick={() => openMarketingTab('wizard')}
+                    className="px-3.5 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold text-xs shadow-lg shadow-emerald-500/20 transition-all cursor-pointer"
+                  >
+                    + Tạo chiến dịch mới
+                  </button>
+                </div>
+              </div>
+
+              {liveCampaigns.length === 0 ? (
+                <div className="rounded-xl bg-slate-900/70 border border-dashed border-slate-700/80 px-4 py-3 text-xs text-slate-400 flex flex-wrap items-center justify-between gap-2">
+                  <span>Hiện chưa có chiến dịch khuyến mãi / giải đấu nào đang hiển thị ngoài Trang chủ.</span>
+                  <button
+                    onClick={() => openMarketingTab('wizard')}
+                    className="text-emerald-300 hover:text-emerald-200 font-bold underline cursor-pointer"
+                  >
+                    Tạo chiến dịch đầu tiên trong 3 bước →
+                  </button>
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-2.5">
+                  {liveCampaigns.slice(0, 3).map((camp) => (
+                    <div
+                      key={camp.key}
+                      onClick={() => openMarketingTab('list')}
+                      className="group rounded-xl bg-[#090d16]/90 hover:bg-slate-900/90 border border-slate-800 hover:border-emerald-500/45 p-2.5 flex items-center gap-3 transition-all cursor-pointer"
+                    >
+                      <div className="w-12 h-14 rounded-lg overflow-hidden border border-slate-700/80 bg-slate-900 shrink-0 flex items-center justify-center">
+                        {camp.posterUrl ? (
+                          <img
+                            src={camp.posterUrl}
+                            alt=""
+                            className="w-full h-full object-cover group-hover:scale-105 transition-transform"
+                          />
+                        ) : (
+                          <Megaphone size={16} className="text-emerald-400" />
+                        )}
+                      </div>
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <div className="flex items-center gap-1.5">
+                          <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/35 text-[9.5px] font-black text-emerald-300 uppercase">
+                            LIVE
+                          </span>
+                          {camp.voucher && (
+                            <span className="px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-500/35 font-mono text-[10px] font-bold text-amber-300 truncate">
+                              {camp.voucher}
+                              {camp.discount > 0 ? ` (-${camp.discount}%)` : ''}
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-xs font-extrabold text-white truncate group-hover:text-emerald-300 transition-colors">
+                          {camp.title}
+                        </div>
+                        <div className="text-[10.5px] text-slate-400 truncate">
+                          {camp.branch} • {camp.sport}
+                          {camp.endAt ? ` • Hết hạn ${formatDateOnly(camp.endAt)}` : ''}
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
 
             {/* Main 3-Column Grid */}
@@ -1398,7 +1572,7 @@ export default function Dashboard() {
                                 <div className="text-slate-400 text-[11px] truncate">
                                   👤 {bk.username || `Khách hàng #${bk.user_id || 1}`}
                                 </div>
-                                <div className="text-slate-500 text-[10px] mt-0.5">{fmtTime(bk.booking_date)}</div>
+                                <div className="text-slate-500 text-[10px] mt-0.5">{formatBookingDateTime(bk.booking_date, bk.start_time)}</div>
                               </div>
                             </div>
 
@@ -1458,9 +1632,15 @@ export default function Dashboard() {
           </div>
         )}
 
-        {/* ── MANAGEMENT TABS ── */}
+        {/* ── MANAGEMENT TABS (no isolated z-index stacking context so child modals/drawers float above Topbar & Sidebar) ── */}
         {tab !== 'overview' && (
-          <div className="flex-1 min-h-0 p-3 md:p-5 flex flex-col overflow-hidden relative" style={{ zIndex: 1 }}>
+          <div
+            className={
+              tab === 'dynamic-pricing' || tab === 'marketing'
+                ? 'flex-1 min-h-0 overflow-y-auto overflow-x-hidden px-3 py-3 md:px-5 md:py-3.5'
+                : 'flex-1 min-h-0 p-3 md:p-5 flex flex-col overflow-hidden'
+            }
+          >
             {tab === 'users' && <TabUsers users={users} setUsers={setUsers} bookings={bookings} />}
             {tab === 'branches' && (
               <TabBranches branches={branches} setBranches={setBranches} fields={fields} bookings={bookings} />
@@ -1474,7 +1654,14 @@ export default function Dashboard() {
             {tab === 'staff' && <TabStaff staffList={staffList} setStaffList={setStaffList} branches={branches} />}
             {tab === 'promotions' && <TabPromotions />}
             {tab === 'matchmaking' && <TabMatchmakingAdmin fields={fields} branches={branches} />}
-            {tab === 'marketing' && <TabMarketing branches={branches} fields={fields} />}
+            {tab === 'marketing' && (
+              <TabMarketing
+                branches={branches}
+                fields={fields}
+                initialViewMode={marketingOpenCfg.viewMode}
+                openTrigger={marketingOpenCfg.trigger}
+              />
+            )}
             {tab === 'facility-alerts' && <TabFacilityAlerts fields={fields} branches={branches} />}
             {tab === 'dynamic-pricing' && (
               <TabDynamicPricing branches={branches} fields={fields} bookings={bookings} />

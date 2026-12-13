@@ -1,9 +1,24 @@
+import * as dotenv from 'dotenv';
+import * as path from 'path';
+import * as fs from 'fs';
+import * as express from 'express';
+
+// Nạp cấu hình .env từ thư mục gốc dự án và thư mục api-gateway trước khi import routes
+const rootEnvPath = path.resolve(__dirname, '../../.env');
+if (fs.existsSync(rootEnvPath)) {
+  dotenv.config({ path: rootEnvPath });
+}
+const localEnvPath = path.resolve(__dirname, '../.env');
+if (fs.existsSync(localEnvPath)) {
+  dotenv.config({ path: localEnvPath, override: true });
+} else {
+  dotenv.config();
+}
+
 import { NestFactory } from '@nestjs/core';
 import { AppModule } from './app.module';
 import { setupSwagger } from './swagger/swagger.config';
-import { gatewayProxyDispatcher, bookingProxy } from './routes/gateway.proxy';
-import * as dotenv from 'dotenv';
-dotenv.config();
+import { gatewayProxyDispatcher, socketIoProxy } from './routes/gateway.proxy';
 
 async function bootstrap() {
   // Xử lý lỗi toàn cục bảo vệ API Gateway không bị crash khi microservice target hoặc socket ngắt đột ngột
@@ -14,13 +29,31 @@ async function bootstrap() {
     console.warn('[SPORTY API GATEWAY] Unhandled Rejection:', reason?.message || reason);
   });
 
-  const app = await NestFactory.create(AppModule);
+  // Tắt bodyParser mặc định của NestJS để tránh Express json() 100KB chặn hoặc làm hỏng stream multipart/form-data
+  const app = await NestFactory.create(AppModule, { bodyParser: false });
 
   // Cho phép CORS cho frontend (Vite chạy localhost:5173 / localhost:3000)
   app.enableCors({
     origin: '*',
     methods: 'GET,HEAD,PUT,PATCH,POST,DELETE,OPTIONS',
     credentials: true,
+  });
+
+  // Body-parser có chọn lọc: bỏ qua hoàn toàn luồng multipart/form-data (upload ảnh nhị phân)
+  // để stream thẳng qua http-proxy-middleware sang microservice mà không bị HTTP 413 hay đứt stream
+  const jsonBodyParser = express.json({ limit: '10mb' });
+  const urlencodedBodyParser = express.urlencoded({ extended: true, limit: '10mb' });
+  app.use((req: express.Request, res: express.Response, next: express.NextFunction) => {
+    const contentType = String(req.headers['content-type'] || '').toLowerCase();
+    if (contentType.includes('multipart/form-data')) {
+      return next();
+    }
+    return jsonBodyParser(req, res, (jsonErr) => {
+      if (jsonErr) {
+        return next(jsonErr);
+      }
+      return urlencodedBodyParser(req, res, next);
+    });
   });
 
   // Tích hợp Swagger / OpenAPI tập trung
@@ -40,11 +73,11 @@ async function bootstrap() {
     });
     try {
       if (req.url && req.url.startsWith('/socket.io')) {
-        (bookingProxy as any).upgrade(req, socket, head);
+        (socketIoProxy as any).upgrade(req, socket, head);
       } else {
         socket.destroy();
       }
-    } catch (e) {
+    } catch {
       socket.destroy();
     }
   });

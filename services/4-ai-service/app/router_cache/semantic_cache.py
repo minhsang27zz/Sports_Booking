@@ -27,6 +27,14 @@ CACHE_DB_PATH = DATA_DIR / "semantic_cache.db"
 CACHE_SIMILARITY_THRESHOLD = 0.92
 DEFAULT_TTL_HOURS = 24
 
+# Tuyệt đối KHÔNG cache các câu hỏi về giá sân theo giờ/ngày hoặc lịch trống Live
+LIVE_PRICE_BYPASS_PATTERNS = [
+    r"\b(giá sân|giá thuê sân|tiền sân|giá lúc|giá khung giờ|giá giờ vàng|giá giờ cao điểm|giá giờ thấp điểm|giá ưu đãi|giá động|giá hôm nay|giá ngày mai|giá cuối tuần)\b",
+    r"\bgiá\s+\d{1,2}\s*(?:h|:|giờ)\b",
+    r"\b(còn trống|lịch trống|còn sân|sân trống)\b",
+]
+AUX_FAQ_EXCLUSION_PATTERN = r"\b(thuê giày|thuê vợt|mua cầu|áo bib|bảng giá phụ trợ|nước uống|quấn cán|phí gửi|gửi xe|thuê trọng tài)\b"
+
 
 class SemanticCache:
     _instance: Optional["SemanticCache"] = None
@@ -56,7 +64,26 @@ class SemanticCache:
         self._memory_index: List[Dict[str, Any]] = []
         self._query_embedding_cache: Dict[str, np.ndarray] = {}
         self._load_memory_index()
+        # Tự động dọn dẹp mọi bản ghi cũ liên quan giá sân Live (nếu còn sót trong SQLite)
+        self.invalidate_pricing_cache()
         logger.info(f"SemanticCache initialized at {self.db_path} with {len(self._memory_index)} items in memory.")
+
+    @staticmethod
+    def is_live_price_query(query: str) -> bool:
+        """Kiểm tra câu hỏi về giá sân trực tiếp / khung giờ / lịch trống (KHÔNG ĐƯỢC CACHE)."""
+        if not query:
+            return False
+        low = query.lower().strip()
+        if re.search(AUX_FAQ_EXCLUSION_PATTERN, low) and not re.search(r"\b(giá sân|tiền sân|\d{1,2}\s*(?:h|:|giờ)|còn trống)\b", low):
+            return False
+        for pat in LIVE_PRICE_BYPASS_PATTERNS:
+            if re.search(pat, low):
+                return True
+        if re.search(r"\b(bao nhiêu tiền|giá bao nhiêu|nhiêu tiền)\b", low) and re.search(
+            r"\b(sân|bóng đá|cầu lông|tennis|bóng rổ|hôm nay|ngày mai|\d{1,2}\s*(?:h|:|giờ)|giờ vàng|thấp điểm)\b", low
+        ):
+            return True
+        return False
 
     @classmethod
     def get_instance(cls, db_path: Optional[str] = None) -> "SemanticCache":
@@ -141,8 +168,8 @@ class SemanticCache:
         # Update stats
         self.stats["route_distribution"][intent_route] = self.stats["route_distribution"].get(intent_route, 0) + 1
 
-        # Only FAQ_POLICY is eligible for Semantic Caching!
-        if intent_route != "FAQ_POLICY":
+        # Only FAQ_POLICY is eligible for Semantic Caching, and NEVER live court price/availability queries!
+        if intent_route != "FAQ_POLICY" or self.is_live_price_query(query) or self.is_live_price_query(normalized):
             self.stats["bypasses"] += 1
             elapsed_ms = (time.time() - t0) * 1000
             return False, None, 0.0, elapsed_ms
@@ -245,8 +272,10 @@ class SemanticCache:
         Stores a verified FAQ/Policy response into Semantic Cache.
         Bypasses any error responses, clarification questions, or booking actions.
         """
-        # Safety checks: do not cache booking actions, errors, or clarifications
+        # Safety checks: do not cache booking actions, live price queries, errors, or clarifications
         if intent_route != "FAQ_POLICY":
+            return False
+        if self.is_live_price_query(query):
             return False
         if response_payload.get("need_clarification"):
             return False
@@ -323,6 +352,35 @@ class SemanticCache:
         except Exception as e:
             logger.error(f"Failed to store semantic cache: {e}")
             return False
+
+    def invalidate_pricing_cache(self) -> int:
+        """
+        Xóa mọi bản ghi cache liên quan giá sân / lịch trống khi Admin duyệt hoặc khôi phục bảng giá AI Live.
+        """
+        count = 0
+        try:
+            with self._get_connection() as conn:
+                rows = conn.execute("SELECT cache_id, raw_query, normalized_query FROM semantic_query_cache").fetchall()
+                to_delete = [
+                    r["cache_id"]
+                    for r in rows
+                    if self.is_live_price_query(r["raw_query"]) or self.is_live_price_query(r["normalized_query"])
+                ]
+                if to_delete:
+                    placeholders = ",".join(["?"] * len(to_delete))
+                    cursor = conn.execute(
+                        f"DELETE FROM semantic_query_cache WHERE cache_id IN ({placeholders})",
+                        to_delete,
+                    )
+                    count = cursor.rowcount
+                    conn.commit()
+            if count > 0:
+                self._load_memory_index()
+                self._query_embedding_cache.clear()
+                logger.info(f"Invalidated {count} live-pricing cache records.")
+        except Exception as e:
+            logger.error(f"Failed to invalidate pricing cache: {e}")
+        return count
 
     def invalidate_faq_cache(self) -> int:
         """

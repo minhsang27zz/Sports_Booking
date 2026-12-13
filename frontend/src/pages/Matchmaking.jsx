@@ -1,5 +1,19 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
+import { useNavigate, useSearchParams, useLocation } from 'react-router-dom';
 import axios from 'axios';
+import DateInput from '../components/DateInput';
+import { formatMatchSchedule, vietnamDateKey } from '../utils/dateTime';
+import { API_BASE_URL } from '../utils/apiConfig';
+import {
+  subscribeMarketingUpdates,
+  subscribeTournamentUpdates,
+  formatVND,
+} from '../utils/pricingSocket';
+import { recordBannerClick } from '../utils/attributionTracker';
+import { resolveBannerVariant } from '../utils/abVariantResolver';
+import { trackBannerClick } from '../utils/analyticsClient';
+import { useBannerImpression } from '../hooks/useBannerImpression';
+import { buildReferralShareUrl, getCurrentUserReferralCode } from '../utils/referralTracker';
 import {
   Users,
   Trophy,
@@ -17,8 +31,184 @@ import {
   Phone,
   Flame,
   Info,
-  X
+  X,
+  CalendarClock,
+  Award,
+  Coins,
+  Calendar,
+  Megaphone,
+  ExternalLink,
+  ZoomIn,
+  Gift,
 } from 'lucide-react';
+
+const stripDiacritics = (input) =>
+  String(input || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/g, 'd')
+    .replace(/Đ/g, 'D')
+    .toLowerCase()
+    .trim();
+
+const normalizeSportKey = (raw) => {
+  const s = stripDiacritics(raw);
+  if (!s) return '';
+  if (s === 'all' || s === 'tat ca' || s.includes('tat ca')) return 'all';
+  if (s.includes('bong da') || s.includes('football') || s.includes('soccer') || s.includes('futsal')) {
+    return 'football';
+  }
+  if (s.includes('cau long') || s.includes('badminton')) return 'badminton';
+  if (s.includes('tennis') || s.includes('quan vot')) return 'tennis';
+  if (s.includes('bong ro') || s.includes('basketball')) return 'basketball';
+  return s;
+};
+
+const mapSportQueryToTab = (raw) => {
+  const key = normalizeSportKey(raw);
+  if (key === 'football') return 'Bóng đá';
+  if (key === 'badminton') return 'Cầu lông';
+  if (key === 'basketball') return 'Bóng rổ';
+  if (key === 'tennis') return 'Tennis';
+  return 'All';
+};
+
+const parseBannerMs = (raw) => {
+  if (!raw) return null;
+  if (raw instanceof Date) return Number.isNaN(raw.getTime()) ? null : raw.getTime();
+  const str = String(raw).trim();
+  if (!str) return null;
+  const ms = new Date(str).getTime();
+  return Number.isNaN(ms) ? null : ms;
+};
+
+const formatBannerCountdown = (msRemaining) => {
+  const totalSec = Math.max(0, Math.floor(msRemaining / 1000));
+  const days = Math.floor(totalSec / 86400);
+  const hours = Math.floor((totalSec % 86400) / 3600);
+  const minutes = Math.floor((totalSec % 3600) / 60);
+  const seconds = totalSec % 60;
+  const hhmmss = `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
+  return days > 0 ? `${days}d ${hhmmss}` : hhmmss;
+};
+
+const resolveBannerMediaUrl = (raw) => {
+  if (!raw) return null;
+  const trimmed = String(raw).trim();
+  if (!trimmed) return null;
+  if (/^https?:\/\//i.test(trimmed)) return trimmed;
+  const clean = trimmed.startsWith('/') ? trimmed : `/${trimmed}`;
+  return `${API_BASE_URL}${clean}`;
+};
+
+const MatchmakingImpressionCard = ({ campaignCode, placement, variant, className, children }) => {
+  const ref = useBannerImpression({
+    campaignCode,
+    placement,
+    variant,
+    enabled: Boolean(campaignCode),
+  });
+  return (
+    <div ref={ref} className={className}>
+      {children}
+    </div>
+  );
+};
+
+const parseBannerEventMeta = (banner) => {
+  const raw =
+    banner?.eventMetadata ??
+    banner?.event_metadata ??
+    banner?.eventMetadataJson ??
+    banner?.event_metadata_json;
+  if (!raw) return null;
+  let obj = raw;
+  if (typeof raw === 'string') {
+    const trimmed = raw.trim();
+    if (!trimmed) return null;
+    try {
+      obj = JSON.parse(trimmed);
+    } catch {
+      return null;
+    }
+  }
+  if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return null;
+  const prizePool = String(obj.prize_pool ?? obj.prizePool ?? '').trim();
+  const entryFee = String(obj.entry_fee ?? obj.entryFee ?? '').trim();
+  const rawTeams = obj.max_teams ?? obj.maxTeams;
+  const maxTeams =
+    rawTeams !== null && rawTeams !== undefined && String(rawTeams).trim() !== ''
+      ? String(rawTeams).trim()
+      : '';
+  const registrationDeadline = String(obj.registration_deadline ?? obj.registrationDeadline ?? '').trim();
+  const sponsors = String(obj.sponsors ?? '').trim();
+  if (!prizePool && !entryFee && !maxTeams && !registrationDeadline && !sponsors) return null;
+  return { prizePool, entryFee, maxTeams, registrationDeadline, sponsors };
+};
+
+const normalizeBannerListField = (raw) => {
+  if (!raw) return [];
+  if (Array.isArray(raw)) return raw.map((x) => String(x).trim()).filter(Boolean);
+  const str = String(raw).trim();
+  if (!str) return [];
+  if (str.startsWith('[')) {
+    try {
+      const parsed = JSON.parse(str);
+      if (Array.isArray(parsed)) return parsed.map((x) => String(x).trim()).filter(Boolean);
+    } catch {
+      // fallback split
+    }
+  }
+  return str
+    .split(/[,;|]/)
+    .map((x) => x.trim())
+    .filter(Boolean);
+};
+
+const isMatchmakingBannerVisible = (banner, nowMs) => {
+  if (!banner) return false;
+  const lifecycle = String(banner.lifecycleStatus || banner.lifecycle_status || '').trim().toUpperCase();
+  if (['EXPIRED', 'REVOKED', 'DRAFT', 'ARCHIVED'].includes(lifecycle)) return false;
+
+  const endMs = parseBannerMs(banner.endAt || banner.end_at);
+  if (endMs !== null && endMs <= nowMs) return false;
+
+  const startMs = parseBannerMs(banner.startAt || banner.start_at);
+  const teaserMs = parseBannerMs(banner.teaserStartAt || banner.teaser_start_at);
+  const displayStatus = String(banner.displayStatus || banner.display_status || '').trim().toUpperCase();
+  const displayMode = String(banner.displayMode || banner.display_mode || '').trim().toUpperCase();
+
+  if (startMs !== null && startMs > nowMs) {
+    const isTeaser =
+      displayStatus === 'UPCOMING_TEASER' ||
+      displayMode === 'UPCOMING_TEASER' ||
+      (lifecycle === 'SCHEDULED' && teaserMs !== null);
+    if (!isTeaser) return false;
+    if (teaserMs !== null && teaserMs > nowMs) return false;
+  }
+
+  const usageLimit = Number(banner.usageLimit ?? banner.usage_limit ?? 0);
+  const rem = banner.remainingCount ?? banner.remaining_count ?? null;
+  if (usageLimit > 0 && rem !== null && Number(rem) <= 0) return false;
+
+  return true;
+};
+
+const resolveBannerStatus = (banner, nowMs) => {
+  const startMs = parseBannerMs(banner?.startAt || banner?.start_at);
+  const endMs = parseBannerMs(banner?.endAt || banner?.end_at);
+  const serverStatus = String(banner?.displayStatus || banner?.display_status || '').trim().toUpperCase();
+  const rem = banner?.remainingCount ?? banner?.remaining_count ?? null;
+  if (startMs !== null && nowMs < startMs) return 'UPCOMING_TEASER';
+  if (
+    serverStatus === 'URGENT' ||
+    (endMs !== null && endMs - nowMs <= 24 * 3600 * 1000) ||
+    (rem !== null && Number(rem) > 0 && Number(rem) <= 3)
+  ) {
+    return 'URGENT';
+  }
+  return 'ACTIVE';
+};
 
 const SPORT_CATEGORIES = [
   { id: 'All', label: 'Tất cả môn', icon: '🏆' },
@@ -27,6 +217,7 @@ const SPORT_CATEGORIES = [
   { id: 'Bóng rổ', label: 'Bóng rổ', icon: '🏀' },
   { id: 'Tennis', label: 'Tennis', icon: '🎾' },
 ];
+
 
 const INITIAL_MOCK_MATCHES = [
   {
@@ -139,7 +330,25 @@ const INITIAL_MOCK_MATCHES = [
   }
 ];
 
+const BRANCH_ID_NAME_MAP = {
+  1: 'SPORTY Quận 1',
+  2: 'SPORTY Quận 7',
+  3: 'SPORTY Thủ Đức',
+};
+
+const mapSportToSelectValue = (raw) => {
+  const key = normalizeSportKey(raw);
+  if (key === 'badminton') return 'Cầu lông';
+  if (key === 'basketball') return 'Bóng rổ';
+  if (key === 'tennis') return 'Tennis';
+  return 'Bóng đá';
+};
+
 const Matchmaking = () => {
+  const navigate = useNavigate();
+  const location = useLocation();
+  const [searchParams] = useSearchParams();
+  const autoOpenedRecruitRef = useRef('');
   const [user] = useState(() => {
     try {
       const saved = localStorage.getItem('user');
@@ -152,11 +361,21 @@ const Matchmaking = () => {
   const [loading, setLoading] = useState(true);
   // Chế độ xem: 'team_vs_team' (Cáp kèo 2 đội 1 sân) | 'solo_recruit' (Chơi đơn / Tuyển người đá chung) | 'all'
   const [activeMode, setActiveMode] = useState('team_vs_team');
-  const [filterSport, setFilterSport] = useState('All');
+  const [filterSport, setFilterSport] = useState(() =>
+    mapSportQueryToTab(searchParams.get('sport') || '')
+  );
   const [searchTerm, setSearchTerm] = useState('');
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [modalInitialMode, setModalInitialMode] = useState('team_vs_team');
+  const [modalPrefill, setModalPrefill] = useState(null);
   const [toastMsg, setToastMsg] = useState(null);
+
+  // Contextual Matchmaking Banners (live Tournaments + placement=MATCHMAKING_BANNER)
+  const [liveTournaments, setLiveTournaments] = useState([]);
+  const [matchBanners, setMatchBanners] = useState([]);
+  const [bannerNowMs, setBannerNowMs] = useState(() => Date.now());
+  const [failedBannerThumbs, setFailedBannerThumbs] = useState({});
+  const [lightboxBanner, setLightboxBanner] = useState(null);
 
   // State cho hộp thoại Đại diện Đội B nhận kèo
   const [acceptingMatch, setAcceptingMatch] = useState(null);
@@ -181,9 +400,292 @@ const Matchmaking = () => {
     }
   };
 
+  const fetchMatchmakingBanners = useCallback(async () => {
+    try {
+      // PUBLIC endpoints — NO Authorization header
+      const [bannersRes, tournamentsRes] = await Promise.all([
+        axios
+          .get(`${API_BASE_URL}/api/promotions/active-banners`, {
+            params: { placement: 'MATCHMAKING_BANNER' },
+          })
+          .catch(() => ({ data: { banners: [] } })),
+        axios
+          .get(`${API_BASE_URL}/api/tournaments`)
+          .catch(() => ({ data: { tournaments: [] } })),
+      ]);
+
+      const rawList = Array.isArray(bannersRes.data?.banners)
+        ? bannersRes.data.banners
+        : Array.isArray(bannersRes.data?.data)
+        ? bannersRes.data.data
+        : [];
+      const rawTournaments = Array.isArray(tournamentsRes.data?.tournaments)
+        ? tournamentsRes.data.tournaments
+        : Array.isArray(tournamentsRes.data?.data)
+        ? tournamentsRes.data.data
+        : Array.isArray(tournamentsRes.data)
+        ? tournamentsRes.data
+        : [];
+
+      const tick = Date.now();
+      setMatchBanners(rawList.filter((item) => isMatchmakingBannerVisible(item, tick)));
+      setLiveTournaments(
+        rawTournaments.filter((t) => {
+          const st = String(t.status || '').toUpperCase();
+          return st === 'REGISTRATION_OPEN' || st === 'UPCOMING';
+        })
+      );
+      setBannerNowMs(tick);
+    } catch {
+      // Keep current list on transient network error
+    }
+  }, []);
+
   useEffect(() => {
     fetchMatches();
+    fetchMatchmakingBanners();
+  }, [fetchMatchmakingBanners]);
+
+  // Auto-open CreateMatchModal prefilled when arriving from TournamentDetail ("Tìm thêm đồng đội cho giải này")
+  const openRecruitForTournament = useCallback((info) => {
+    if (!info) return;
+    const sportSelect = mapSportToSelectValue(info.sport_type || info.sportType || 'Bóng đá');
+    const branchId = info.branch_id ?? info.branchId ?? null;
+    const branchName =
+      info.branch_name ||
+      info.branchName ||
+      (branchId && BRANCH_ID_NAME_MAP[Number(branchId)]) ||
+      'SPORTY Quận 1';
+    const titleStr = String(info.title || info.slug || 'Giải đấu SPORTY').trim();
+
+    setFilterSport(mapSportQueryToTab(sportSelect));
+    setActiveMode('solo_recruit');
+    setModalInitialMode('solo_recruit');
+    setModalPrefill({
+      title: `[Tuyển quân ${titleStr}] Tìm đồng đội cùng thi đấu`,
+      sport_type: sportSelect,
+      branch_name: branchName,
+      required_players: Math.max(2, Number(info.team_size ?? info.teamSize ?? 5)),
+      description: `Đội mình chuẩn bị đăng ký giải "${titleStr}" tại ${branchName}. Cần tuyển thêm anh em đam mê vào đội hình cùng tham gia thi đấu!`,
+    });
+    setIsModalOpen(true);
   }, []);
+
+  useEffect(() => {
+    const stateInfo = location.state?.recruitTournament || null;
+    const querySlug = (searchParams.get('recruitTournament') || '').trim();
+    const queryTitle = (searchParams.get('title') || '').trim();
+    const querySport = (searchParams.get('sport') || '').trim();
+    const queryBranch = (searchParams.get('branch') || '').trim();
+
+    const sig = stateInfo
+      ? `state:${stateInfo.slug || stateInfo.title}`
+      : querySlug
+      ? `query:${querySlug}:${queryTitle}`
+      : '';
+    if (!sig || autoOpenedRecruitRef.current === sig) return;
+    autoOpenedRecruitRef.current = sig;
+
+    if (stateInfo) {
+      openRecruitForTournament(stateInfo);
+    } else if (querySlug) {
+      openRecruitForTournament({
+        slug: querySlug,
+        title: queryTitle || querySlug,
+        sport_type: querySport || 'Bóng đá',
+        branch_name: queryBranch || 'SPORTY Quận 1',
+      });
+    }
+  }, [location.state, searchParams, openRecruitForTournament]);
+
+  // Real-time Socket.io updates for MATCHMAKING_BANNER & Live Tournaments
+  useEffect(() => {
+    const unsubscribe = subscribeMarketingUpdates((evt) => {
+      const eventName = String(evt?.eventName || '');
+      const lifecycle = String(evt?.lifecycleStatus || evt?.lifecycle_status || '').toUpperCase();
+      const action = String(evt?.action || '').toLowerCase();
+
+      if (
+        eventName === 'marketing:campaign_expired' ||
+        lifecycle === 'EXPIRED' ||
+        lifecycle === 'REVOKED' ||
+        action === 'expire' ||
+        action === 'revoke'
+      ) {
+        const targetCampaign = evt?.campaignCode || evt?.campaign_code || null;
+        const targetVoucher = evt?.voucherCode || evt?.voucher_code || null;
+        const targetId = evt?.promotionId ?? evt?.promotion_id ?? null;
+
+        setMatchBanners((prev) =>
+          prev.filter((b) => {
+            if (targetId && Number(b.promotionId ?? b.id) === Number(targetId)) return false;
+            if (targetCampaign && (b.campaignCode || b.campaign_code) === targetCampaign) return false;
+            if (
+              targetVoucher &&
+              String(b.voucherCode || b.voucher_code || '').toUpperCase() ===
+                String(targetVoucher).toUpperCase()
+            ) {
+              return false;
+            }
+            return true;
+          })
+        );
+      }
+
+      if (eventName === 'marketing:campaign_updated' || eventName === 'marketing:campaign_activated') {
+        setFailedBannerThumbs({});
+      }
+
+      fetchMatchmakingBanners();
+    });
+
+    const unsubTournament = subscribeTournamentUpdates(() => {
+      fetchMatchmakingBanners();
+    });
+
+    return () => {
+      if (typeof unsubscribe === 'function') unsubscribe();
+      if (typeof unsubTournament === 'function') unsubTournament();
+    };
+  }, [fetchMatchmakingBanners]);
+
+  // Live 1-second timer for countdown & instant auto-expiry removal without F5
+  useEffect(() => {
+    if (matchBanners.length === 0 && liveTournaments.length === 0) return;
+    const timer = setInterval(() => {
+      const tick = Date.now();
+      setBannerNowMs(tick);
+      let hadExpired = false;
+      setMatchBanners((prev) => {
+        const alive = prev.filter((item) => {
+          const endMs = parseBannerMs(item.endAt || item.end_at);
+          if (endMs !== null && endMs <= tick) {
+            hadExpired = true;
+            return false;
+          }
+          return true;
+        });
+        return alive.length !== prev.length ? alive : prev;
+      });
+      if (hadExpired) {
+        fetchMatchmakingBanners();
+      }
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [matchBanners.length, liveTournaments.length, fetchMatchmakingBanners]);
+
+  // Đóng Lightbox banner khi bấm Escape
+  useEffect(() => {
+    if (!lightboxBanner) return;
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') setLightboxBanner(null);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [lightboxBanner]);
+
+  // Lọc giải đấu sống khớp với tab filterSport hiện tại (ưu tiên REGISTRATION_OPEN lên đầu)
+  const contextualTournaments = useMemo(() => {
+    const selectedSportKey = filterSport === 'All' ? '' : normalizeSportKey(filterSport);
+    const filtered = liveTournaments.filter((t) => {
+      const st = String(t.status || '').toUpperCase();
+      if (st !== 'REGISTRATION_OPEN' && st !== 'UPCOMING') return false;
+      if (!selectedSportKey) return true;
+      const tSportKey = normalizeSportKey(t.sport_type || t.sportType || '');
+      return !tSportKey || tSportKey === 'all' || tSportKey === selectedSportKey;
+    });
+    return [...filtered].sort((a, b) => {
+      const aOpen = String(a.status || '').toUpperCase() === 'REGISTRATION_OPEN' ? 1 : 0;
+      const bOpen = String(b.status || '').toUpperCase() === 'REGISTRATION_OPEN' ? 1 : 0;
+      if (aOpen !== bOpen) return bOpen - aOpen;
+      const aDead = parseBannerMs(a.registration_deadline) ?? Number.MAX_SAFE_INTEGER;
+      const bDead = parseBannerMs(b.registration_deadline) ?? Number.MAX_SAFE_INTEGER;
+      return aDead - bDead;
+    });
+  }, [liveTournaments, filterSport]);
+
+  // Lọc banner ngữ cảnh tự động theo tab filterSport hiện tại (tránh lặp các giải đấu đã hiển thị)
+  const contextualBanners = useMemo(() => {
+    const shownCampaignCodes = new Set(
+      contextualTournaments
+        .map((t) => String(t.linked_campaign_code || t.linkedCampaignCode || '').trim())
+        .filter(Boolean)
+    );
+    const selectedSportKey = filterSport === 'All' ? '' : normalizeSportKey(filterSport);
+    const filtered = matchBanners.filter((b) => {
+      if (!isMatchmakingBannerVisible(b, bannerNowMs)) return false;
+      const bCode = String(b.campaignCode || b.campaign_code || '').trim();
+      if (bCode && shownCampaignCodes.has(bCode)) return false;
+      if (!selectedSportKey) return true;
+      const sports = normalizeBannerListField(b.sportTypes ?? b.sport_types);
+      if (sports.length === 0) return true;
+      const sportKeys = sports.map((s) => normalizeSportKey(s));
+      return sportKeys.includes('all') || sportKeys.includes(selectedSportKey);
+    });
+
+    return [...filtered].sort((a, b) => {
+      const priDiff = Number(b.priority ?? 50) - Number(a.priority ?? 50);
+      if (priDiff !== 0) return priDiff;
+      const endA = parseBannerMs(a.endAt || a.end_at) ?? Number.MAX_SAFE_INTEGER;
+      const endB = parseBannerMs(b.endAt || b.end_at) ?? Number.MAX_SAFE_INTEGER;
+      return endA - endB;
+    });
+  }, [matchBanners, contextualTournaments, bannerNowMs, filterSport]);
+
+  const handleBannerCtaClick = (rawBanner) => {
+    const banner = rawBanner?.variantKey ? rawBanner : resolveBannerVariant(rawBanner);
+    const campaignType = String(banner.campaignType || banner.campaign_type || 'PROMOTION')
+      .trim()
+      .toUpperCase();
+    const isPromotion = campaignType === 'PROMOTION';
+    const campaignCode = String(banner.campaignCode || banner.campaign_code || '').trim();
+    const variantKey = banner.variantKey || 'SINGLE';
+    const voucherCode = String(banner.voucherCode || banner.voucher_code || banner.code || '')
+      .trim()
+      .toUpperCase();
+    const discountPct = Number(banner.discountPercent ?? banner.discount_percent ?? 0);
+
+    recordBannerClick({
+      campaign_code: campaignCode,
+      placement: 'MATCHMAKING_BANNER',
+      variant: variantKey,
+      utm_source: 'matchmaking_banner',
+      voucher: isPromotion || discountPct > 0 ? voucherCode : '',
+    });
+    trackBannerClick({
+      campaign_code: campaignCode,
+      placement: 'MATCHMAKING_BANNER',
+      variant: variantKey,
+    });
+
+    const rawCtaUrl = String(banner.ctaUrl || banner.cta_url || '').trim();
+    if (rawCtaUrl) {
+      if (/^https?:\/\//i.test(rawCtaUrl)) {
+        window.open(rawCtaUrl, '_blank', 'noopener,noreferrer');
+        return;
+      }
+      if (rawCtaUrl.startsWith('/')) {
+        navigate(rawCtaUrl);
+        return;
+      }
+    }
+
+    if (isPromotion || (discountPct > 0 && voucherCode)) {
+      const params = new URLSearchParams();
+      if (voucherCode) params.set('voucher', voucherCode);
+      if (campaignCode) params.set('campaign', campaignCode);
+      const branchId = banner.branchId ?? banner.branch_id ?? '';
+      if (branchId !== '' && branchId !== null && branchId !== undefined) {
+        params.set('branchId', String(branchId));
+      }
+      if (filterSport !== 'All') params.set('sport', filterSport);
+      params.set('utm_source', 'matchmaking_banner');
+      navigate(`/fields?${params.toString()}`);
+      return;
+    }
+
+    setLightboxBanner(banner);
+  };
 
   // Mở hộp thoại xác nhận Đại diện Đội B nhận kèo (Chế độ 1: Đội vs Đội)
   const openAcceptTeamModal = (match) => {
@@ -311,7 +813,7 @@ const Matchmaking = () => {
   }, [matches, activeMode, filterSport, searchTerm]);
 
   return (
-    <div className="min-h-screen bg-transparent text-white py-8 px-4 sm:px-6 lg:px-8 relative">
+    <div className="min-h-screen bg-transparent text-white pt-28 pb-12 px-4 sm:px-6 lg:px-8 relative">
       {/* Toast thông báo nổi */}
       {toastMsg && (
         <div className="fixed top-20 right-6 z-50 max-w-md bg-slate-900/95 border border-emerald-500/60 text-white px-5 py-4 rounded-2xl shadow-2xl backdrop-blur-xl flex items-start gap-3 animate-bounce">
@@ -326,41 +828,67 @@ const Matchmaking = () => {
           <div className="absolute -right-16 -top-16 w-80 h-80 bg-emerald-500/15 rounded-full blur-3xl pointer-events-none" />
           <div className="absolute -left-16 -bottom-16 w-80 h-80 bg-cyan-500/10 rounded-full blur-3xl pointer-events-none" />
 
-          <div className="relative z-10 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
-            <div className="space-y-3 max-w-3xl">
+          <div className="relative z-10 flex flex-col gap-5">
+            <div className="space-y-3 max-w-4xl">
               <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-xs font-bold uppercase tracking-wider">
-                <Sparkles className="w-3.5 h-3.5" /> Sàn Cáp Kèo Đối Đầu & Ghép Hội Đá Chung Chuẩn Thực Tế
+                <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                <span>Sàn Cáp Kèo Đối Đầu &amp; Ghép Hội Đá Chung Chuẩn Thực Tế</span>
               </div>
-              <h1 className="text-3xl sm:text-4xl font-black tracking-tight text-white">
-                Đấu Trường <span className="text-emerald-400">Cáp Kèo 2 Đội</span> &{' '}
+              <h1 className="text-[28px] sm:text-[36px] font-extrabold sporty-vi-heading text-white m-0">
+                Đấu Trường <span className="text-emerald-400">Cáp Kèo 2 Đội</span> &amp;{' '}
                 <span className="text-cyan-400">Ghép Lẻ Đá Chung</span>
               </h1>
-              <p className="text-slate-300 text-sm sm:text-base leading-relaxed">
-                Tách biệt rõ ràng 2 nhu cầu thực tế: <strong className="text-emerald-300">⚔️ Cáp Kèo Đối Thủ (1 Sân 2 Đội)</strong> — Đại diện Đội A tạo kèo, chỉ cần 1 đại diện Đội B bấm nhận là chốt trận; và{' '}
+              <p className="text-slate-300 text-sm sm:text-base leading-relaxed m-0 max-w-3xl">
+                Tách biệt rõ ràng 2 nhu cầu thực tế:{' '}
+                <strong className="text-emerald-300">⚔️ Cáp Kèo Đối Thủ (1 Sân 2 Đội)</strong> — Đại diện Đội A tạo kèo, chỉ cần 1 đại diện Đội B bấm nhận là chốt trận; và{' '}
                 <strong className="text-cyan-300">🤝 Tuyển Người Đá Chung</strong> — Dành riêng cho cá nhân đi lẻ 1 mình muốn tìm hội đá chung!
               </p>
             </div>
 
-            <div className="flex flex-col sm:flex-row gap-3 shrink-0">
+            <div className="flex flex-wrap items-center gap-3 pt-1">
               <button
+                type="button"
                 onClick={() => {
+                  setModalPrefill(null);
                   setModalInitialMode('team_vs_team');
                   setIsModalOpen(true);
                 }}
-                className="flex items-center justify-center gap-2 bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 text-slate-950 font-extrabold px-5 py-3.5 rounded-2xl shadow-lg shadow-emerald-500/25 transition-all cursor-pointer"
+                className="inline-flex items-center justify-center gap-2 bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 text-slate-950 font-extrabold text-sm px-5 py-3 rounded-2xl shadow-lg shadow-emerald-500/25 transition-all cursor-pointer whitespace-nowrap"
               >
-                <Swords className="w-5 h-5" />
+                <Swords className="w-4 h-4 shrink-0" />
                 <span>+ Tạo Kèo Đối Đầu (2 Đội)</span>
               </button>
               <button
+                type="button"
                 onClick={() => {
+                  setModalPrefill(null);
                   setModalInitialMode('solo_recruit');
                   setIsModalOpen(true);
                 }}
-                className="flex items-center justify-center gap-2 bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-400/40 text-cyan-200 font-bold px-5 py-3.5 rounded-2xl transition-all cursor-pointer"
+                className="inline-flex items-center justify-center gap-2 bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-400/40 text-cyan-200 font-bold text-sm px-5 py-3 rounded-2xl transition-all cursor-pointer whitespace-nowrap"
               >
-                <UserPlus className="w-5 h-5 text-cyan-300" />
+                <UserPlus className="w-4 h-4 text-cyan-300 shrink-0" />
                 <span>+ Tuyển Người Đá Chung</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const refUrl = buildReferralShareUrl('/matchmaking');
+                  const myCode = getCurrentUserReferralCode();
+                  if (navigator?.clipboard?.writeText) {
+                    navigator.clipboard.writeText(refUrl).catch(() => {});
+                  }
+                  showToast(
+                    myCode
+                      ? `🤝 Đã sao chép link mời đồng đội kèm mã giới thiệu ${myCode}! Cả 2 cùng nhận thưởng sau đơn đầu tiên.`
+                      : '🤝 Đã sao chép link chia sẻ Sàn Ghép Đội SPORTY! Đăng nhập để đính kèm mã giới thiệu nhận thưởng đôi.',
+                    'success'
+                  );
+                }}
+                className="inline-flex items-center justify-center gap-2 bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/45 text-amber-200 font-bold text-sm px-4 py-3 rounded-2xl transition-all cursor-pointer whitespace-nowrap"
+              >
+                <Gift className="w-4 h-4 text-amber-300 shrink-0" />
+                <span>Chia sẻ kèm mã giới thiệu</span>
               </button>
             </div>
           </div>
@@ -520,6 +1048,387 @@ const Matchmaking = () => {
           </div>
         )}
 
+        {/* CONTEXTUAL MARKETING & TOURNAMENT BANNER STRIP (Prioritizing Live Tournaments matching filterSport) */}
+        {(contextualTournaments.length > 0 || contextualBanners.length > 0) && (
+          <div className="space-y-3 sporty-mm-banner-strip">
+            {contextualTournaments.slice(0, 2).map((t) => {
+              const tStatus = String(t.status || 'UPCOMING').toUpperCase();
+              const isOpen = tStatus === 'REGISTRATION_OPEN';
+              const sportLabel = t.sport_type || t.sportType || 'Thể thao';
+              const bId = t.branch_id ?? t.branchId ?? null;
+              const branchLabel =
+                t.branch_name || t.branchName || (bId && BRANCH_ID_NAME_MAP[Number(bId)]) || 'Hệ thống SPORTY';
+              const confirmed = Number(t.confirmed_count ?? t.confirmedCount ?? 0);
+              const maxP = Math.max(1, Number(t.max_participants ?? t.maxParticipants ?? 16));
+              const remaining = Math.max(0, Number(t.remaining_slots ?? t.remainingSlots ?? maxP - confirmed));
+              const effectiveFee = Number(t.effective_entry_fee ?? t.effectiveEntryFee ?? t.entry_fee ?? 0);
+              const targetMs = isOpen
+                ? parseBannerMs(t.registration_deadline)
+                : parseBannerMs(t.registration_open_at);
+              const remMs = targetMs !== null ? Math.max(0, targetMs - bannerNowMs) : null;
+              const thumbUrl = resolveBannerMediaUrl(
+                t.banner_wide_url || t.bannerWideUrl || t.poster_vertical_url || t.posterVerticalUrl
+              );
+              const thumbKey = `tour_${t.id}_${thumbUrl || ''}`;
+              const hasThumb = Boolean(thumbUrl && !failedBannerThumbs[thumbKey]);
+              const tourCampaignCode = String(
+                t.linked_campaign_code || t.linkedCampaignCode || t.slug || ''
+              ).trim();
+
+              return (
+                <MatchmakingImpressionCard
+                  key={`tour-${t.id || t.slug}`}
+                  campaignCode={tourCampaignCode}
+                  placement="MATCHMAKING_BANNER"
+                  variant="SINGLE"
+                  className={`rounded-3xl p-3.5 sm:p-4 backdrop-blur-xl border shadow-xl flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-4 transition-all ${
+                    isOpen
+                      ? 'bg-gradient-to-r from-amber-950/75 via-slate-900/90 to-emerald-950/80 border-amber-400/55 shadow-amber-500/15'
+                      : 'bg-gradient-to-r from-slate-900/90 via-slate-950/90 to-cyan-950/80 border-cyan-400/45 shadow-cyan-500/10'
+                  }`}
+                >
+                  <div className="flex items-center gap-3.5 min-w-0 flex-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        recordBannerClick({
+                          campaign_code: tourCampaignCode,
+                          placement: 'MATCHMAKING_BANNER',
+                          variant: 'SINGLE',
+                          utm_source: 'matchmaking_banner',
+                          voucher: '',
+                        });
+                        trackBannerClick({
+                          campaign_code: tourCampaignCode,
+                          placement: 'MATCHMAKING_BANNER',
+                          variant: 'SINGLE',
+                        });
+                        navigate(`/events/${encodeURIComponent(t.slug)}`);
+                      }}
+                      className="relative w-24 sm:w-28 h-20 sm:h-22 rounded-2xl overflow-hidden bg-slate-950 border border-white/15 shrink-0 flex items-center justify-center cursor-pointer group p-0"
+                    >
+                      {hasThumb ? (
+                        <img
+                          src={thumbUrl}
+                          alt={t.title}
+                          onError={() =>
+                            setFailedBannerThumbs((prev) => ({ ...prev, [thumbKey]: true }))
+                          }
+                          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                        />
+                      ) : (
+                        <div className="flex flex-col items-center justify-center p-2">
+                          <Trophy className="w-6 h-6 text-amber-400" />
+                          <span className="text-[10px] font-black mt-1 sporty-mm-txt-amber">
+                            GIẢI ĐẤU
+                          </span>
+                        </div>
+                      )}
+                    </button>
+
+                    <div className="min-w-0 flex-1 space-y-1.5">
+                      <div className="flex items-center flex-wrap gap-1.5">
+                        <span
+                          className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-extrabold uppercase tracking-wide ${
+                            isOpen
+                              ? 'bg-emerald-500/25 border border-emerald-400/60 text-emerald-200'
+                              : 'bg-amber-500/25 border border-amber-400/60 text-amber-200'
+                          }`}
+                        >
+                          <Trophy className="w-3 h-3" />
+                          {isOpen ? 'Giải đấu đang mở đăng ký' : 'Giải đấu sắp khởi tranh'}
+                        </span>
+
+                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-slate-950/80 border border-white/15 sporty-mm-txt-white">
+                          🏟️ {sportLabel} • {branchLabel}
+                        </span>
+
+                        {remMs !== null && remMs > 0 && (
+                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-slate-950/80 border border-emerald-400/35 tabular-nums sporty-mm-txt-emerald">
+                            <CalendarClock className="w-3 h-3 text-emerald-400" />
+                            {isOpen ? 'Còn ' : 'Mở sau '}
+                            {formatBannerCountdown(remMs)}
+                          </span>
+                        )}
+                      </div>
+
+                      <h3 className="text-base sm:text-lg font-black leading-snug truncate sporty-mm-txt-white m-0">
+                        {t.title}
+                      </h3>
+
+                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
+                        {t.prize_pool_text && (
+                          <span className="inline-flex items-center gap-1 font-bold sporty-mm-txt-amber">
+                            <Award className="w-3.5 h-3.5 text-amber-400" /> {t.prize_pool_text}
+                          </span>
+                        )}
+                        <span className="inline-flex items-center gap-1 font-bold sporty-mm-txt-emerald">
+                          <Coins className="w-3.5 h-3.5 text-emerald-400" />{' '}
+                          {effectiveFee <= 0 ? 'Miễn phí' : formatVND(effectiveFee)}
+                        </span>
+                        <span className="inline-flex items-center gap-1 font-semibold sporty-mm-txt-muted">
+                          <Users className="w-3.5 h-3.5 text-sky-400" /> Đã chốt {confirmed}/{maxP} đội (Còn {remaining} suất)
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* 2 Direct Action Buttons: Đăng ký đội + Đăng bài tuyển quân đá giải */}
+                  <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        recordBannerClick({
+                          campaign_code: tourCampaignCode,
+                          placement: 'MATCHMAKING_BANNER',
+                          variant: 'SINGLE',
+                          utm_source: 'matchmaking_banner',
+                          voucher: '',
+                        });
+                        trackBannerClick({
+                          campaign_code: tourCampaignCode,
+                          placement: 'MATCHMAKING_BANNER',
+                          variant: 'SINGLE',
+                        });
+                        navigate(`/events/${encodeURIComponent(t.slug)}`);
+                      }}
+                      className="px-4 py-2.5 rounded-2xl bg-gradient-to-r from-amber-400 to-orange-400 hover:from-amber-300 hover:to-orange-300 font-black text-xs sm:text-sm flex items-center justify-center gap-1.5 shadow-lg cursor-pointer border-0 whitespace-nowrap"
+                    >
+                      <Trophy className="w-4 h-4 text-slate-950" />
+                      <span className="sporty-mm-txt-dark">Đăng ký đội</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => openRecruitForTournament(t)}
+                      className="px-4 py-2.5 rounded-2xl bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-400/50 font-extrabold text-xs sm:text-sm flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap"
+                    >
+                      <UserPlus className="w-4 h-4 text-cyan-300" />
+                      <span className="sporty-mm-txt-white">Đăng bài tuyển quân đá giải</span>
+                    </button>
+                  </div>
+                </MatchmakingImpressionCard>
+              );
+            })}
+
+            {contextualBanners.slice(0, 2).map((rawBanner) => {
+              const banner = resolveBannerVariant(rawBanner);
+              const bannerCode = String(banner.campaignCode || banner.campaign_code || '').trim();
+              const variantKey = banner.variantKey || 'SINGLE';
+              const status = resolveBannerStatus(banner, bannerNowMs);
+              const campType = String(banner.campaignType || banner.campaign_type || 'PROMOTION')
+                .trim()
+                .toUpperCase();
+              const discountPct = Math.max(
+                0,
+                Math.round(Number(banner.discountPercent ?? banner.discount_percent ?? 0))
+              );
+              const isPromo = campType === 'PROMOTION' || discountPct > 0;
+              const eventMeta = parseBannerEventMeta(banner);
+              const perks = normalizeBannerListField(
+                banner.bonusPerks ?? banner.bonus_perks ?? banner.bonus_perks_json
+              );
+              const startMs = parseBannerMs(banner.startAt || banner.start_at);
+              const endMs = parseBannerMs(banner.endAt || banner.end_at);
+              const remMs =
+                status === 'UPCOMING_TEASER' && startMs !== null
+                  ? Math.max(0, startMs - bannerNowMs)
+                  : endMs !== null
+                  ? Math.max(0, endMs - bannerNowMs)
+                  : null;
+              const headline = String(
+                banner.bannerHeadline ||
+                  banner.banner_headline ||
+                  banner.campaignTitle ||
+                  banner.campaign_title ||
+                  'Giải đấu & Sự kiện SPORTY'
+              ).trim();
+              const thumbUrl = resolveBannerMediaUrl(
+                banner.bannerWideUrl ||
+                  banner.banner_wide_url ||
+                  banner.posterImageUrl ||
+                  banner.poster_image_url ||
+                  banner.poster_image_path
+              );
+              const thumbKey = `${banner.id || banner.campaignCode || headline}_${thumbUrl || ''}`;
+              const hasThumb = Boolean(thumbUrl && !failedBannerThumbs[thumbKey]);
+              const ctaText =
+                String(banner.ctaLabel || banner.cta_label || '').trim() ||
+                (campType === 'TOURNAMENT' || campType === 'COMPETITION'
+                  ? '🏆 Đăng ký giải ngay'
+                  : isPromo
+                  ? '⚡ Áp ưu đãi đặt sân'
+                  : 'Xem chi tiết');
+
+              return (
+                <MatchmakingImpressionCard
+                  key={banner.id || banner.campaignCode || headline}
+                  campaignCode={bannerCode}
+                  placement="MATCHMAKING_BANNER"
+                  variant={variantKey}
+                  className={`rounded-3xl p-3.5 sm:p-4 backdrop-blur-xl border shadow-xl flex flex-col md:flex-row items-stretch md:items-center justify-between gap-4 transition-all ${
+                    status === 'URGENT'
+                      ? 'bg-gradient-to-r from-rose-950/85 via-slate-900/90 to-slate-950/90 border-rose-400/65 shadow-rose-500/15'
+                      : status === 'UPCOMING_TEASER'
+                      ? 'bg-gradient-to-r from-amber-950/80 via-slate-900/90 to-slate-950/90 border-amber-400/55 shadow-amber-500/10'
+                      : 'bg-gradient-to-r from-emerald-950/80 via-slate-900/90 to-cyan-950/85 border-emerald-400/45 shadow-emerald-500/10'
+                  }`}
+                >
+                  {/* Left: Thumbnail + Info */}
+                  <div className="flex items-center gap-3.5 min-w-0 flex-1">
+                    <button
+                      type="button"
+                      onClick={() => setLightboxBanner(banner)}
+                      title="Bấm để xem Poster kích thước đầy đủ"
+                      aria-label={`Phóng to hình ảnh ${headline}`}
+                      className="relative w-24 sm:w-28 h-20 sm:h-22 rounded-2xl overflow-hidden bg-slate-950 border border-white/15 shrink-0 flex items-center justify-center cursor-pointer group p-0"
+                    >
+                      {hasThumb ? (
+                        <img
+                          src={thumbUrl}
+                          alt={headline}
+                          onError={() =>
+                            setFailedBannerThumbs((prev) => ({ ...prev, [thumbKey]: true }))
+                          }
+                          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                        />
+                      ) : (
+                        <div className="flex flex-col items-center justify-center p-2">
+                          {isPromo ? (
+                            <Sparkles className="w-6 h-6 text-emerald-400" />
+                          ) : (
+                            <Trophy className="w-6 h-6 text-amber-400" />
+                          )}
+                          <span className="text-[10px] font-black mt-1 sporty-mm-txt-white">
+                            {discountPct > 0 ? `-${discountPct}%` : campType}
+                          </span>
+                        </div>
+                      )}
+                      <span className="absolute right-1.5 bottom-1.5 w-6 h-6 rounded-full bg-slate-950/80 border border-white/25 flex items-center justify-center">
+                        <ZoomIn className="w-3.5 h-3.5 text-white" />
+                      </span>
+                    </button>
+
+                    <div className="min-w-0 flex-1 space-y-1.5">
+                      <div className="flex items-center flex-wrap gap-1.5">
+                        <span
+                          className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-extrabold uppercase tracking-wide ${
+                            status === 'URGENT'
+                              ? 'bg-rose-500/25 border border-rose-400/60 text-rose-200 animate-pulse'
+                              : status === 'UPCOMING_TEASER'
+                              ? 'bg-amber-500/25 border border-amber-400/60 text-amber-200'
+                              : 'bg-emerald-500/25 border border-emerald-400/55 text-emerald-200'
+                          }`}
+                        >
+                          {status === 'UPCOMING_TEASER' ? (
+                            <>
+                              <CalendarClock className="w-3 h-3" /> Sắp diễn ra
+                            </>
+                          ) : status === 'URGENT' ? (
+                            <>
+                              <Flame className="w-3 h-3" /> Sắp kết thúc
+                            </>
+                          ) : campType === 'TOURNAMENT' || campType === 'COMPETITION' ? (
+                            <>
+                              <Trophy className="w-3 h-3" /> Giải đấu đang mở
+                            </>
+                          ) : campType === 'EVENT' || campType === 'ANNOUNCEMENT' ? (
+                            <>
+                              <Megaphone className="w-3 h-3" /> Sự kiện
+                            </>
+                          ) : (
+                            <>
+                              <Sparkles className="w-3 h-3" /> Ưu đãi -{discountPct}%
+                            </>
+                          )}
+                        </span>
+
+                        {remMs !== null && (
+                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-slate-950/80 border border-white/15 tabular-nums sporty-mm-txt-emerald">
+                            <CalendarClock className="w-3 h-3 text-emerald-400" />
+                            {status === 'UPCOMING_TEASER' ? 'Mở sau ' : 'Còn '}
+                            {formatBannerCountdown(remMs)}
+                          </span>
+                        )}
+
+                        {filterSport !== 'All' && (
+                          <span className="hidden sm:inline-flex items-center px-2 py-0.5 rounded-full text-[10.5px] font-bold bg-cyan-500/15 border border-cyan-400/35 text-cyan-200">
+                            {filterSport}
+                          </span>
+                        )}
+                      </div>
+
+                      <h3 className="text-base sm:text-lg font-black leading-snug truncate sporty-mm-txt-white">
+                        {headline}
+                      </h3>
+
+                      {eventMeta ? (
+                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
+                          {eventMeta.prizePool && (
+                            <span className="inline-flex items-center gap-1 font-bold sporty-mm-txt-amber">
+                              <Award className="w-3.5 h-3.5 text-amber-400" /> {eventMeta.prizePool}
+                            </span>
+                          )}
+                          {eventMeta.entryFee && (
+                            <span className="inline-flex items-center gap-1 font-bold sporty-mm-txt-emerald">
+                              <Coins className="w-3.5 h-3.5 text-emerald-400" /> {eventMeta.entryFee}
+                            </span>
+                          )}
+                          {eventMeta.maxTeams && (
+                            <span className="inline-flex items-center gap-1 font-semibold sporty-mm-txt-muted">
+                              <Users className="w-3.5 h-3.5 text-sky-400" /> Tối đa {eventMeta.maxTeams} đội
+                            </span>
+                          )}
+                          {eventMeta.registrationDeadline && (
+                            <span className="inline-flex items-center gap-1 font-semibold sporty-mm-txt-muted">
+                              <Calendar className="w-3.5 h-3.5 text-pink-400" /> Hạn ĐK: {eventMeta.registrationDeadline}
+                            </span>
+                          )}
+                        </div>
+                      ) : perks.length > 0 ? (
+                        <div className="flex items-center gap-1.5 text-xs font-bold sporty-mm-txt-amber">
+                          <Gift className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                          <span className="truncate sporty-mm-txt-amber">
+                            Tặng kèm: {perks.join(' • ')}
+                          </span>
+                        </div>
+                      ) : banner.bannerSubtext ? (
+                        <p className="text-xs truncate m-0 sporty-mm-txt-muted">
+                          {banner.bannerSubtext}
+                        </p>
+                      ) : null}
+                    </div>
+                  </div>
+
+                  {/* Right: CTA Action */}
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => handleBannerCtaClick(banner)}
+                      className={`w-full md:w-auto px-4 py-2.5 rounded-2xl font-black text-xs sm:text-sm flex items-center justify-center gap-1.5 shadow-lg transition-all cursor-pointer border-0 whitespace-nowrap ${
+                        status === 'URGENT'
+                          ? 'bg-gradient-to-r from-orange-500 to-rose-500 hover:from-orange-400 hover:to-rose-400 text-white'
+                          : isPromo
+                          ? 'bg-gradient-to-r from-emerald-500 to-teal-400 hover:from-emerald-400 hover:to-teal-300 text-slate-950'
+                          : 'bg-gradient-to-r from-amber-400 to-orange-400 hover:from-amber-300 hover:to-orange-300 text-slate-950'
+                      }`}
+                    >
+                      {isPromo ? (
+                        <Zap className="w-4 h-4 fill-current" />
+                      ) : (
+                        <ExternalLink className="w-4 h-4" />
+                      )}
+                      <span className={status === 'URGENT' ? 'sporty-mm-txt-white' : 'sporty-mm-txt-dark'}>
+                        {ctaText}
+                      </span>
+                    </button>
+                  </div>
+                </MatchmakingImpressionCard>
+              );
+            })}
+          </div>
+        )}
+
         {/* DANH SÁCH THẺ KÈO */}
         {loading ? (
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
@@ -610,7 +1519,7 @@ const Matchmaking = () => {
               <div className="flex items-center justify-between text-xs text-slate-300">
                 <span>🏟️ Sân & Giờ đấu:</span>
                 <strong className="text-white">
-                  {acceptingMatch.field_size || 'Sân 7'} • {acceptingMatch.play_time}
+                  {acceptingMatch.field_size || 'Sân 7'} • {formatMatchSchedule(acceptingMatch)}
                 </strong>
               </div>
               <div className="flex items-center justify-between text-xs text-slate-300">
@@ -661,14 +1570,19 @@ const Matchmaking = () => {
         </div>
       )}
 
-      {/* MODAL TẠO BÀI ĐĂNG MỚI (HỖ TRỢ CẢ 2 CHẾ ĐỘ) */}
+      {/* MODAL TẠO BÀI ĐĂNG MỚI (HỖ TRỢ CẢ 2 CHẾ ĐỘ + TUYỂN QUÂN ĐÁ GIẢI) */}
       {isModalOpen && (
         <CreateMatchModal
           initialMode={modalInitialMode}
+          initialPrefill={modalPrefill}
           user={user}
-          onClose={() => setIsModalOpen(false)}
+          onClose={() => {
+            setIsModalOpen(false);
+            setModalPrefill(null);
+          }}
           onCreated={(newMode) => {
             setIsModalOpen(false);
+            setModalPrefill(null);
             if (newMode) setActiveMode(newMode);
             fetchMatches();
             showToast(
@@ -679,6 +1593,155 @@ const Matchmaking = () => {
           }}
         />
       )}
+
+      {/* LIGHTBOX PHÓNG TO POSTER / BANNER GIẢI ĐẤU */}
+      {lightboxBanner && (() => {
+        const lbImg = resolveBannerMediaUrl(
+          lightboxBanner.posterImageUrl ||
+            lightboxBanner.poster_image_url ||
+            lightboxBanner.poster_image_path ||
+            lightboxBanner.bannerWideUrl ||
+            lightboxBanner.banner_wide_url
+        );
+        const lbTitle = String(
+          lightboxBanner.bannerHeadline ||
+            lightboxBanner.banner_headline ||
+            lightboxBanner.campaignTitle ||
+            lightboxBanner.campaign_title ||
+            'Chi tiết giải đấu & sự kiện'
+        ).trim();
+        const lbMeta = parseBannerEventMeta(lightboxBanner);
+        const lbPerks = normalizeBannerListField(
+          lightboxBanner.bonusPerks ?? lightboxBanner.bonus_perks ?? lightboxBanner.bonus_perks_json
+        );
+        const hasExternalOrRoute = Boolean(
+          String(lightboxBanner.ctaUrl || lightboxBanner.cta_url || '').trim()
+        );
+        const lbType = String(
+          lightboxBanner.campaignType || lightboxBanner.campaign_type || 'PROMOTION'
+        ).toUpperCase();
+        const lbIsPromo = lbType === 'PROMOTION' || Number(lightboxBanner.discountPercent ?? lightboxBanner.discount_percent ?? 0) > 0;
+
+        return (
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={`Chi tiết ${lbTitle}`}
+            onClick={() => setLightboxBanner(null)}
+            className="fixed inset-0 bg-black/85 backdrop-blur-md flex items-center justify-center p-4 sporty-mm-banner-strip"
+            style={{ zIndex: 1300 }}
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="relative w-full max-w-2xl max-h-[92vh] overflow-y-auto rounded-3xl bg-slate-950 border border-emerald-400/45 shadow-2xl"
+            >
+              <button
+                type="button"
+                onClick={() => setLightboxBanner(null)}
+                aria-label="Đóng cửa sổ chi tiết"
+                className="absolute top-3 right-3 z-10 w-9 h-9 rounded-full bg-slate-900/90 border border-white/20 text-white flex items-center justify-center cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+
+              {lbImg && (
+                <div className="bg-black/80 p-2 flex items-center justify-center">
+                  <img
+                    src={lbImg}
+                    alt={lbTitle}
+                    className="w-full max-h-[58vh] object-contain rounded-2xl"
+                  />
+                </div>
+              )}
+
+              <div className="p-5 sm:p-6 space-y-3">
+                <h3 className="text-xl font-black sporty-mm-txt-white">{lbTitle}</h3>
+                {lightboxBanner.bannerSubtext && (
+                  <p className="text-sm sporty-mm-txt-muted">{lightboxBanner.bannerSubtext}</p>
+                )}
+
+                {lbMeta && (
+                  <div className="flex flex-wrap gap-2">
+                    {lbMeta.prizePool && (
+                      <span className="px-3 py-1.5 rounded-full text-xs font-bold bg-amber-500/15 border border-amber-400/40 sporty-mm-txt-amber">
+                        🏆 Giải thưởng: {lbMeta.prizePool}
+                      </span>
+                    )}
+                    {lbMeta.entryFee && (
+                      <span className="px-3 py-1.5 rounded-full text-xs font-bold bg-emerald-500/15 border border-emerald-400/40 sporty-mm-txt-emerald">
+                        🎟️ Lệ phí: {lbMeta.entryFee}
+                      </span>
+                    )}
+                    {lbMeta.maxTeams && (
+                      <span className="px-3 py-1.5 rounded-full text-xs font-bold bg-sky-500/15 border border-sky-400/40 sporty-mm-txt-white">
+                        👥 Tối đa {lbMeta.maxTeams} đội
+                      </span>
+                    )}
+                    {lbMeta.registrationDeadline && (
+                      <span className="px-3 py-1.5 rounded-full text-xs font-bold bg-pink-500/15 border border-pink-400/40 sporty-mm-txt-white">
+                        📅 Hạn ĐK: {lbMeta.registrationDeadline}
+                      </span>
+                    )}
+                    {lbMeta.sponsors && (
+                      <span className="px-3 py-1.5 rounded-full text-xs font-semibold bg-white/10 border border-white/15 sporty-mm-txt-muted">
+                        🤝 Tài trợ: {lbMeta.sponsors}
+                      </span>
+                    )}
+                  </div>
+                )}
+
+                {lbPerks.length > 0 && (
+                  <div className="text-xs font-bold sporty-mm-txt-amber">
+                    🎁 Quà tặng kèm: {lbPerks.join(' • ')}
+                  </div>
+                )}
+
+                <div className="flex justify-end gap-2 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => setLightboxBanner(null)}
+                    className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-bold cursor-pointer border-0 sporty-mm-txt-white"
+                  >
+                    Đóng
+                  </button>
+                  {(hasExternalOrRoute || lbIsPromo) && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const target = lightboxBanner;
+                        setLightboxBanner(null);
+                        handleBannerCtaClick(target);
+                      }}
+                      className="px-5 py-2 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-400 text-xs font-black cursor-pointer border-0 sporty-mm-txt-dark"
+                    >
+                      {String(lightboxBanner.ctaLabel || lightboxBanner.cta_label || '').trim() ||
+                        (lbIsPromo ? '⚡ Áp ưu đãi đặt sân' : 'Tiếp tục')}
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
+      <style>{`
+        .light-mode .sporty-mm-banner-strip .sporty-mm-txt-white {
+          color: #ffffff !important;
+        }
+        .light-mode .sporty-mm-banner-strip .sporty-mm-txt-emerald {
+          color: #6ee7b7 !important;
+        }
+        .light-mode .sporty-mm-banner-strip .sporty-mm-txt-amber {
+          color: #fde68a !important;
+        }
+        .light-mode .sporty-mm-banner-strip .sporty-mm-txt-muted {
+          color: #cbd5e1 !important;
+        }
+        .light-mode .sporty-mm-banner-strip .sporty-mm-txt-dark {
+          color: #052e16 !important;
+        }
+      `}</style>
     </div>
   );
 };
@@ -809,7 +1872,7 @@ const TeamVsTeamArenaCard = ({ match, onAcceptClick, submitting }) => {
           <span className="flex items-center gap-2 text-slate-400">
             <Clock className="w-4 h-4 text-emerald-400 shrink-0" /> Khung giờ:
           </span>
-          <span className="font-bold text-white">{match.play_time}</span>
+          <span className="font-bold text-white">{formatMatchSchedule(match)}</span>
         </div>
         <div className="flex items-center justify-between text-slate-300">
           <span className="flex items-center gap-2 text-slate-400">
@@ -955,7 +2018,7 @@ const SoloRecruitCard = ({ match, onJoinClick, submitting }) => {
           <span className="flex items-center gap-2 text-slate-400">
             <Clock className="w-4 h-4 text-cyan-400 shrink-0" /> Thời gian:
           </span>
-          <span className="font-bold text-white">{match.play_time}</span>
+          <span className="font-bold text-white">{formatMatchSchedule(match)}</span>
         </div>
       </div>
 
@@ -992,24 +2055,24 @@ const SoloRecruitCard = ({ match, onJoinClick, submitting }) => {
  * 1. Cáp Kèo Đối Thủ (Đội vs Đội - 1 sân 2 đội)
  * 2. Chơi Đơn Tìm Hội / Tuyển Người Đi Đá Chung
  */
-const CreateMatchModal = ({ initialMode = 'team_vs_team', user, onClose, onCreated }) => {
-  const todayStr = new Date().toISOString().split('T')[0];
+const CreateMatchModal = ({ initialMode = 'team_vs_team', initialPrefill = null, user, onClose, onCreated }) => {
+  const todayStr = vietnamDateKey();
   const [matchType, setMatchType] = useState(initialMode);
   const [formData, setFormData] = useState({
-    title: '',
-    sport_type: 'Bóng đá',
+    title: initialPrefill?.title || '',
+    sport_type: initialPrefill?.sport_type || 'Bóng đá',
     field_size: 'Sân 7',
-    branch_name: 'SPORTY Quận 1',
+    branch_name: initialPrefill?.branch_name || 'SPORTY Quận 1',
     match_date: todayStr,
     match_time: '19:00',
     team_a_name: user?.full_name ? `FC ${user.full_name}` : 'FC Hoàng Hải Q1',
     cost_split_ratio: 'Chia đôi 50-50',
     needed_positions: '1 Thủ môn, 2 Hậu vệ (Hoặc đá lẻ tự do)',
-    required_players: 5,
+    required_players: initialPrefill?.required_players || 5,
     total_court_price: 400000,
     target_elo: 1250,
-    contact_phone: '0909123456',
-    description: '',
+    contact_phone: user?.phone || user?.phone_number || '0909123456',
+    description: initialPrefill?.description || '',
   });
   const [submitting, setSubmitting] = useState(false);
 
@@ -1033,7 +2096,7 @@ const CreateMatchModal = ({ initialMode = 'team_vs_team', user, onClose, onCreat
   };
 
   return (
-    <div className="fixed inset-0 bg-black/80 backdrop-blur-md flex items-center justify-center p-4 z-50 overflow-y-auto">
+    <div className="fixed inset-0 bg-black/80 backdrop-blur-md flex items-center justify-center p-4 overflow-y-auto" style={{ zIndex: 1200 }}>
       <div className="bg-slate-900 border border-white/15 rounded-3xl max-w-xl w-full p-6 sm:p-7 shadow-2xl my-8 relative">
         <button
           onClick={onClose}
@@ -1146,12 +2209,41 @@ const CreateMatchModal = ({ initialMode = 'team_vs_team', user, onClose, onCreat
 
             <div>
               <label className="block text-xs font-bold uppercase text-slate-300 mb-1">
+                Cơ sở SPORTY
+              </label>
+              <select
+                value={formData.branch_name}
+                onChange={(e) => setFormData({ ...formData, branch_name: e.target.value })}
+                className="w-full bg-slate-950 border border-white/15 rounded-xl px-3 py-2.5 text-sm text-white"
+              >
+                <option value="SPORTY Quận 1">📍 SPORTY Quận 1</option>
+                <option value="SPORTY Quận 7">📍 SPORTY Quận 7</option>
+                <option value="SPORTY Thủ Đức">📍 SPORTY Thủ Đức</option>
+              </select>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-bold uppercase text-slate-300 mb-1">
                  Điểm ELO mục tiêu
               </label>
               <input
                 type="number"
                 value={formData.target_elo}
                 onChange={(e) => setFormData({ ...formData, target_elo: e.target.value })}
+                className="w-full bg-slate-950 border border-white/15 rounded-xl px-3 py-2.5 text-sm text-white"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-bold uppercase text-slate-300 mb-1">
+                 SĐT liên hệ
+              </label>
+              <input
+                type="tel"
+                value={formData.contact_phone}
+                onChange={(e) => setFormData({ ...formData, contact_phone: e.target.value })}
+                placeholder="0909123456"
                 className="w-full bg-slate-950 border border-white/15 rounded-xl px-3 py-2.5 text-sm text-white"
               />
             </div>
@@ -1226,8 +2318,8 @@ const CreateMatchModal = ({ initialMode = 'team_vs_team', user, onClose, onCreat
               <label className="block text-xs font-bold uppercase text-slate-300 mb-1">
                 Ngày thi đấu
               </label>
-              <input
-                type="date"
+              <DateInput
+                aria-label="Ngày thi đấu"
                 value={formData.match_date}
                 onChange={(e) => setFormData({ ...formData, match_date: e.target.value })}
                 className="w-full bg-slate-950 border border-white/15 rounded-xl px-3 py-2 text-sm text-white"
@@ -1237,8 +2329,9 @@ const CreateMatchModal = ({ initialMode = 'team_vs_team', user, onClose, onCreat
               <label className="block text-xs font-bold uppercase text-slate-300 mb-1">
                 Giờ bắt đầu
               </label>
-              <input
+              <DateInput
                 type="time"
+                aria-label="Giờ thi đấu"
                 value={formData.match_time}
                 onChange={(e) => setFormData({ ...formData, match_time: e.target.value })}
                 className="w-full bg-slate-950 border border-white/15 rounded-xl px-3 py-2 text-sm text-white"

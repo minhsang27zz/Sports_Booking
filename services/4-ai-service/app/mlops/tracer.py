@@ -102,24 +102,33 @@ class AIObservabilityTracer:
         t0 = time.perf_counter()
         tid = trace_id or str(uuid.uuid4())
 
-        # Masking PII trong metadata query và reply
-        sanitized_metadata = dict(metadata)
+        # Masking PII trong metadata query và reply (và prompt marketing nếu có)
+        sanitized_metadata = dict(metadata or {})
         if "raw_query" in sanitized_metadata:
             sanitized_metadata["masked_query"] = InputGuardrail.mask_pii_and_secrets(str(sanitized_metadata.pop("raw_query")))
         if "raw_reply" in sanitized_metadata:
             sanitized_metadata["masked_reply"] = InputGuardrail.mask_pii_and_secrets(str(sanitized_metadata.pop("raw_reply")))
+        if "admin_idea_prompt" in sanitized_metadata and sanitized_metadata["admin_idea_prompt"] is not None:
+            sanitized_metadata["admin_idea_prompt"] = InputGuardrail.mask_pii_and_secrets(str(sanitized_metadata["admin_idea_prompt"]))
+        if "revision_note" in sanitized_metadata and sanitized_metadata["revision_note"] is not None:
+            sanitized_metadata["revision_note"] = InputGuardrail.mask_pii_and_secrets(str(sanitized_metadata["revision_note"]))
 
         # Chuẩn hóa spans độ trễ
+        lat_input = latencies or {}
         std_latencies = {
-            "guardrail_ms": float(latencies.get("guardrail_ms", 0.0)),
-            "router_ms": float(latencies.get("router_ms", 0.0)),
-            "cache_lookup_ms": float(latencies.get("cache_lookup_ms", 0.0)),
-            "rag_retrieval_ms": float(latencies.get("rag_retrieval_ms", 0.0)),
-            "mcp_tool_ms": float(latencies.get("mcp_tool_ms", 0.0)),
-            "llm_ttft_ms": float(latencies.get("llm_ttft_ms", 0.0)),
-            "llm_total_ms": float(latencies.get("llm_total_ms", 0.0)),
-            "total_e2e_ms": float(latencies.get("total_e2e_ms", 0.0))
+            "guardrail_ms": float(lat_input.get("guardrail_ms", 0.0)),
+            "router_ms": float(lat_input.get("router_ms", 0.0)),
+            "cache_lookup_ms": float(lat_input.get("cache_lookup_ms", 0.0)),
+            "rag_retrieval_ms": float(lat_input.get("rag_retrieval_ms", 0.0)),
+            "mcp_tool_ms": float(lat_input.get("mcp_tool_ms", 0.0)),
+            "llm_ttft_ms": float(lat_input.get("llm_ttft_ms", 0.0)),
+            "llm_total_ms": float(lat_input.get("llm_total_ms", 0.0)),
+            "total_e2e_ms": float(lat_input.get("total_e2e_ms", 0.0))
         }
+        # Bảo toàn optional 5-stage marketing latencies (stage1_ms..stage5_ms) khi được cung cấp
+        for stage_key in ("stage1_ms", "stage2_ms", "stage3_ms", "stage4_ms", "stage5_ms"):
+            if stage_key in lat_input and lat_input[stage_key] is not None:
+                std_latencies[stage_key] = float(lat_input[stage_key])
 
         lat_json = json.dumps(std_latencies)
         meta_json = json.dumps(sanitized_metadata, ensure_ascii=False)
@@ -400,6 +409,21 @@ class AIObservabilityTracer:
                 }
             }
         ]
+
+        marketing_stage_labels = {
+            "stage1_ms": "span_marketing_stage1_context",
+            "stage2_ms": "span_marketing_stage2_enrichment",
+            "stage3_ms": "span_marketing_stage3_content_gen",
+            "stage4_ms": "span_marketing_stage4_poster_render",
+            "stage5_ms": "span_marketing_stage5_publish_sync",
+        }
+        for stage_key, span_name in marketing_stage_labels.items():
+            if stage_key in lats:
+                otel_spans.append({
+                    "name": span_name,
+                    "duration_ms": lats.get(stage_key, 0.0),
+                    "attributes": {"layer": "Marketing Co-Pilot MCP", "stage": stage_key}
+                })
 
         otel_trace = {
             "trace_id": row["trace_id"],

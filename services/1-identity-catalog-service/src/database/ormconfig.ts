@@ -3,6 +3,7 @@ import { ConnectionPool, config as SqlConfig } from 'mssql';
 import * as dotenv from 'dotenv';
 import * as path from 'path';
 import * as fs from 'fs';
+import { buildReferralCode } from '../common/loyalty.utils';
 
 // Tự động nạp cấu hình .env từ thư mục service hoặc thư mục gốc
 dotenv.config();
@@ -24,9 +25,11 @@ export const sqlConfig: SqlConfig = {
   server: serverName,
   port: process.env.DB_PORT ? parseInt(process.env.DB_PORT, 10) : 1433,
   database: process.env.IDENTITY_DB_NAME || 'sporty_identity_catalog_db',
+  connectionTimeout: 30000,
+  requestTimeout: 60000,
   options: {
     encrypt: process.env.DB_ENCRYPT === 'true',
-    trustServerCertificate: true,
+    trustServerCertificate: process.env.DB_TRUST_SERVER_CERTIFICATE !== 'false',
     enableArithAbort: true,
     ...(instanceName ? { instanceName } : {}),
   },
@@ -143,8 +146,14 @@ export async function initDatabase(): Promise<void> {
           branch_id INT NULL,
           is_locked BIT NOT NULL DEFAULT 0,
           avatar NVARCHAR(500) NULL,
-          favorite_sports NVARCHAR(255) NULL,
-          sport_types NVARCHAR(255) NULL,
+          favorite_sports NVARCHAR(300) NULL,
+          sport_types NVARCHAR(300) NULL,
+          preferred_branch_id INT NULL,
+          email_notifications_enabled BIT NOT NULL DEFAULT 1,
+          referral_code VARCHAR(40) NULL,
+          referred_by_code VARCHAR(40) NULL,
+          loyalty_points INT NOT NULL DEFAULT 0,
+          loyalty_tier VARCHAR(20) NOT NULL DEFAULT 'BRONZE',
           age INT NULL,
           position NVARCHAR(100) NULL,
           favorite_position NVARCHAR(100) NULL,
@@ -163,10 +172,26 @@ export async function initDatabase(): Promise<void> {
         ALTER TABLE users ADD branch_id INT NULL;
       IF NOT EXISTS (SELECT 1 FROM sys.columns WHERE object_id=OBJECT_ID('users') AND name='is_locked')
         ALTER TABLE users ADD is_locked BIT NOT NULL DEFAULT 0;
-      IF NOT EXISTS (SELECT 1 FROM sys.columns WHERE object_id=OBJECT_ID('users') AND name='favorite_sports')
-        ALTER TABLE users ADD favorite_sports NVARCHAR(255) NULL;
-      IF NOT EXISTS (SELECT 1 FROM sys.columns WHERE object_id=OBJECT_ID('users') AND name='sport_types')
-        ALTER TABLE users ADD sport_types NVARCHAR(255) NULL;
+      IF NOT EXISTS (SELECT 1 FROM sys.columns WHERE object_id=OBJECT_ID('dbo.users') AND name='favorite_sports')
+        ALTER TABLE dbo.users ADD favorite_sports NVARCHAR(300) NULL;
+      ELSE IF EXISTS (SELECT 1 FROM sys.columns WHERE object_id=OBJECT_ID('dbo.users') AND name='favorite_sports' AND max_length > 0 AND max_length < 600)
+        ALTER TABLE dbo.users ALTER COLUMN favorite_sports NVARCHAR(300) NULL;
+      IF NOT EXISTS (SELECT 1 FROM sys.columns WHERE object_id=OBJECT_ID('dbo.users') AND name='sport_types')
+        ALTER TABLE dbo.users ADD sport_types NVARCHAR(300) NULL;
+      ELSE IF EXISTS (SELECT 1 FROM sys.columns WHERE object_id=OBJECT_ID('dbo.users') AND name='sport_types' AND max_length > 0 AND max_length < 600)
+        ALTER TABLE dbo.users ALTER COLUMN sport_types NVARCHAR(300) NULL;
+      IF NOT EXISTS (SELECT 1 FROM sys.columns WHERE object_id=OBJECT_ID('dbo.users') AND name='preferred_branch_id')
+        ALTER TABLE dbo.users ADD preferred_branch_id INT NULL;
+      IF NOT EXISTS (SELECT 1 FROM sys.columns WHERE object_id=OBJECT_ID('dbo.users') AND name='email_notifications_enabled')
+        ALTER TABLE dbo.users ADD email_notifications_enabled BIT NOT NULL DEFAULT 1;
+      IF NOT EXISTS (SELECT 1 FROM sys.columns WHERE object_id=OBJECT_ID('dbo.users') AND name='referral_code')
+        ALTER TABLE dbo.users ADD referral_code VARCHAR(40) NULL;
+      IF NOT EXISTS (SELECT 1 FROM sys.columns WHERE object_id=OBJECT_ID('dbo.users') AND name='referred_by_code')
+        ALTER TABLE dbo.users ADD referred_by_code VARCHAR(40) NULL;
+      IF NOT EXISTS (SELECT 1 FROM sys.columns WHERE object_id=OBJECT_ID('dbo.users') AND name='loyalty_points')
+        ALTER TABLE dbo.users ADD loyalty_points INT NOT NULL DEFAULT 0;
+      IF NOT EXISTS (SELECT 1 FROM sys.columns WHERE object_id=OBJECT_ID('dbo.users') AND name='loyalty_tier')
+        ALTER TABLE dbo.users ADD loyalty_tier VARCHAR(20) NOT NULL DEFAULT 'BRONZE';
       IF NOT EXISTS (SELECT 1 FROM sys.columns WHERE object_id=OBJECT_ID('users') AND name='age')
         ALTER TABLE users ADD age INT NULL;
       IF NOT EXISTS (SELECT 1 FROM sys.columns WHERE object_id=OBJECT_ID('users') AND name='position')
@@ -286,10 +311,64 @@ export async function initDatabase(): Promise<void> {
         CREATE INDEX IX_matchmaking_participants_post ON matchmaking_participants(post_id);
         CREATE INDEX IX_matchmaking_participants_user ON matchmaking_participants(user_id);
       END;
+
+      -- Loyalty Transactions (Phase 4: Lịch sử tích điểm & nâng hạng, chống cộng trùng 100%)
+      IF NOT EXISTS (SELECT * FROM sys.objects WHERE object_id = OBJECT_ID(N'[dbo].[loyalty_transactions]') AND type in (N'U'))
+      BEGIN
+        CREATE TABLE dbo.loyalty_transactions (
+          id INT IDENTITY(1,1) PRIMARY KEY,
+          user_id INT NOT NULL,
+          points_delta INT NOT NULL,
+          reason_type VARCHAR(40) NOT NULL,
+          reference_id VARCHAR(120) NOT NULL,
+          description NVARCHAR(300) NULL,
+          balance_after INT NOT NULL,
+          tier_after VARCHAR(20) NOT NULL,
+          created_at DATETIME2 NOT NULL DEFAULT SYSDATETIME(),
+          FOREIGN KEY (user_id) REFERENCES dbo.users(id) ON DELETE CASCADE
+        );
+      END;
+    `);
+
+    // Tạo các Index cho bảng loyalty_transactions (batch riêng biệt cho MSSQL)
+    await p.request().query(`
+      IF NOT EXISTS (
+        SELECT 1 FROM sys.indexes
+        WHERE name = 'UQ_loyalty_tx_reason_ref' AND object_id = OBJECT_ID('dbo.loyalty_transactions')
+      )
+      BEGIN
+        CREATE UNIQUE NONCLUSTERED INDEX UQ_loyalty_tx_reason_ref
+        ON dbo.loyalty_transactions(user_id, reason_type, reference_id);
+      END;
+
+      IF NOT EXISTS (
+        SELECT 1 FROM sys.indexes
+        WHERE name = 'IX_loyalty_tx_user_created' AND object_id = OBJECT_ID('dbo.loyalty_transactions')
+      )
+      BEGIN
+        CREATE NONCLUSTERED INDEX IX_loyalty_tx_user_created
+        ON dbo.loyalty_transactions(user_id, created_at DESC);
+      END;
+    `);
+
+    // Backfill referral_code cho toàn bộ user hiện có trước khi tạo Filtered Unique Index
+    await backfillUserReferralCodes(p);
+
+    // Tạo Filtered Unique Index UQ_users_referral_code (batch riêng biệt sau khi cột referral_code đã tồn tại)
+    await p.request().query(`
+      IF NOT EXISTS (
+        SELECT 1 FROM sys.indexes
+        WHERE name = 'UQ_users_referral_code' AND object_id = OBJECT_ID('dbo.users')
+      )
+      BEGIN
+        CREATE UNIQUE NONCLUSTERED INDEX UQ_users_referral_code
+        ON dbo.users(referral_code)
+        WHERE referral_code IS NOT NULL;
+      END;
     `);
 
     // Làm sạch dữ liệu mẫu trùng lặp cũ và khởi tạo 2 nhóm kèo chuẩn nghiệp vụ
-    await pool.request().query(`
+    await p.request().query(`
       IF EXISTS (SELECT 1 FROM matchmaking_posts WHERE team_a_name IS NULL)
       BEGIN
         DELETE FROM matchmaking_participants WHERE post_id IN (
@@ -390,6 +469,39 @@ export async function initDatabase(): Promise<void> {
   } catch (err: any) {
     console.error(`[IdentityCatalogDB] Lỗi khởi tạo cơ sở dữ liệu:`, err.message);
   }
+}
+
+/**
+ * Backfill idempotent mã giới thiệu REF_{CLEAN_ALNUM_UPPER_USERNAME}_{ID} cho mọi user chưa có referral_code
+ */
+export async function backfillUserReferralCodes(existingPool?: ConnectionPool): Promise<number> {
+  const p = existingPool || (await getDbPool());
+  const missing = await p.request().query(`
+    SELECT id, username
+    FROM dbo.users
+    WHERE referral_code IS NULL OR LTRIM(RTRIM(referral_code)) = ''
+    ORDER BY id ASC
+  `);
+
+  let updated = 0;
+  for (const row of missing.recordset || []) {
+    const code = buildReferralCode(row.username, Number(row.id));
+    await p
+      .request()
+      .input('id', sql.Int, Number(row.id))
+      .input('referralCode', sql.VarChar(40), code)
+      .query(`
+        UPDATE dbo.users
+        SET referral_code = @referralCode
+        WHERE id = @id AND (referral_code IS NULL OR LTRIM(RTRIM(referral_code)) = '')
+      `);
+    updated++;
+  }
+
+  if (updated > 0) {
+    console.log(`[IdentityCatalogDB] ✅ Đã backfill referral_code cho ${updated} người dùng.`);
+  }
+  return updated;
 }
 
 export { sql };

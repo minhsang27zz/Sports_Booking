@@ -1,4 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
+import DateInput from '../DateInput';
+import { formatDateOnly, vietnamDateKey } from '../../utils/dateTime';
 import {
   Tag,
   Plus,
@@ -56,7 +58,7 @@ const AI_VOUCHER_SUGGESTIONS = [
 ];
 
 const fmtDateInput = (val) => {
-  if (!val) return new Date().toISOString().slice(0, 10);
+  if (!val) return vietnamDateKey();
   try {
     return new Date(val).toISOString().slice(0, 10);
   } catch {
@@ -71,8 +73,8 @@ export default function TabPromotions() {
   const [statusFilter, setStatusFilter] = useState('all');
   const [toast, setToast] = useState(null);
 
-  const todayStr = new Date().toISOString().slice(0, 10);
-  const nextMonthStr = new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10);
+  const todayStr = vietnamDateKey();
+  const nextMonthStr = vietnamDateKey(Date.now() + 30 * 86400000);
 
   // State Modal Phát hành / Chỉnh sửa Mã đơn
   const [showModal, setShowModal] = useState(false);
@@ -621,7 +623,6 @@ export default function TabPromotions() {
                 </tr>
               ) : (
                 filteredPromotions.map((p) => {
-                  const startStr = fmtDateInput(p.start_date);
                   const endStr = fmtDateInput(p.end_date);
                   const isExpired = endStr < todayStr;
                   const hasLimit = p.usage_limit !== null && p.usage_limit !== undefined && Number(p.usage_limit) > 0;
@@ -744,7 +745,7 @@ export default function TabPromotions() {
                         <div className="flex items-center gap-1">
                           <Calendar size={11} className="text-slate-500" />
                           <span>
-                            {startStr} → {endStr}
+                            {formatDateOnly(p.start_date)} → {formatDateOnly(p.end_date)}
                           </span>
                         </div>
                       </td>
@@ -949,9 +950,9 @@ export default function TabPromotions() {
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="text-gray-300 font-semibold block mb-1">Ngày bắt đầu phát hành *</label>
-                  <input
-                    type="date"
+                  <label htmlFor="promotion-formData-start_date" className="text-gray-300 font-semibold block mb-1">Ngày bắt đầu phát hành *</label>
+                  <DateInput
+                    id="promotion-formData-start_date"
                     required
                     value={formData.start_date}
                     onChange={(e) => setFormData({ ...formData, start_date: e.target.value })}
@@ -960,9 +961,9 @@ export default function TabPromotions() {
                 </div>
 
                 <div>
-                  <label className="text-gray-300 font-semibold block mb-1">Ngày kết thúc *</label>
-                  <input
-                    type="date"
+                  <label htmlFor="promotion-formData-end_date" className="text-gray-300 font-semibold block mb-1">Ngày kết thúc *</label>
+                  <DateInput
+                    id="promotion-formData-end_date"
                     required
                     value={formData.end_date}
                     onChange={(e) => setFormData({ ...formData, end_date: e.target.value })}
@@ -1107,9 +1108,9 @@ export default function TabPromotions() {
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="text-gray-300 font-semibold block mb-1">Ngày bắt đầu *</label>
-                  <input
-                    type="date"
+                  <label htmlFor="promotion-batchForm-start_date" className="text-gray-300 font-semibold block mb-1">Ngày bắt đầu *</label>
+                  <DateInput
+                    id="promotion-batchForm-start_date"
                     required
                     value={batchForm.start_date}
                     onChange={(e) => setBatchForm({ ...batchForm, start_date: e.target.value })}
@@ -1118,9 +1119,9 @@ export default function TabPromotions() {
                 </div>
 
                 <div>
-                  <label className="text-gray-300 font-semibold block mb-1">Ngày kết thúc *</label>
-                  <input
-                    type="date"
+                  <label htmlFor="promotion-batchForm-end_date" className="text-gray-300 font-semibold block mb-1">Ngày kết thúc *</label>
+                  <DateInput
+                    id="promotion-batchForm-end_date"
                     required
                     value={batchForm.end_date}
                     onChange={(e) => setBatchForm({ ...batchForm, end_date: e.target.value })}

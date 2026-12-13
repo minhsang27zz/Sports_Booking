@@ -62,6 +62,16 @@ ALLOWED_TOOLS_BY_ROLE = {
         "approve_dynamic_price",
         "generate_marketing_campaign",
         "trigger_model_retrain",
+        "scan_low_occupancy_slots",
+        "enrich_campaign_context",
+        "render_campaign_poster_image",
+        "publish_promotional_voucher",
+        # Phase 1 Enterprise Marketing Co-Pilot 5-Stage MCP Tools (Strictly Admin-Only)
+        "mcp_get_admin_or_low_occupancy_context",
+        "mcp_enrich_marketing_context",
+        "mcp_generate_campaign_content",
+        "mcp_render_campaign_poster_png",
+        "mcp_stage_campaign_for_publish",
     ]
 }
 
@@ -109,48 +119,21 @@ class ContextualRBAC:
             "is_authenticated": False
         }
 
-        # 1. Parse JWT if present
-        if authorization and authorization.startswith("Bearer "):
-            token = authorization.split("Bearer ", 1)[1].strip()
+        if authorization and authorization.lower().startswith("bearer "):
             try:
-                # First try decoding with secret, fallback to unverified decode for test mocks
-                try:
-                    decoded = jwt.decode(token, JWT_SECRET, algorithms=[JWT_ALGORITHM])
-                except Exception:
-                    decoded = jwt.decode(token, options={"verify_signature": False})
-
-                context["user_id"] = decoded.get("sub") or decoded.get("id") or decoded.get("userId") or decoded.get("user_id")
-                role_val = decoded.get("role") or decoded.get("role_id") or decoded.get("roleId") or decoded.get("role_code")
-                context["role"] = ContextualRBAC.normalize_role(role_val)
-                context["branch_id"] = decoded.get("branch_id") or decoded.get("branchId")
-                context["is_authenticated"] = True
-            except Exception as e:
-                logger.warning(f"Failed to decode JWT token: {e}")
-
-        # 2. Override with explicit gateway headers if provided
-        if x_user_role:
-            context["role"] = ContextualRBAC.normalize_role(x_user_role)
-            context["is_authenticated"] = True
-        if x_user_id is not None:
-            try:
-                context["user_id"] = int(x_user_id)
-                context["is_authenticated"] = True
-            except Exception:
-                pass
-        if x_branch_id is not None:
-            try:
-                context["branch_id"] = int(x_branch_id)
-            except Exception:
-                pass
-
-        # 3. Payload context fallback
-        if payload_context:
-            if not context.get("user_id") and payload_context.get("user_id"):
-                context["user_id"] = payload_context.get("user_id")
-            if payload_context.get("role"):
-                context["role"] = ContextualRBAC.normalize_role(payload_context.get("role"))
-            if not context.get("branch_id") and payload_context.get("branch_id"):
-                context["branch_id"] = payload_context.get("branch_id")
+                token = authorization[7:].strip()
+                secret = os.getenv("JWT_SECRET")
+                if not secret:
+                    return context
+                decoded = jwt.decode(token, secret, algorithms=[JWT_ALGORITHM], options={"require": ["exp"], "verify_sub": False})
+                user_id = decoded.get("sub") or decoded.get("id") or decoded.get("userId") or decoded.get("user_id")
+                if isinstance(user_id, bool) or not str(user_id).isdigit() or not 0 < int(user_id) <= 2147483647:
+                    return context
+                role = decoded.get("role") or decoded.get("role_id") or decoded.get("roleId") or decoded.get("role_code")
+                context.update(user_id=int(user_id), role=ContextualRBAC.normalize_role(role),
+                               branch_id=decoded.get("branch_id") or decoded.get("branchId"), is_authenticated=True)
+            except (jwt.PyJWTError, ValueError, TypeError):
+                return context
 
         # Map role code
         role_codes = {"admin": 1, "staff": 2, "user": 3}

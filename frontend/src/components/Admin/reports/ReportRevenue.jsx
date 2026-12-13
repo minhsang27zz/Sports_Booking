@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { formatBookingDateTime } from '../../../utils/dateTime';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
 
 export default function ReportRevenue({ data }) {
@@ -93,7 +94,7 @@ export default function ReportRevenue({ data }) {
                   <span className="text-gray-500">{r.branch}</span>
                 </div>
                 <div className="text-[11px] text-gray-500 pt-1 border-t border-white/5">
-                  {new Date(r.booking_date).toLocaleDateString('vi-VN')} {r.start_time?.slice(0,5)}
+                  {formatBookingDateTime(r.booking_date, r.start_time)}
                 </div>
               </div>
             ))
@@ -124,7 +125,7 @@ export default function ReportRevenue({ data }) {
                     <td className="px-4 py-3">{r.customer} <br/><span className="text-gray-500 text-[10px]">{r.phone}</span></td>
                     <td className="px-4 py-3">{r.field}</td>
                     <td className="px-4 py-3">{r.branch}</td>
-                    <td className="px-4 py-3">{new Date(r.booking_date).toLocaleDateString('vi-VN')} <br/><span className="text-gray-500 text-[10px]">{r.start_time?.slice(0,5)}</span></td>
+                    <td className="px-4 py-3">{formatBookingDateTime(r.booking_date, r.start_time)}</td>
                     <td className="px-4 py-3 text-right font-bold text-[#2ecc71]">{fmtCurrency(r.total_price)}</td>
                     <td className="px-4 py-3 text-center">
                       <span className={`px-2 py-1 rounded text-[10px] font-bold ${r.payment_status==='paid'?'bg-[#2ecc71]/10 text-[#2ecc71]': r.payment_status==='refunded'?'bg-rose-500/10 text-rose-500' : r.payment_status==='expired'?'bg-gray-500/10 text-gray-400' : 'bg-amber-500/10 text-amber-500'}`}>

@@ -64,58 +64,75 @@ class VietnameseBookingNLU:
                 branch = br_name
                 break
 
-        # 3. Trích xuất Ngày đặt
+        # 3. Trích xuất Ngày đặt (Ưu tiên ngày cụ thể ISO YYYY-MM-DD & DD/MM/YYYY trước từ tương đối)
         target_date = None
-        if any(w in text_lower for w in ["hôm nay", "toi nay", "tối nay", "chieu nay", "chiều nay", "nay"]):
-            target_date = curr.strftime("%Y-%m-%d")
-        elif "ngày mai" in text_lower or "sáng mai" in text_lower or "chiều mai" in text_lower or "tối mai" in text_lower or "mai" in text_lower:
-            target_date = (curr + datetime.timedelta(days=1)).strftime("%Y-%m-%d")
-        elif "ngày kia" in text_lower or "mốt" in text_lower:
-            target_date = (curr + datetime.timedelta(days=2)).strftime("%Y-%m-%d")
-        elif "cuối tuần" in text_lower or "chủ nhật" in text_lower or "chu nhat" in text_lower:
-            days_ahead = 6 - curr.weekday()
-            if days_ahead <= 0:
-                days_ahead += 7
-            target_date = (curr + datetime.timedelta(days=days_ahead)).strftime("%Y-%m-%d")
-        elif "thứ 7" in text_lower or "thu 7" in text_lower or "thứ bảy" in text_lower:
-            days_ahead = 5 - curr.weekday()
-            if days_ahead <= 0:
-                days_ahead += 7
-            target_date = (curr + datetime.timedelta(days=days_ahead)).strftime("%Y-%m-%d")
-        else:
-            # Tìm định dạng DD/MM hoặc YYYY-MM-DD
+        iso_match = re.search(r'\b(\d{4})[/-](\d{1,2})[/-](\d{1,2})\b', text)
+        if iso_match:
+            y_s, m_s, d_s = iso_match.groups()
+            try:
+                dt_iso = datetime.date(int(y_s), int(m_s), int(d_s))
+                target_date = dt_iso.strftime("%Y-%m-%d")
+            except ValueError:
+                pass
+
+        if not target_date:
             d_match = re.search(r'\b(\d{1,2})[/-](\d{1,2})(?:[/-](\d{4}))?\b', text)
             if d_match:
                 d, m, y = d_match.groups()
                 year = int(y) if y else curr.year
                 try:
-                    target_date = f"{year:04d}-{int(m):02d}-{int(d):02d}"
-                except:
+                    dt_dmy = datetime.date(year, int(m), int(d))
+                    target_date = dt_dmy.strftime("%Y-%m-%d")
+                except ValueError:
                     pass
 
-        # 4. Trích xuất Giờ (Time Slot)
+        if not target_date:
+            if any(w in text_lower for w in ["hôm nay", "toi nay", "tối nay", "chieu nay", "chiều nay", "sáng nay", "trưa nay"]) or re.search(r'\bnay\b', text_lower):
+                target_date = curr.strftime("%Y-%m-%d")
+            elif any(w in text_lower for w in ["ngày mai", "sáng mai", "chiều mai", "tối mai"]) or re.search(r'\bmai\b', text_lower):
+                target_date = (curr + datetime.timedelta(days=1)).strftime("%Y-%m-%d")
+            elif "ngày kia" in text_lower or re.search(r'\bmốt\b', text_lower):
+                target_date = (curr + datetime.timedelta(days=2)).strftime("%Y-%m-%d")
+            elif "cuối tuần" in text_lower or "chủ nhật" in text_lower or "chu nhat" in text_lower:
+                days_ahead = 6 - curr.weekday()
+                if days_ahead <= 0:
+                    days_ahead += 7
+                target_date = (curr + datetime.timedelta(days=days_ahead)).strftime("%Y-%m-%d")
+            elif "thứ 7" in text_lower or "thu 7" in text_lower or "thứ bảy" in text_lower:
+                days_ahead = 5 - curr.weekday()
+                if days_ahead <= 0:
+                    days_ahead += 7
+                target_date = (curr + datetime.timedelta(days=days_ahead)).strftime("%Y-%m-%d")
+
+        # 4. Trích xuất Giờ (Time Slot) — hỗ trợ "8h", "08:00", "8 giờ", "18h", "8h và 18h"
         start_time = None
         end_time = None
+        mentioned_hours: List[int] = []
 
         # Dạng "18h - 19h" hoặc "18:00 - 19:00" hoặc "17h30 đến 19h" hoặc "từ 16h đến 18h"
-        range_match = re.search(r'(\d{1,2})(?:h|:)(\d{2})?\s*(?:-|đến|tới)\s*(\d{1,2})(?:h|:)(\d{2})?', text_lower)
+        range_match = re.search(r'(\d{1,2})\s*(?:h|:|giờ)\s*(\d{2})?\s*(?:-|đến|tới)\s*(\d{1,2})\s*(?:h|:|giờ)\s*(\d{2})?', text_lower)
         if range_match:
             sh, sm, eh, em = range_match.groups()
             sm = sm or "00"
             em = em or "00"
             start_time = f"{int(sh):02d}:{sm}"
             end_time = f"{int(eh):02d}:{em}"
+            mentioned_hours.append(int(sh))
         else:
-            # Dạng giờ đơn "18h", "18:00", "7h tối", "17:00"
-            single_match = re.search(r'(\d{1,2})(?:h|:)(\d{2})?(?:\s*(sáng|trưa|chiều|tối))?', text_lower)
-            if single_match:
-                h, m, period = single_match.groups()
-                hour = int(h)
-                m = m or "00"
+            # Bắt tất cả các mốc giờ xuất hiện trong câu (VD: "lúc 8h và 18h", "8 giờ sáng", "18:00")
+            for m_hr in re.finditer(r'(?<!\d)(\d{1,2})\s*(?:h|:|giờ)\s*(\d{2})?(?:\s*(sáng|trưa|chiều|tối))?', text_lower):
+                h_s, m_s, period = m_hr.groups()
+                hour = int(h_s)
+                if hour > 23:
+                    continue
+                m_s = m_s or "00"
                 if period in ["chiều", "tối"] and hour < 12:
                     hour += 12
-                start_time = f"{hour:02d}:{m}"
-                end_time = f"{(hour + 1):02d}:{m}"
+                if hour not in mentioned_hours:
+                    mentioned_hours.append(hour)
+                if not start_time:
+                    start_time = f"{hour:02d}:{m_s}"
+                    end_time = f"{min(23, hour + 1):02d}:{m_s}"
 
         # Nếu chưa trích xuất được giờ mà câu có từ lóng chỉ giờ (ví dụ: "giờ vàng", "giờ cao điểm")
         if not start_time and time_hint:
@@ -125,6 +142,12 @@ class VietnameseBookingNLU:
         # Nếu đã có start_time nhưng chưa có date, mặc định là hôm nay
         if start_time and not target_date:
             target_date = curr.strftime("%Y-%m-%d")
+
+        # Trích xuất field_id nếu người dùng ghi rõ "sân #7" / "field 7" / "sân số 7"
+        explicit_field_id = None
+        m_explicit_fid = re.search(r'(?:sân\s*(?:#|số|id)\s*|field\s*#?\s*)(\d+)', text_lower)
+        if m_explicit_fid:
+            explicit_field_id = int(m_explicit_fid.group(1))
 
         # 5. Trích xuất Ngân sách
         budget = None
@@ -158,14 +181,21 @@ class VietnameseBookingNLU:
             "muốn thuê sân", "muốn book", "đặt", "thuê", "book", "cáp kèo", "kèo phủi"
         ]
 
-        # 1. Xác nhận đặt sân
+        # 3. Tra cứu giá / khuyến mãi / định giá động (tránh nhầm với "tìm sân ... giá tốt/giá rẻ")
+        price_triggers = [
+            "bảng giá", "bao nhiêu tiền", "bao nhiêu 1 tiếng", "bao nhiêu 1 giờ", "bao nhiêu một giờ",
+            "giá bao nhiêu", "hết bao nhiêu", "nhiêu tiền", "khuyến mãi", "voucher", "phụ thu",
+            "giá thuê", "giá sân", "tiền sân", "giá lúc", "giá khung giờ", "giá giờ vàng",
+            "giá giờ cao điểm", "giá giờ thấp điểm", "giá ưu đãi", "giá hôm nay", "giá ngày mai",
+            "kiểm tra giá", "hỏi giá", "xem giá", "check giá", "định giá", "giá động"
+        ]
         if any(w in text_lower for w in confirm_words):
             intent = "confirm_hold"
         # 2. Kiểm tra giờ trống (availability)
         elif any(w in text_lower for w in ["còn trống", "con trong", "trống không", "mấy giờ trống", "còn sân không", "còn slot nào", "có ai book chưa", "trống sau", "còn không"]):
             intent = "check_availability"
-        # 3. Tra cứu giá / khuyến mãi / định giá động (tránh nhầm với "tìm sân ... giá tốt/giá rẻ")
-        elif (any(w in text_lower for w in ["bảng giá", "bao nhiêu tiền", "bao nhiêu 1 tiếng", "giá bao nhiêu", "khuyến mãi", "voucher", "phụ thu", "giá thuê", "kiểm tra giá", "hỏi giá", "định giá"]) or ("giá" in text_lower and not any(w in text_lower for w in ["dưới", "giá rẻ", "giá tốt"]))) and not any(w in text_lower for w in ["tìm sân", "tìm", "có sân nào"]):
+        # 3. Tra cứu giá trực tiếp
+        elif (any(w in text_lower for w in price_triggers) or (re.search(r'\bgiá\b', text_lower) and not any(w in text_lower for w in ["dưới", "giá rẻ", "giá tốt"]))) and not any(w in text_lower for w in ["tìm sân", "có sân nào"]):
             intent = "check_price"
         # 4. Đặt / thuê / giữ chỗ
         elif any(w in text_lower for w in hold_words):
@@ -214,7 +244,9 @@ class VietnameseBookingNLU:
                 "branch": branch,
                 "budget": budget,
                 "court_format": court_format,
-                "surface": surface
+                "surface": surface,
+                "field_id": explicit_field_id,
+                "mentioned_hours": mentioned_hours,
             },
             "need_clarification": need_clarification,
             "clarification_question": clarification_question,

@@ -9,6 +9,7 @@ Nhiệm vụ 3 – Xây dựng mới Tầng 6:
 """
 
 import re
+import math
 import json
 import time
 from typing import Dict, Any, Tuple, Optional, List
@@ -176,8 +177,8 @@ class BusinessBounds:
         if original_base_price <= 0:
             return max(0.0, proposed_price), False
 
-        min_price = round(original_base_price * cls.PRICE_FLOOR_FACTOR, -3)
-        max_price = round(original_base_price * cls.PRICE_CEILING_FACTOR, -3)
+        min_price = float(math.ceil((original_base_price * cls.PRICE_FLOOR_FACTOR - 1e-6) / 1000.0) * 1000)
+        max_price = float(math.floor((original_base_price * cls.PRICE_CEILING_FACTOR + 1e-6) / 1000.0) * 1000)
 
         was_adjusted = False
         final_price = proposed_price

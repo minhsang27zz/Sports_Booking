@@ -98,6 +98,9 @@ services:
       DB_USER: sa
       DB_PASSWORD: "${DB_PASSWORD:-Sporty@2026StrongPass}"
       BOOKING_DB_NAME: "${BOOKING_DB_NAME:-sporty_booking_db}"
+      JWT_SECRET: "${JWT_SECRET:-sporty_jwt_super_secret_key_2026}"
+      IDENTITY_SERVICE_URL: "http://identity-catalog-service:5001"
+      PAYMENT_SERVICE_URL: "http://payment-service:5003"
       RABBITMQ_URI: "amqp://${RABBITMQ_USER:-guest}:${RABBITMQ_PASS:-guest}@rabbitmq:5672"
       NODE_ENV: "${NODE_ENV:-production}"
     ports:
@@ -159,6 +162,10 @@ services:
       DB_USER: sa
       DB_PASSWORD: "${DB_PASSWORD:-Sporty@2026StrongPass}"
       AI_DB_NAME: "${AI_DB_NAME:-sporty_ai_db}"
+      JWT_SECRET: "${JWT_SECRET:-sporty_jwt_super_secret_key_2026}"
+      IDENTITY_SERVICE_URL: "http://identity-catalog-service:5001"
+      BOOKING_SERVICE_URL: "http://booking-service:5002"
+      BOOKING_CHAT_MODEL: "${BOOKING_CHAT_MODEL:-qwen2.5:3b-instruct-q4_K_M}"
       OLLAMA_BASE_URL: "http://ollama:11434"
       OLLAMA_MODEL: "${OLLAMA_MODEL:-llama3}"
     ports:

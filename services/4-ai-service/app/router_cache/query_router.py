@@ -40,23 +40,36 @@ PATTERNS_ANALYTICS_REPORT = [
     r"\b(doanh thu|lợi nhuận|doanh số|thất thu)\b",
     r"\b(dự báo|dự đoán|forecast|nhu cầu|lượng khách)\b",
     r"\b(tỷ lệ lấp đầy|occupancy|hiệu suất sân)\b",
-    r"\b(giờ cao điểm|giờ thấp điểm|peak hour|off peak)\b",
     r"\b(mô phỏng|simulation|báo cáo tài chính|báo cáo vận hành)\b",
     r"\b(random forest|mô hình ml|hệ số giá động|pricing log)\b"
+]
+
+# Luồng giá sân trực tiếp & lịch trống theo giờ/ngày -> BẮT BUỘC định tuyến BOOKING_ACTION & BYPASS Cache!
+PATTERNS_LIVE_PRICE_AND_AVAILABILITY = [
+    r"\b(giá sân|giá thuê sân|giá đặt sân|tiền sân|bảng giá sân|bảng giá thuê|check giá|xem giá|hỏi giá)\b",
+    r"\b(giá lúc|giá khung giờ|giá giờ vàng|giá giờ cao điểm|giá giờ thấp điểm|giá ưu đãi|giá động|giá hiện tại|giá hôm nay|giá ngày mai|giá cuối tuần|giá tối nay|giá sáng nay|giá chiều nay)\b",
+    r"\bgiá\s+\d{1,2}\s*(?:h|:|giờ)\b",
+    r"\b(bao nhiêu tiền|giá bao nhiêu|bao nhiêu một giờ|bao nhiêu 1 giờ|bao nhiêu 1 tiếng|hết bao nhiêu|tốn bao nhiêu|nhiêu tiền)\b",
+    r"\b(còn trống|trống không|lịch trống|còn sân|sân trống|trống sân|mấy giờ trống)\b"
+]
+
+# Từ khóa giá phụ trợ (giày, vợt, gửi xe...) chỉ thuộc FAQ khi không hỏi giá sân / khung giờ
+PATTERNS_AUX_FAQ_PRICE_EXCLUSION = [
+    r"\b(thuê giày|thuê vợt|mua cầu|áo bib|bảng giá phụ trợ|nước uống|quấn cán|phí gửi|gửi xe|thuê trọng tài)\b"
 ]
 
 PATTERNS_BOOKING_ACTION = [
     r"\b(đặt sân|giữ chỗ|thuê sân|đặt giữ|book sân|booking)\b",
     r"\b(tìm sân|tra cứu sân|xem sân|còn sân|sân trống|lịch trống|trống sân)\b",
-    r"\b(sân bóng đá|sân cỏ nhân tạo|sân 5|sân 7|sân 11|sân cầu lông|sân tennis|sân bóng rổ|sân pickleball)\b",
-    r"\b(giá sân|tiền sân|bao nhiêu tiền một giờ|bao nhiêu 1 giờ|bảng giá thuê|check giá)\b",
+    r"\b(sân bóng đá|sân cỏ nhân tạo|sân 5|sân 7|sân 11|sân cầu lông|sân tennis|sân bóng rổ|sân pickleball|sân mini)\b",
+    r"\b(giá sân|tiền sân|bao nhiêu tiền|bao nhiêu một giờ|bao nhiêu 1 giờ|bảng giá thuê|check giá|giá lúc|giá ưu đãi|giá giờ vàng|giá hôm nay)\b",
     r"\b(áp mã|voucher|mã giảm giá|khuyến mãi|mã voucher)\b",
     r"\b(xác nhận|đồng ý|chốt|tiến hành đặt|ok đặt|đặt đi)\b",
     r"\b(quét qr|checkin|check-in|vé qr|quét vé)\b",
     r"\b(hủy giữ chỗ|hủy phiên giữ|hủy hold)\b",
     r"\b(cáp kèo|đá banh|đá bóng|đánh cầu|chơi bóng|bắt kèo)\b",
     r"\b(hôm nay|tối nay|chiều nay|sáng nay|ngày mai|tối mai|cuối tuần)\b",
-    r"\b(\d{1,2}h|\d{1,2}:\d{2})\b"
+    r"\b(\d{1,2}h|\d{1,2}:\d{2}|\d{1,2}\s*giờ)\b"
 ]
 
 PATTERNS_FAQ_POLICY = [
@@ -196,6 +209,29 @@ class SemanticQueryRouter:
         # -------------------------------------------------------------
         # BƯỚC 2: QUY TẮC NEO TỪ KHÓA & REGEX TỐC ĐỘ CAO (< 1ms)
         # -------------------------------------------------------------
+
+        # 2.0. ƯU TIÊN TUYỆT ĐỐI: Truy vấn giá sân trực tiếp / lịch trống theo giờ-ngày
+        # -> BẮT BUỘC đi luồng BOOKING_ACTION và BYPASS SemanticCache để phản ánh ngay bảng giá AI Live!
+        is_analytics_explicit = any(
+            any(re.search(p, st) for st in search_targets)
+            for p in PATTERNS_ANALYTICS_REPORT
+        )
+        is_aux_faq_only = any(
+            any(re.search(p, st) for st in search_targets)
+            for p in PATTERNS_AUX_FAQ_PRICE_EXCLUSION
+        ) and not any(
+            re.search(r"\b(giá sân|tiền sân|sân bóng|sân cầu lông|sân tennis|sân bóng rổ|sân mini|còn trống|lịch trống|\d{1,2}\s*(?:h|:|giờ))\b", st)
+            for st in search_targets
+        )
+        if not is_analytics_explicit and not is_aux_faq_only:
+            for pattern in PATTERNS_LIVE_PRICE_AND_AVAILABILITY:
+                if any(re.search(pattern, st) for st in search_targets):
+                    elapsed_ms = (time.time() - t0) * 1000
+                    return (
+                        ROUTE_BOOKING_ACTION,
+                        0.99,
+                        f"Live price/availability bypass rule: {pattern} ({elapsed_ms:.2f}ms)"
+                    )
 
         # 2.1. Phân tích & Báo cáo (ANALYTICS_REPORT)
         for pattern in PATTERNS_ANALYTICS_REPORT:

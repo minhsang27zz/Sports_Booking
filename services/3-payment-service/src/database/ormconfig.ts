@@ -24,9 +24,11 @@ export const sqlConfig: SqlConfig = {
   server: serverName,
   port: process.env.DB_PORT ? parseInt(process.env.DB_PORT, 10) : 1433,
   database: process.env.PAYMENT_DB_NAME || 'sporty_payment_db',
+  connectionTimeout: 30000,
+  requestTimeout: 60000,
   options: {
     encrypt: process.env.DB_ENCRYPT === 'true',
-    trustServerCertificate: true,
+    trustServerCertificate: process.env.DB_TRUST_SERVER_CERTIFICATE !== 'false',
     enableArithAbort: true,
     ...(instanceName ? { instanceName } : {}),
   },
@@ -178,6 +180,68 @@ export async function initDatabase(): Promise<void> {
           updated_at DATETIME2 DEFAULT GETDATE()
         );
         CREATE INDEX IX_reconciliations_batch_date ON reconciliations(batch_date);
+      END;
+    `);
+
+    // 2b. Idempotent schema migration cho thanh toán Giải đấu (Tournament REG... VietQR & SePay)
+    await p.request().query(`
+      IF COL_LENGTH('dbo.payments', 'payment_type') IS NULL
+      BEGIN
+        ALTER TABLE dbo.payments
+        ADD payment_type VARCHAR(30) NOT NULL CONSTRAINT DF_payments_payment_type DEFAULT 'BOOKING';
+      END;
+
+      IF COL_LENGTH('dbo.payments', 'registration_code') IS NULL
+      BEGIN
+        ALTER TABLE dbo.payments
+        ADD registration_code VARCHAR(40) NULL;
+      END;
+
+      IF COL_LENGTH('dbo.payments', 'tournament_id') IS NULL
+      BEGIN
+        ALTER TABLE dbo.payments
+        ADD tournament_id INT NULL;
+      END;
+
+      IF COL_LENGTH('dbo.payments', 'expires_at') IS NULL
+      BEGIN
+        ALTER TABLE dbo.payments
+        ADD expires_at DATETIME2 NULL;
+      END;
+
+      IF COL_LENGTH('dbo.payments', 'customer_name') IS NULL
+      BEGIN
+        ALTER TABLE dbo.payments
+        ADD customer_name NVARCHAR(150) NULL;
+      END;
+
+      IF COL_LENGTH('dbo.payment_transactions', 'reference_code') IS NULL
+      BEGIN
+        ALTER TABLE dbo.payment_transactions
+        ADD reference_code NVARCHAR(100) NULL;
+      END;
+    `);
+
+    // 2c. Tạo các index mới trong batch riêng (tránh lỗi compile-time MSSQL khi vừa ADD COLUMN)
+    await p.request().query(`
+      IF NOT EXISTS (SELECT * FROM sys.indexes WHERE name = 'IX_payments_registration_code' AND object_id = OBJECT_ID(N'[dbo].[payments]'))
+      BEGIN
+        CREATE NONCLUSTERED INDEX IX_payments_registration_code
+        ON dbo.payments (registration_code)
+        WHERE registration_code IS NOT NULL;
+      END;
+
+      IF NOT EXISTS (SELECT * FROM sys.indexes WHERE name = 'IX_payments_payment_type' AND object_id = OBJECT_ID(N'[dbo].[payments]'))
+      BEGIN
+        CREATE NONCLUSTERED INDEX IX_payments_payment_type
+        ON dbo.payments (payment_type);
+      END;
+
+      IF NOT EXISTS (SELECT * FROM sys.indexes WHERE name = 'UQ_payment_tx_reference_code' AND object_id = OBJECT_ID(N'[dbo].[payment_transactions]'))
+      BEGIN
+        CREATE UNIQUE NONCLUSTERED INDEX UQ_payment_tx_reference_code
+        ON dbo.payment_transactions (reference_code)
+        WHERE reference_code IS NOT NULL;
       END;
     `);
 

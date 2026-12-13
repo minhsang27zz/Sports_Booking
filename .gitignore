@@ -1,11 +1,29 @@
+# =====================================================================
+# SPORTY MICROSERVICES - STRICT GITHUB LEAK-PREVENTION .GITIGNORE
+# Tuyệt đối không để rò rỉ tài liệu nội bộ (.md trừ /README.md),
+# tệp SQL/CSDL, datasets, RAG knowledge base, mô hình AI, dữ liệu
+# nghiệp vụ backend, media runtime và bí mật (.env) lên GitHub.
+# =====================================================================
+
 # ==========================================
-# 1. BIẾN MÔI TRƯỜNG & KHÓA BẢO MẬT (SENSITIVE / SECRETS)
+# 1. TÀI LIỆU MARKDOWN NỘI BỘ (ALL .MD EXCEPT ROOT /README.md)
+# ==========================================
+*.md
+*.MD
+**/*.md
+**/*.MD
+!/README.md
+docs/
+
+# ==========================================
+# 2. BIẾN MÔI TRƯỜNG, KHÓA BẢO MẬT & CREDENTIALS (SECRETS & ENV)
 # ==========================================
 .env
 .env.*
+**/.env
+**/.env.*
 *.env
-!.env.example
-!**/.env.example
+!/.env.example
 *.pem
 *.key
 *.cert
@@ -26,7 +44,125 @@ service-account*.json
 token.json
 
 # ==========================================
-# 2. PYTHON, FASTAPI & AI/ML ARTIFACTS (4-AI-SERVICE)
+# 3. CƠ SỞ DỮ LIỆU, SQL SCHEMA, MIGRATION & DUMP (SQL & DATABASE FILES)
+# ==========================================
+*.sql
+**/*.sql
+*.sql.gz
+*.bak
+*.backup
+*.dump
+*.mdf
+*.ldf
+*.ndf
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+/database/
+**/db_backups/
+**/db_dumps/
+**/migrations/*.sql
+**/sql/
+
+# ==========================================
+# 4. DATASETS, RAG KNOWLEDGE BASE, VECTOR STORES & AI/ML MODELS
+# ==========================================
+# Tập dữ liệu huấn luyện, đánh giá & dữ liệu mô phỏng
+datasets-and-tests/datasets/
+datasets-and-tests/data/
+**/datasets/
+*.jsonl
+*.csv
+*.tsv
+*.parquet
+*.xlsx
+*.xls
+
+# Tri thức nghiệp vụ RAG, bộ dữ liệu đánh giá chuẩn & từ điển nghiệp vụ
+**/knowledge_base/
+**/rag_data/
+**/golden_eval_set.json
+**/*eval_set*.json
+**/slang_dictionary.json
+
+# Vector Store (ChromaDB), mô hình ML đã huấn luyện & trọng số LLM
+**/chroma_db/
+**/chroma*/
+**/vector_store/
+**/ml_models/
+**/saved_models/
+*.gguf
+*.bin
+*.safetensors
+*.pt
+*.pth
+*.onnx
+*.h5
+*.pkl
+*.joblib
+*.npy
+*.npz
+ollama_models/
+Modelfile
+Modelfile.*
+**/Modelfile
+**/Modelfile.*
+
+# Dữ liệu fine-tune QLoRA, kịch bản huấn luyện, benchmark evidence & checkpoint
+services/4-ai-service/training_qlora/*.json
+services/4-ai-service/training_qlora/customer_sft*/
+services/4-ai-service/training_qlora/evidence/
+services/4-ai-service/training_qlora/output_qlora/
+services/4-ai-service/training_qlora/export/
+services/4-ai-service/training_qlora/.qwen-tokenizer/
+
+# ==========================================
+# 5. DỮ LIỆU NGHIỆP VỤ BACKEND, SEED STANDALONE & RUNTIME STORAGE
+# ==========================================
+# Thư mục dữ liệu vận hành, poster/video/ảnh bìa sinh bởi AI, uploads & exports
+/data/
+services/*/data/
+services/4-ai-service/data/
+**/uploads/
+**/storage/
+**/backups/
+**/exports/
+/reports/
+services/*/reports/
+**/temp_audio/
+*.wav
+
+# Tệp seed/fixture dữ liệu độc lập (giữ lại module được runtime import trực tiếp)
+**/seeds/
+**/fixtures/
+**/seed_data/
+**/seed*.sql
+**/seed*.json
+**/seed*.csv
+**/seed*.jsonl
+**/seed*.js
+**/seed*.ts
+**/seed*.py
+!services/1-identity-catalog-service/src/database/seed.ts
+
+# ==========================================
+# 6. NHẬT KÝ & TIẾN TRÌNH (LOGS & RUNTIME PID)
+# ==========================================
+logs/
+**/logs/
+*.log
+*.pid
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
+
+# ==========================================
+# 7. PYTHON, FASTAPI & CACHE (PYTHON ENVIRONMENT)
 # ==========================================
 __pycache__/
 **/__pycache__/
@@ -43,20 +179,8 @@ ENV/
 .ruff_cache/
 .ipynb_checkpoints/
 
-# Trọng số mô hình LLM / Deep Learning dung lượng lớn & nhạy cảm
-*.gguf
-*.bin
-*.onnx
-*.pt
-*.pth
-*.safetensors
-*.h5
-ollama_models/
-**/temp_audio/
-*.wav
-
 # ==========================================
-# 3. THƯ VIỆN & PHỤ THUỘC NODE.JS (DEPENDENCIES)
+# 8. THƯ VIỆN NODE.JS, KẾT QUẢ BUILD & COVERAGE (NODE & BUILD ARTIFACTS)
 # ==========================================
 node_modules/
 **/node_modules/
@@ -64,47 +188,18 @@ node_modules/
 .pnp.js
 .yarn/cache
 .yarn/unplugged
-
-# ==========================================
-# 4. KẾT QUẢ BUILD & COMPILE (BUILD ARTIFACTS)
-# ==========================================
 dist/
 **/dist/
 build/
 **/build/
 out/
 .output/
+coverage/
+**/coverage/
 *.tsbuildinfo
 
 # ==========================================
-# 5. NHẬT KÝ & LOGS
-# ==========================================
-logs/
-**/logs/
-*.log
-npm-debug.log*
-yarn-debug.log*
-yarn-error.log*
-pnpm-debug.log*
-lerna-debug.log*
-
-# ==========================================
-# 6. CƠ SỞ DỮ LIỆU, DUMP & SCRIPT NỘI BỘ NHẠY CẢM
-# ==========================================
-*.sqlite
-*.sqlite3
-*.db
-*.db-journal
-*.mdf
-*.ldf
-*.bak
-*.backup
-*.dump
-*.sql.gz
-
-
-# ==========================================
-# 7. FILE TẠM, CACHE & AI IDE AGENTS
+# 9. FILE TẠM, CACHE, AI IDE AGENTS, IDEs & HỆ ĐIỀU HÀNH
 # ==========================================
 .cache/
 .parcel-cache/
@@ -112,15 +207,12 @@ lerna-debug.log*
 tmp/
 temp/
 *.tmp
+.agent/
 .gemini/
 .cursor/
 .claude/
 .windsurf/
 .aider*
-
-# ==========================================
-# 8. CẤU HÌNH IDE & TRÌNH SOẠN THẢO (IDEs & EDITORS)
-# ==========================================
 .vscode/
 **/.vscode/
 .idea/
@@ -131,10 +223,6 @@ temp/
 *.ntvs*
 *.njsproj
 *.sln.docstates
-
-# ==========================================
-# 9. HỆ ĐIỀU HÀNH (OPERATING SYSTEM)
-# ==========================================
 .DS_Store
 .DS_Store?
 ._*

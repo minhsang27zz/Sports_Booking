@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { formatWallDateTime } from '../../../utils/dateTime';
 
 export default function ReportPayments({ data }) {
   const { data: list = [] } = data;
@@ -57,7 +58,7 @@ export default function ReportPayments({ data }) {
                   <span className="text-gray-500">{r.payment_method}</span>
                 </div>
                 <div className="text-[11px] text-gray-500 pt-1 border-t border-white/5">
-                  {new Date(r.created_at).toLocaleString('vi-VN')}
+                  {formatWallDateTime(r.created_at)}
                 </div>
               </div>
             ))
@@ -89,7 +90,7 @@ export default function ReportPayments({ data }) {
                     <td className="px-4 py-3">{r.customer}</td>
                     <td className="px-4 py-3 text-right font-bold text-[#2ecc71]">{fmtCurrency(r.amount)}</td>
                     <td className="px-4 py-3">{r.payment_method}</td>
-                    <td className="px-4 py-3">{new Date(r.created_at).toLocaleString('vi-VN')}</td>
+                    <td className="px-4 py-3">{formatWallDateTime(r.created_at)}</td>
                     <td className="px-4 py-3 text-center">
                       <span className={`px-2 py-1 rounded text-[10px] font-bold ${r.status==='Thành công'?'bg-[#2ecc71]/10 text-[#2ecc71]': r.status==='Thất bại'?'bg-rose-500/10 text-rose-500' : 'bg-amber-500/10 text-amber-500'}`}>
                         {r.status}

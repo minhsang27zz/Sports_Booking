@@ -54,7 +54,11 @@ def build_system_prompt_4blocks(
     Tạo System Prompt 4 khối súc tích, nạp đúng Persona và ngữ cảnh thời gian thực
     """
     now = current_datetime or datetime.datetime.now()
-    now_str = now.strftime("%Y-%m-%d %H:%M (Thứ %w)" if now.weekday() != 6 else "%Y-%m-%d %H:%M (Chủ Nhật)")
+    now_str = (
+        f"{now.strftime('%Y-%m-%d %H:%M')} (Thứ {now.strftime('%w')})"
+        if now.weekday() != 6
+        else f"{now.strftime('%Y-%m-%d %H:%M')} (Chủ Nhật)"
+    )
     
     role_key = user_role.lower() if user_role and user_role.lower() in PERSONA_ROLES else "user"
     persona = PERSONA_ROLES[role_key]

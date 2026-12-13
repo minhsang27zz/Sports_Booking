@@ -1,0 +1,12 @@
+# Install the PyTorch CUDA wheel separately, as described in COLAB_TRAINING_GUIDE.md.
+transformers==4.51.3
+peft==0.15.2
+accelerate==1.7.0
+bitsandbytes==0.46.1
+safetensors==0.5.3
+psutil==7.0.0
+pydantic==2.11.7
+httpx==0.28.1
+fastapi==0.115.12
+pymssql==2.3.4
+python-dotenv==1.1.0

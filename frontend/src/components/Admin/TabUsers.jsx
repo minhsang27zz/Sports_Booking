@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { formatDateOnly } from '../../utils/dateTime';
 import {
   Search,
   Users,
@@ -470,7 +471,7 @@ export default function TabUsers({ users = [], setUsers, bookings = [] }) {
                           #{bk.id} • {bk.fieldName || `Sân bóng #${bk.field_id || 1}`}
                         </div>
                         <div className="text-[11px] text-slate-400">
-                          Ngày đặt: {new Date(bk.booking_date).toLocaleString('vi-VN')}
+                          Ngày đặt: {formatDateOnly(bk.booking_date)}
                         </div>
                       </div>
                       <div className="text-right">

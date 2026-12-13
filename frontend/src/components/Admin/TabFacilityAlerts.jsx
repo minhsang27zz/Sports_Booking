@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { formatDateTime } from '../../utils/dateTime';
 import {
   AlertTriangle,
   ShieldAlert,
@@ -38,44 +39,47 @@ export default function TabFacilityAlerts({ fields = [] }) {
   });
   const [analyzingReview, setAnalyzingReview] = useState(false);
 
-  const [reviews, setReviews] = useState([
-    {
-      id: 1,
-      customer: 'Trần Văn Nam',
-      court: 'Sân bóng số 1 (Q7)',
-      comment: 'Bề mặt cỏ nhân tạo bị rách và trơn trượt quá nhiều, dễ ngã chấn thương!',
-      sentiment: 'Tiêu cực',
-      aspect: 'Mặt sân',
-      time: '10 phút trước',
-      ai_reply:
-        'Cảm ơn bạn Trần Văn Nam đã phản hồi. Ban quản lý SPORTY Quận 7 xin lỗi vì trải nghiệm chưa tốt và đã cử đội kỹ thuật gia cố lại thảm cỏ ngay hôm nay!',
-      reply_status: 'pending',
-    },
-    {
-      id: 2,
-      customer: 'Lê Hoàng Long',
-      court: 'Sân bóng số 1 (Q7)',
-      comment: 'Cỏ bong tróc ở khu vực trước cầu môn, cần ban quản lý bảo trì gấp!',
-      sentiment: 'Tiêu cực',
-      aspect: 'Mặt sân',
-      time: '1 giờ trước',
-      ai_reply:
-        'Chào bạn Long, SPORTY đã tiếp nhận cảnh báo về khu vực cầu môn Sân số 1 và lên lịch dán keo + bổ sung hạt cao su vào 05h30 sáng mai. Cảm ơn bạn đã góp ý!',
-      reply_status: 'sent',
-    },
-    {
-      id: 3,
-      customer: 'Vũ Đức Thịnh',
-      court: 'Sân cầu lông số 3 (Q1)',
-      comment: 'Hệ thống đèn LED chiếu sáng rất tốt, không bị chói mắt khi đánh cầu.',
-      sentiment: 'Tích cực',
-      aspect: 'Ánh sáng',
-      time: 'Hôm qua',
-      ai_reply:
-        'Cảm ơn bạn Vũ Đức Thịnh đã đánh giá 5 sao cho hệ thống đèn LED chống chói tại SPORTY Quận 1! Hẹn gặp lại bạn ở các trận cầu tiếp theo nhé!',
-      reply_status: 'sent',
-    },
-  ]);
+  const [reviews, setReviews] = useState(() => {
+    const now = Date.now();
+    return [
+      {
+        id: 1,
+        customer: 'Trần Văn Nam',
+        court: 'Sân bóng số 1 (Q7)',
+        comment: 'Bề mặt cỏ nhân tạo bị rách và trơn trượt quá nhiều, dễ ngã chấn thương!',
+        sentiment: 'Tiêu cực',
+        aspect: 'Mặt sân',
+        time: now - 10 * 60_000,
+        ai_reply:
+          'Cảm ơn bạn Trần Văn Nam đã phản hồi. Ban quản lý SPORTY Quận 7 xin lỗi vì trải nghiệm chưa tốt và đã cử đội kỹ thuật gia cố lại thảm cỏ ngay hôm nay!',
+        reply_status: 'pending',
+      },
+      {
+        id: 2,
+        customer: 'Lê Hoàng Long',
+        court: 'Sân bóng số 1 (Q7)',
+        comment: 'Cỏ bong tróc ở khu vực trước cầu môn, cần ban quản lý bảo trì gấp!',
+        sentiment: 'Tiêu cực',
+        aspect: 'Mặt sân',
+        time: now - 60 * 60_000,
+        ai_reply:
+          'Chào bạn Long, SPORTY đã tiếp nhận cảnh báo về khu vực cầu môn Sân số 1 và lên lịch dán keo + bổ sung hạt cao su vào 05h30 sáng mai. Cảm ơn bạn đã góp ý!',
+        reply_status: 'sent',
+      },
+      {
+        id: 3,
+        customer: 'Vũ Đức Thịnh',
+        court: 'Sân cầu lông số 3 (Q1)',
+        comment: 'Hệ thống đèn LED chiếu sáng rất tốt, không bị chói mắt khi đánh cầu.',
+        sentiment: 'Tích cực',
+        aspect: 'Ánh sáng',
+        time: now - 24 * 60 * 60_000,
+        ai_reply:
+          'Cảm ơn bạn Vũ Đức Thịnh đã đánh giá 5 sao cho hệ thống đèn LED chống chói tại SPORTY Quận 1! Hẹn gặp lại bạn ở các trận cầu tiếp theo nhé!',
+        reply_status: 'sent',
+      },
+    ];
+  });
 
   const [editingReplyId, setEditingReplyId] = useState(null);
   const [editingReplyText, setEditingReplyText] = useState('');
@@ -193,7 +197,7 @@ export default function TabFacilityAlerts({ fields = [] }) {
           comment: newReviewForm.comment,
           sentiment: sentMap[an.sentiment] || 'Tiêu cực',
           aspect: detectedAspects,
-          time: 'Vừa xong',
+          time: Date.now(),
           ai_reply: data.ai_customer_reply || 'Cảm ơn bạn đã gửi đánh giá cho SPORTY!',
           reply_status: 'pending',
         };
@@ -327,7 +331,7 @@ export default function TabFacilityAlerts({ fields = [] }) {
               <div className="mt-4 pt-3.5 border-t border-white/15 bg-slate-950/90 rounded-xl p-4 space-y-2.5 text-xs">
                 <div className="flex items-center justify-between flex-wrap gap-2">
                   <span className="font-bold text-purple-300 flex items-center gap-1.5">
-                    <Sparkles size={14} /> Hồ sơ Phương án Kỹ thuật & CSKH do AI Agent lập ({plan.generated_at}):
+                    <Sparkles size={14} /> Hồ sơ Phương án Kỹ thuật & CSKH do AI Agent lập ({formatDateTime(plan.generated_at)}):
                   </span>
                   <div className="flex items-center gap-2">
                     <button
@@ -515,7 +519,7 @@ export default function TabFacilityAlerts({ fields = [] }) {
                       Khía cạnh: {r.aspect}
                     </span>
                   </div>
-                  <span className="text-[11px] text-gray-500">{r.time}</span>
+                  <span className="text-[11px] text-gray-500">{formatDateTime(r.time)}</span>
                 </div>
 
                 <p className="text-gray-200 italic">"{r.comment}"</p>

@@ -8,6 +8,11 @@ from app.booking_agent.extractor_prompts import VietnameseBookingNLU, SYSTEM_EXT
 from app.booking_agent.persona_prompts import build_system_prompt_4blocks
 from app.booking_agent.guardrails import InputGuardrail, BusinessBounds, OutputValidatorAndSelfCorrector
 from app.booking_agent.agent_tools import agent_tools
+from app.booking_agent.booking_advisor import (
+    booking_advisor,
+    detect_tournament_intent,
+    BRANCH_ID_TO_DISPLAY,
+)
 from app.booking_agent.json_schema_validator import AgentOutputValidator
 from app.rag_engine.retriever import SportyKnowledgeRetriever
 from app.router_cache.query_router import (
@@ -19,6 +24,7 @@ from app.router_cache.query_router import (
 )
 from app.router_cache.semantic_cache import SemanticCache
 from app.database.connection import execute_non_query, execute_query
+from app.display_dates import format_booking_date
 from app.mlops.tracer import AIObservabilityTracer, SpanTimer
 from app.mlops.feedback_loop import ActiveLearningFeedbackLoop
 import uuid
@@ -105,12 +111,16 @@ class BookingAgent:
         # BƯỚC 0.5: ĐỊNH TUYẾN Ý ĐỊNH NGỮ NGHĨA 4 LUỒNG (TẦNG 7 - QUERY ROUTER < 10ms)
         # -------------------------------------------------------------
         span_timer.start("router_ms")
-        router = SemanticQueryRouter.get_instance()
-        route_name, route_conf, route_reason = router.route_query(
-            raw_query=user_message,
-            session_context=session,
-            user_role=user_role or "user"
-        )
+        tourn_nlu = detect_tournament_intent(user_message)
+        if tourn_nlu.get("is_tournament_query"):
+            route_name, route_conf, route_reason = ROUTE_BOOKING_ACTION, 1.0, "Live tournament intent bypass"
+        else:
+            router = SemanticQueryRouter.get_instance()
+            route_name, route_conf, route_reason = router.route_query(
+                raw_query=user_message,
+                session_context=session,
+                user_role=user_role or "user"
+            )
         span_timer.stop("router_ms")
         cache_status = "BYPASS"
 
@@ -298,16 +308,59 @@ class BookingAgent:
                 clarification_question = None
 
         # Ghi nhớ pending_intent nếu vẫn còn thiếu thông tin
+        if tourn_nlu.get("is_tournament_query"):
+            intent = "check_tournaments"
+            need_clarification = False
+            clarification_question = None
+
         session["pending_intent"] = intent if need_clarification else None
 
         llm_reply = None
+        live_tournaments_payload: Optional[List[Dict[str, Any]]] = None
+        cross_sell_payload: Optional[Dict[str, Any]] = None
 
         # -------------------------------------------------------------
         # BƯỚC 2: XỬ LÝ THEO Ý ĐỊNH & 3 PERSONA (INTENT DISPATCHER)
         # -------------------------------------------------------------
 
+        # 2.0. TRA CỨU GIẢI ĐẤU TRỰC TIẾP (CHECK_TOURNAMENTS - 100% LIVE, ZERO HALLUCINATION, 0% GPU)
+        if intent == "check_tournaments":
+            span_timer.start("mcp_tool_ms")
+            try:
+                live_tournaments = await booking_advisor.resolve_tournaments_for_query(
+                    tourn_nlu,
+                    user_message=user_message,
+                )
+            except Exception:
+                live_tournaments = []
+            span_timer.stop("mcp_tool_ms")
+
+            live_tournaments_payload = live_tournaments
+            req_bid = tourn_nlu.get("branch_id")
+            b_disp = BRANCH_ID_TO_DISPLAY.get(req_bid) if req_bid is not None else None
+            reply = booking_advisor.format_tournaments_reply(
+                live_tournaments,
+                user_message=user_message,
+                sport_type=tourn_nlu.get("sport_type"),
+                branch_id=req_bid,
+                branch_name=b_disp,
+                want_rules=bool(tourn_nlu.get("want_rules")),
+                want_early_bird=bool(tourn_nlu.get("want_early_bird")),
+                want_prize=bool(tourn_nlu.get("want_prize")),
+            )
+            raw_output = {
+                "intent": "check_tournaments",
+                "entities": last_entities,
+                "need_clarification": False,
+                "clarification_question": None,
+                "requires_user_confirmation": False,
+                "confirmation_payload": None,
+                "reply_message": reply,
+                "suggestions": booking_advisor.build_context_suggestions({"intent": "check_tournaments"}),
+            }
+
         # 2.1. NGƯỜI DÙNG XÁC NHẬN GIỮ CHỖ (CONFIRM HOLD)
-        if intent == "confirm_hold" or (session.get("pending_confirmation") and any(w in user_message.lower() for w in ["xác nhận", "đồng ý", "ok", "đặt đi", "chốt", "tiến hành"])):
+        elif intent == "confirm_hold" or (session.get("pending_confirmation") and any(w in user_message.lower() for w in ["xác nhận", "đồng ý", "ok", "đặt đi", "chốt", "tiến hành"])):
             pending = session.get("pending_confirmation")
             if pending:
                 field_id = pending.get("field_id", 1)
@@ -337,7 +390,7 @@ class BookingAgent:
                     reply = (
                         f"🎉 **Xác nhận giữ chỗ thành công!**\n\n"
                         f"🏟️ Sân: **{pending.get('field_name')}**\n"
-                        f"📅 Ngày: **{date}**\n"
+                        f"📅 Ngày: **{format_booking_date(date)}**\n"
                         f"⏰ Khung giờ: **{start_time} - {end_time}**\n"
                         f"💵 Tổng tiền: **{pending.get('price', 160000):,.0f}đ**\n"
                         f"⏱️ Khung giờ này được giữ riêng cho bạn trong **10 phút**.\n\n"
@@ -407,7 +460,7 @@ class BookingAgent:
             end_time = last_entities.get("end_time") or "19:00"
 
             span_timer.start("mcp_tool_ms")
-            matching_fields = await agent_tools.find_available_fields(sport, branch)
+            matching_fields = await agent_tools.find_available_fields(sport, branch, date=date, start_time=start_time, end_time=end_time)
             span_timer.stop("mcp_tool_ms")
             chosen_field = matching_fields[0] if matching_fields else {
                 "id": 1,
@@ -431,20 +484,30 @@ class BookingAgent:
             start_time = last_entities.get("start_time") or "18:00"
             end_time = last_entities.get("end_time") or "19:00"
             span_timer.start("mcp_tool_ms")
-            fields = await agent_tools.find_available_fields(sport, branch)
+            fields = await agent_tools.find_available_fields(sport, branch, date=date, start_time=start_time, end_time=end_time)
             span_timer.stop("mcp_tool_ms")
 
             top_proposal = None
             if fields:
-                field_names = [f"• **{f['name']}** ({f.get('branch_name', 'SPORTY')}) - Giá: {float(f.get('price_per_hour', 160000)):,.0f}đ/giờ" for f in fields[:4]]
+                field_names = []
+                for f in fields[:4]:
+                    eff_p = float(f.get("effective_price") or f.get("live_price") or f.get("price_per_hour", 160000))
+                    f_note = ""
+                    if f.get("is_dynamic_price") and f.get("change_percent"):
+                        chg = float(f["change_percent"])
+                        r_name = f.get("rule_name") or ("Giờ vàng" if chg > 0 else "Ưu đãi")
+                        f_note = f" ({chg:+.0f}% {r_name})"
+                    field_names.append(f"• **{f['name']}** ({f.get('branch_name', 'SPORTY')}) - Giá: **{eff_p:,.0f}đ/giờ**{f_note}")
+
                 reply = (
-                    f"SPORTY tìm thấy các sân đang còn trống phù hợp với yêu cầu của bạn:\n\n" +
+                    f"SPORTY tìm thấy các sân đang còn trống ngày **{format_booking_date(date)}** ({start_time} - {end_time}):\n\n" +
                     "\n".join(field_names) +
                     f"\n\nBạn có thể nhấn **Xác nhận giữ chỗ (10p)** bên dưới hoặc nhắn khung giờ mong muốn nhé!"
                 )
                 top_f = fields[0]
-                base_price = float(top_f.get("price_per_hour", 160000))
-                clamped_price, was_clamped = BusinessBounds.clamp_price(base_price, base_price)
+                eff_p = float(top_f.get("effective_price") or top_f.get("live_price") or top_f.get("price_per_hour", 160000))
+                base_price = float(top_f.get("base_price") or top_f.get("price_per_hour", 160000))
+                clamped_price, was_clamped = BusinessBounds.clamp_price(eff_p, base_price)
                 
                 top_proposal = {
                     "field_id": top_f.get("id", 1),
@@ -453,7 +516,9 @@ class BookingAgent:
                     "date": date,
                     "time_slot": f"{start_time} - {end_time}",
                     "price": clamped_price,
-                    "original_price": base_price
+                    "original_price": base_price,
+                    "is_dynamic_price": bool(top_f.get("is_dynamic_price")),
+                    "change_percent": top_f.get("change_percent", 0.0),
                 }
                 session["pending_confirmation"] = top_proposal
             else:
@@ -474,31 +539,127 @@ class BookingAgent:
                 ]
             }
 
-        # 2.5. TRA CỨU GIÁ (CHECK PRICE)
+        # 2.5. TRA CỨU GIÁ (CHECK PRICE) — LUÔN ĐỌC GIÁ LIVE TỪ 2-BOOKING-SERVICE (PORT 5002)
         elif intent == "check_price":
-            # Phản hồi theo Persona
-            if user_role == "admin":
+            sport = last_entities.get("sport_type")
+            branch = last_entities.get("branch")
+            date = last_entities.get("date") or datetime.date.today().strftime("%Y-%m-%d")
+            start_time = last_entities.get("start_time")
+            explicit_fid = last_entities.get("field_id")
+            mentioned_hours = last_entities.get("mentioned_hours") or []
+
+            def _fmt_vnd_dot(val: float) -> str:
+                return f"{int(round(val)):,}".replace(",", ".") + "đ"
+
+            span_timer.start("mcp_tool_ms")
+            live_fields = await agent_tools.find_available_fields(
+                sport if not explicit_fid else None,
+                branch,
+                date=date,
+                start_time=start_time,
+            )
+            span_timer.stop("mcp_tool_ms")
+
+            # Ưu tiên đúng sân khách gọi tên hoặc chỉ định ID (VD: "Mini C", "Sân #7", "Riverside", "Sky")
+            msg_low = user_message.lower()
+            matched_specific: List[Dict[str, Any]] = []
+            for f in live_fields:
+                fid = int(f.get("id") or f.get("field_id") or 0)
+                fname_l = str(f.get("name") or "").lower()
+                if explicit_fid and fid == int(explicit_fid):
+                    matched_specific.append(f)
+                    continue
+                if fname_l:
+                    if fname_l in msg_low:
+                        matched_specific.append(f)
+                        continue
+                    tokens = [t for t in fname_l.split() if t]
+                    if len(tokens) >= 2 and " ".join(tokens[-2:]) in msg_low:
+                        matched_specific.append(f)
+                        continue
+                    # Kiểm tra từ phân biệt riêng (vd: "riverside", "sky", "đa năng")
+                    distinctive = [t for t in tokens if len(t) >= 3 and t not in ["sân", "bóng", "đá", "cầu", "lông", "nhân", "tạo", "cỏ", "tennis", "rổ"]]
+                    if distinctive and all(t in msg_low for t in distinctive):
+                        matched_specific.append(f)
+
+            target_fields = matched_specific if matched_specific else live_fields[:4]
+
+            if target_fields:
+                price_lines = []
+                for f in target_fields[:4]:
+                    base_p = float(f.get("base_price") or f.get("price_per_hour", 160000))
+                    slot_map = f.get("live_slot_prices") or {}
+
+                    if len(mentioned_hours) > 1 and slot_map:
+                        sub_parts = []
+                        for hr in mentioned_hours[:4]:
+                            sk = f"{int(hr):02d}:00"
+                            sp = slot_map.get(sk)
+                            if sp:
+                                ep = float(sp.get("effectivePrice") or base_p)
+                                chg = float(sp.get("changePercent") or 0.0)
+                                is_dyn = bool(sp.get("isDynamicPrice"))
+                                badge = f" ({chg:+.0f}%)" if (is_dyn and abs(chg) > 0.01) else ""
+                                sub_parts.append(f"{sk}: **{_fmt_vnd_dot(ep)}**{badge}")
+                        if sub_parts:
+                            price_lines.append(
+                                f"• **{f['name']}** ({f.get('branch_name', 'SPORTY')}) — "
+                                + " | ".join(sub_parts)
+                                + f" (giá niêm yết: {_fmt_vnd_dot(base_p)})"
+                            )
+                            continue
+
+                    eff_p = float(f.get("effective_price") or f.get("live_price") or base_p)
+                    note = ""
+                    if f.get("is_dynamic_price") and f.get("change_percent"):
+                        chg = float(f["change_percent"])
+                        r_lbl = f.get("rule_name") or ("Giờ vàng" if chg > 0 else "Ưu đãi")
+                        note = f" ({chg:+.0f}% {r_lbl})"
+                    elif not start_time and f.get("has_dynamic_pricing"):
+                        min_p = float(f.get("min_effective_price") or base_p)
+                        max_p = float(f.get("max_effective_price") or base_p)
+                        if min_p != max_p:
+                            note = f" (giá động trong ngày: {_fmt_vnd_dot(min_p)} – {_fmt_vnd_dot(max_p)})"
+
+                    price_lines.append(
+                        f"• **{f['name']}** ({f.get('branch_name', 'SPORTY')}): "
+                        f"**{_fmt_vnd_dot(eff_p)}/giờ**{note} (giá niêm yết: {_fmt_vnd_dot(base_p)})"
+                    )
+
+                persona_footer = ""
+                if user_role == "admin":
+                    persona_footer = "\n\n📊 *Admin Persona: Rào chắn định giá động hiện khóa cứng ở Sàn 60% — Trần 110%.*"
+                elif user_role == "staff":
+                    persona_footer = "\n\n📋 *Staff Persona: Giá hiển thị đã đồng bộ Live với Lịch Nhân Viên & Trang Đặt Sân.*"
+
+                reply = (
+                    f"🏷️ **Bảng giá thực tế ngày {format_booking_date(date)}**" + (f" (khung {start_time})" if start_time else "") + ":\n\n"
+                    + "\n".join(price_lines)
+                    + "\n\n💡 *Giá được đồng bộ trực tiếp từ hệ thống định giá động SPORTY AI (khớp 100% Trang Đặt Sân Chính Thức)!*"
+                    + persona_footer
+                )
+            elif user_role == "admin":
                 reply = (
                     "📊 **Báo cáo Phân tích Giá & Doanh thu (Admin Persona)**:\n"
-                    "- Khung giờ thấp điểm (11h-16h): Áp dụng Dynamic Pricing giảm 20% (sàn 60%).\n"
-                    "- Giờ vàng (17h30-20h30): Nhu cầu cao, giá niêm yết +10% (trần 110%).\n"
-                    "- Bạn có thể điều chỉnh cấu hình hệ số trong tab 'Dự báo & Định giá AI'."
+                    "- Khung giờ thấp điểm (06h-15h): Áp dụng Dynamic Pricing giảm giá kích cầu (Sàn cứng 60%).\n"
+                    "- Giờ vàng (17h-21h): Nhu cầu cao, phụ thu tối đa +10% (Trần cứng 110%).\n"
+                    "- Bạn có thể quản lý và duyệt bảng giá trong tab 'Dự báo & Định giá AI'."
                 )
             elif user_role == "staff":
                 reply = (
                     "📋 **Bảng Giá & Quy định Ca Trực (Staff Persona)**:\n"
-                    "- Sân bóng đá 5: 160k - 200k/giờ • Sân 7: 250k - 320k/giờ.\n"
-                    "- Cầu lông: 70k - 90k/giờ • Tennis: 220k - 280k/giờ.\n"
+                    "- Sân bóng đá 5: 160.000đ - 200.000đ/giờ • Sân 7: 250.000đ - 320.000đ/giờ.\n"
+                    "- Cầu lông: 50.000đ - 90.000đ/giờ • Tennis: 150.000đ - 280.000đ/giờ.\n"
                     "- Lưu ý kiểm tra mã QR Check-in trước khi bàn giao sân và bóng cho khách."
                 )
             else:
                 reply = (
                     "Bảng giá thuê sân tiêu chuẩn tại SPORTY:\n"
-                    "⚽ **Sân bóng đá 5 người**: 120.000đ - 160.000đ/giờ (Giờ vàng 17h-21h: 200.000đ)\n"
-                    "🏸 **Sân cầu lông thảm thi đấu**: 60.000đ - 90.000đ/giờ\n"
-                    "🎾 **Sân tennis ngoài trời**: 220.000đ - 280.000đ/giờ\n"
-                    "🏀 **Sân bóng rổ**: 100.000đ - 150.000đ/giờ\n\n"
-                    "💡 *Mách nhỏ: Đặt sân qua AI được giữ chỗ 10 phút và áp dụng mã giảm giá tự động!*"
+                    "⚽ **Sân bóng đá 5 người**: 120.000đ - 180.000đ/giờ (Giờ vàng 17h-21h: tối đa +10%)\n"
+                    "🏸 **Sân cầu lông thảm thi đấu**: 50.000đ - 90.000đ/giờ\n"
+                    "🎾 **Sân tennis ngoài trời**: 150.000đ - 280.000đ/giờ\n"
+                    "🏀 **Sân bóng rổ**: 80.000đ - 150.000đ/giờ\n\n"
+                    "💡 *Mách nhỏ: Đặt sân qua AI được giữ chỗ 10 phút và khóa cứng mức giá ưu đãi!*"
                 )
 
             raw_output = {
@@ -601,6 +762,33 @@ class BookingAgent:
             }
 
         # -------------------------------------------------------------
+        # BƯỚC 2.7: GỢI Ý GIẢI ĐẤU THEO NGỮ CẢNH (MAX 1 LẦN / GIẢI / PHIÊN)
+        # -------------------------------------------------------------
+        if (
+            intent in ["hold_slot", "search_fields", "check_availability", "check_price"]
+            and not raw_output.get("need_clarification")
+            and last_entities.get("sport_type")
+            and raw_output.get("reply_message")
+        ):
+            try:
+                cs = await booking_advisor.get_contextual_tournament_cross_sell(
+                    session_id=session_id,
+                    sport_type=last_entities.get("sport_type"),
+                    branch_name=last_entities.get("branch"),
+                    user_id=user_id,
+                    history_texts=session.get("history", []),
+                )
+                if cs and cs.get("sentence"):
+                    raw_output["reply_message"] = f"{str(raw_output['reply_message']).rstrip()}\n\n{cs['sentence']}"
+                    cross_sell_payload = {
+                        "slug": cs["slug"],
+                        "title": cs["title"],
+                        "url": cs["detail_url"],
+                    }
+            except Exception:
+                pass
+
+        # -------------------------------------------------------------
         # BƯỚC 3: KIỂM SOÁT ĐẦU RA BẰNG LỚP 3 OUTPUT VALIDATOR
         # -------------------------------------------------------------
         is_valid, validated_output, val_msg = AgentOutputValidator.validate_and_sanitize(raw_output)
@@ -641,7 +829,9 @@ class BookingAgent:
         result_payload["proposed_booking"] = validated_output.get("confirmation_payload")
         
         executed_tool = None
-        if intent in ["search_fields", "check_availability"] and not validated_output.get("need_clarification"):
+        if intent == "check_tournaments":
+            executed_tool = "get_live_tournaments"
+        elif intent in ["search_fields", "check_availability"] and not validated_output.get("need_clarification"):
             executed_tool = "find_available_fields"
         elif intent == "confirm_hold" and not validated_output.get("need_clarification"):
             executed_tool = "create_booking_hold"
@@ -651,6 +841,10 @@ class BookingAgent:
         result_payload["executed_tool"] = executed_tool
         result_payload["session_id"] = session_id
         result_payload["user_role"] = user_role
+        if live_tournaments_payload is not None:
+            result_payload["tournaments"] = live_tournaments_payload
+        if cross_sell_payload is not None:
+            result_payload["cross_sell_tournament"] = cross_sell_payload
 
         # Tầng 7: Tự động lưu vào Semantic Cache nếu là luồng FAQ_POLICY vừa sinh hợp lệ (Cache Miss -> Store)
         if route_name == ROUTE_FAQ_POLICY and cache_status == "MISS" and is_valid:

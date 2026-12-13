@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
+import { formatDateTime } from '../../utils/dateTime';
 import {
   Bot,
   Cpu,
@@ -21,6 +22,11 @@ import {
   Lock,
 } from 'lucide-react';
 import { API_BASE_URL } from '../../utils/apiConfig';
+
+const authHeaders = () => {
+  const token = localStorage.getItem('token');
+  return token ? { Authorization: `Bearer ${token}` } : {};
+};
 
 const SAMPLE_PROMPTS = [
   'Tìm sân cầu lông trống lúc 18h tối nay',
@@ -100,7 +106,7 @@ export default function TabAIAgentConfig() {
 
   const fetchConversations = useCallback(async () => {
     try {
-      const res = await fetch(`${API_BASE_URL}/api/ai/admin/conversations?limit=30`);
+      const res = await fetch(`${API_BASE_URL}/api/ai/admin/conversations?limit=30`, { headers: authHeaders() });
       if (res.ok) {
         const data = await res.json();
         setConvData({
@@ -229,14 +235,15 @@ export default function TabAIAgentConfig() {
     try {
       const res = await fetch(`${API_BASE_URL}/api/ai/admin/playground`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...authHeaders() },
         body: JSON.stringify({
           message: textToRun,
-          session_id: 'admin_playground_session',
+          session_id: resetCtx ? null : playgroundResult?.session_state?.session_id,
           reset_context: resetCtx,
         }),
       });
       const data = await res.json();
+      if (!res.ok) throw new Error(data.detail?.message || data.detail || 'Không chạy được Playground');
       setPlaygroundResult(data);
       fetchConversations();
     } catch (e) {
@@ -248,8 +255,12 @@ export default function TabAIAgentConfig() {
 
   const handleClearMemorySessions = async () => {
     try {
-      await fetch(`${API_BASE_URL}/api/ai/admin/conversations`, { method: 'DELETE' });
-      showToast('🧹 Đã xóa toàn bộ bộ nhớ ngữ cảnh hội thoại tạm thời!');
+      const response = await fetch(`${API_BASE_URL}/api/ai/admin/conversations`, {
+        method: 'DELETE', headers: authHeaders(),
+      });
+      if (!response.ok) throw new Error('Không thể làm mới hội thoại.');
+      setPlaygroundResult(null);
+      showToast('🧹 Đã xóa các phiên thử nghiệm của bạn.');
       fetchConversations();
       fetchAgentConfig();
     } catch (e) {
@@ -321,7 +332,7 @@ export default function TabAIAgentConfig() {
                 id: 'A1',
                 name: 'Chatbot Đặt Sân (Booking Agent)',
                 engine: `Ollama (${config.model})`,
-                accuracy_label: `NLU ${config.nlu_accuracy_pct}% • Tool 100%`,
+                accuracy_label: "NLU kết hợp Ollama và kiểm tra nghiệp vụ",
                 description: 'Hiểu tiếng Việt tự nhiên, lưu ngữ cảnh đa lượt, bắt buộc xác nhận.',
               },
               {
@@ -566,7 +577,7 @@ export default function TabAIAgentConfig() {
                 💡 Mẹo: Sau khi chỉnh sửa System Prompt hoặc tham số, hãy nhấn <strong>Lưu Cấu Hình Agent</strong> ở góc trên bên phải.
               </span>
               <span className="text-emerald-400 font-semibold shrink-0">
-                Cập nhật lần cuối: {config.last_trained_at || 'Hôm nay'}
+                Cập nhật lần cuối: {formatDateTime(config.last_trained_at)}
               </span>
             </div>
           </div>
@@ -723,7 +734,7 @@ export default function TabAIAgentConfig() {
               {retrainReport && (
                 <div className="p-3 rounded-xl bg-slate-950/90 border border-purple-500/30 text-xs space-y-1">
                   <div className="text-emerald-400 font-bold">
-                    ✓ NLU Tiếng Việt: Độ chính xác {retrainReport.results?.nlu_benchmark?.accuracy_percent}% (
+                    ✓ Bộ quy tắc NLU cũ: Độ chính xác {retrainReport.results?.nlu_benchmark?.accuracy_percent}% (
                     {retrainReport.results?.nlu_benchmark?.total_commands} câu lệnh)
                   </div>
                   <div className="text-blue-400 font-bold">

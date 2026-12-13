@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import axios from 'axios';
 
 export interface FieldInfo {
@@ -28,6 +28,26 @@ export class CatalogClientService {
   // In-memory cache với TTL 60s
   private fieldsCache: { data: FieldInfo[]; expiry: number } | null = null;
   private usersCache: { data: UserInfo[]; expiry: number } | null = null;
+
+  clearCache(): void {
+    this.fieldsCache = null;
+    this.usersCache = null;
+  }
+
+  async requireBookableField(fieldId: number): Promise<FieldInfo> {
+    const response = await axios.get(`${this.identityUrl}/api/internal/fields/${fieldId}`, {
+      timeout: 3000,
+      validateStatus: status => status === 200 || status === 404,
+    }).catch(() => { throw new ServiceUnavailableException('Không thể kiểm tra danh mục sân'); });
+    const field = response.data?.data;
+    if (response.status === 404 || (field && field.status !== 'active')) {
+      throw new NotFoundException('Sân ngừng hoạt động hoặc không tồn tại');
+    }
+    if (!response.data?.success || !field || Number(field.id) !== fieldId || !(Number(field.price_per_hour) > 0)) {
+      throw new ServiceUnavailableException('Thông tin giá sân chưa đầy đủ');
+    }
+    return field;
+  }
 
   async getFieldById(fieldId: number): Promise<FieldInfo | null> {
     try {

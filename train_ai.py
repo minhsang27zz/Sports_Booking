@@ -1,5 +1,5 @@
 """
-SPORTY - ALL-IN-ONE AI & ML TRAINING PIPELINE
+SPORTY - PIPELINE HUẤN LUYỆN DỰ BÁO VÀ KIỂM ĐỊNH AI
 File: train_ai.py
 Chạy lệnh: py train_ai.py  (hoặc: npm run train:ai)
 """
@@ -52,7 +52,7 @@ def step1_train_demand_forecasting():
     print(f" 💾 Đã lưu trọng số tại: {train_info['rf_model_path']}")
 
 
-def step2_train_and_verify_booking_agent():
+def step2_evaluate_and_register_booking_agent():
     print_banner("BƯỚC 2/4: KIỂM ĐỊNH & ĐỒNG BỘ TRỢ LÝ AI ĐẶT SÂN TIẾNG VIỆT (A1)")
     eval_dir = os.path.join(AI_SERVICE_DIR, "datasets-and-tests")
     if eval_dir not in sys.path:
@@ -72,13 +72,21 @@ def step2_train_and_verify_booking_agent():
         modelfile_path = os.path.join(AI_SERVICE_DIR, "Modelfile")
         if os.path.exists(modelfile_path):
             import subprocess
-            res_list = subprocess.run([ollama_bin, "list"], capture_output=True, text=True, encoding="utf-8", errors="ignore")
-            if "qwen2.5:3b-instruct-q4_K_M" in (res_list.stdout or ""):
-                print(" 🔧 Đang biên dịch Custom Model 'sporty-booking-agent' từ Modelfile...")
-                subprocess.run([ollama_bin, "create", "sporty-booking-agent", "-f", modelfile_path], check=False)
-                print(" ✅ Đã nạp thành công mô hình 'sporty-booking-agent' vào Ollama!")
+            res_list = subprocess.run(
+                [ollama_bin, "list"], capture_output=True, text=True, encoding="utf-8", errors="replace"
+            )
+            if res_list.returncode != 0:
+                print(" ℹ️  Không đọc được danh sách model Ollama.")
+                return
+            installed = {line.split()[0] for line in res_list.stdout.splitlines() if line.strip()}
+            if "sporty-booking-agent:latest" in installed:
+                print(" ℹ️  sporty-booking-agent:latest đã có trong Ollama.")
+            elif "qwen2.5:3b-instruct-q4_K_M" in installed:
+                print(" 🔧 Đăng ký cấu hình sporty-booking-agent từ Modelfile.")
+                subprocess.run([ollama_bin, "create", "sporty-booking-agent", "-f", modelfile_path], check=True)
+                print(" ✅ Đăng ký cấu hình thành công.")
     else:
-        print(" ℹ️  Máy chưa cài Ollama CLI -> Hệ thống tự động chạy bằng động cơ Hybrid NLU Cục bộ (tốc độ < 15ms, độ chính xác > 95%, không cần cài thêm phần mềm ngoài).")
+        print(" ℹ️  Ollama CLI chưa sẵn sàng. Kết quả NLU ở trên đến từ bộ luật.")
 
 
 def step3_evaluate_sentiment_nlp():
@@ -95,29 +103,22 @@ def step3_evaluate_sentiment_nlp():
 
 
 def step4_validate_sft_qlora():
-    print_banner("BƯỚC 4/4: KIỂM ĐỊNH TẬP DỮ LIỆU SFT 1.000 MẪU & MLOPS QLORA (S4)")
-    from training_qlora.train_qwen25_3b_qlora import validate_dataset_dry_run, DEFAULT_DATASET
-    from app.mlops.ragas_evaluator import RagasEvaluator
+    print_banner("BƯỚC 4/4: KIỂM ĐỊNH CẤU TRÚC DỮ LIỆU SFT CHATBOT")
+    from training_qlora.customer_dataset import DEFAULT_DATASET, load_dataset
 
-    if DEFAULT_DATASET.exists():
-        stats = validate_dataset_dry_run(DEFAULT_DATASET)
-        print(f" 📦 Dataset SFT: {DEFAULT_DATASET.name}")
-        print(f" 📊 Số mẫu ChatML hợp lệ: {stats['valid_chatml_samples']} / {stats['total_lines']} ({stats['valid_percentage']}%)")
-        print(f" 🧠 Số mẫu có Thought CoT: {stats['thought_cot_samples']} | MCP Tool calls: {stats['tool_call_samples']}")
-        print(f" 📏 Độ dài Token TB: {stats['token_length_stats']['avg_tokens']} tokens (P95: {stats['token_length_stats']['p95_tokens']})")
-        print(f" ✅ Trạng thái Dry-run: {stats['dry_run_status']}")
-    else:
-        print(f" ℹ️  Chưa tìm thấy {DEFAULT_DATASET.name}, vui lòng chạy dataset_curator.py trước.")
+    for split, rows in load_dataset(DEFAULT_DATASET).items():
+        print(f" 📦 {split}: {len(rows)} mẫu hợp lệ theo schema và checksum.")
+    print(" Để đo token và cập nhật trọng số QLoRA, xem training_qlora/COLAB_TRAINING_GUIDE.md.")
 
 
 if __name__ == "__main__":
     print("\n" + "#" * 72)
-    print(" 🏆 HỆ THỐNG HUẤN LUYỆN TRÍ TUỆ NHÂN TẠO SPORTY (ALL-IN-ONE TRAINER)")
+    print(" 🏆 HUẤN LUYỆN DỰ BÁO VÀ KIỂM ĐỊNH AI SPORTY")
     print("#" * 72)
     step1_train_demand_forecasting()
-    step2_train_and_verify_booking_agent()
+    step2_evaluate_and_register_booking_agent()
     step3_evaluate_sentiment_nlp()
     step4_validate_sft_qlora()
     print("\n" + "=" * 72)
-    print(" 🎉 HOÀN TẤT HUẤN LUYỆN TOÀN BỘ AGENT & MODEL AI VÀO DỰ ÁN!")
+    print(" ✅ HOÀN TẤT HUẤN LUYỆN DỰ BÁO VÀ KIỂM ĐỊNH. QLORA CÓ LỆNH RIÊNG.")
     print("=" * 72 + "\n")

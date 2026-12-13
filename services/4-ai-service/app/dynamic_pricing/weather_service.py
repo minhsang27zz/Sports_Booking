@@ -11,9 +11,39 @@ OPENWEATHERMAP_API_KEY = os.getenv("OPENWEATHERMAP_API_KEY", "").strip()
 OPENWEATHERMAP_BASE_URL = "https://api.openweathermap.org/data/2.5"
 
 BRANCH_COORDINATES = {
-    1: {"name": "Chi nhánh Quận 1", "lat": 10.7769, "lon": 106.7009, "district": "Quận 1"},
-    2: {"name": "Chi nhánh Quận 7", "lat": 10.7340, "lon": 106.7218, "district": "Quận 7"},
-    3: {"name": "Chi nhánh Thủ Đức", "lat": 10.8494, "lon": 106.7716, "district": "TP. Thủ Đức"}
+    1: {
+        "name": "SPORTY Quận 1",
+        "lat": 10.7716,
+        "lon": 106.7012,
+        "district": "Quận 1",
+        "fallback_temp": 32.5,
+        "fallback_feels": 35.0,
+        "fallback_humidity": 65,
+        "fallback_rain_prob": 10,
+        "fallback_desc": "Trời nắng nhẹ, điều kiện thi đấu trung tâm lý tưởng",
+    },
+    2: {
+        "name": "SPORTY Quận 7",
+        "lat": 10.7292,
+        "lon": 106.7198,
+        "district": "Quận 7",
+        "fallback_temp": 31.8,
+        "fallback_feels": 34.0,
+        "fallback_humidity": 70,
+        "fallback_rain_prob": 15,
+        "fallback_desc": "Nắng ấm gió mát ven sông Nam Sài Gòn, thuận lợi đá sân ngoài trời",
+    },
+    3: {
+        "name": "SPORTY Thủ Đức",
+        "lat": 10.8498,
+        "lon": 106.7585,
+        "district": "TP. Thủ Đức",
+        "fallback_temp": 31.0,
+        "fallback_feels": 33.2,
+        "fallback_humidity": 73,
+        "fallback_rain_prob": 20,
+        "fallback_desc": "Nhiều mây nhẹ, không khí mát mẻ phù hợp thi đấu",
+    },
 }
 
 class WeatherService:
@@ -29,18 +59,18 @@ class WeatherService:
 
     def _get_fallback_weather(self, branch_id: int) -> Dict[str, Any]:
         branch = BRANCH_COORDINATES.get(branch_id, BRANCH_COORDINATES[1])
-        # Mô phỏng thời tiết nắng đẹp tiêu biểu TP.HCM
+        # Mô phỏng thời tiết tiêu biểu phân hóa theo từng chi nhánh TP.HCM
         return {
             "source": "fallback_offline",
             "branch_id": branch_id,
             "branch_name": branch["name"],
             "district": branch["district"],
             "weather_condition": "sunny",
-            "weather_description": "Trời nắng, điều kiện chơi thể thao lý tưởng",
-            "temperature_c": 32.5,
-            "feels_like_c": 35.0,
-            "humidity": 65,
-            "rain_probability": 10,
+            "weather_description": branch["fallback_desc"],
+            "temperature_c": branch["fallback_temp"],
+            "feels_like_c": branch["fallback_feels"],
+            "humidity": branch["fallback_humidity"],
+            "rain_probability": branch["fallback_rain_prob"],
             "is_raining": False,
             "timestamp": time.strftime("%Y-%m-%d %H:%M:%S")
         }

@@ -1,17 +1,41 @@
-import React, { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import React, { useState, useEffect } from 'react';
+import { useNavigate, useLocation } from 'react-router-dom';
 import axios from 'axios';
 import { API_BASE_URL } from '../utils/apiConfig';
+import {
+  captureReferralFromUrl,
+  getActiveReferralCode,
+  clearReferralCode,
+  normalizeReferralCode,
+} from '../utils/referralTracker';
 
 const Auth = () => {
-  const [isLogin, setIsLogin] = useState(true);
+  const location = useLocation();
+  const [isLogin, setIsLogin] = useState(() => {
+    const params = new URLSearchParams(location.search);
+    return !(params.get('mode') === 'register' || params.get('ref'));
+  });
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
   const [phone, setPhone] = useState('');
+  const [referralCode, setReferralCode] = useState(() =>
+    captureReferralFromUrl(location.search, location.pathname) || getActiveReferralCode() || ''
+  );
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
-  
+
   const navigate = useNavigate();
+
+  useEffect(() => {
+    const captured = captureReferralFromUrl(location.search, location.pathname) || getActiveReferralCode();
+    if (captured) {
+      setReferralCode((prev) => prev || captured);
+    }
+    const params = new URLSearchParams(location.search);
+    if (params.get('ref') || params.get('mode') === 'register') {
+      setIsLogin(false);
+    }
+  }, [location.search, location.pathname]);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -28,6 +52,7 @@ const Auth = () => {
         if (res.data.success) {
           localStorage.setItem('user', JSON.stringify(res.data.user));
           localStorage.setItem('token', res.data.token);
+          window.dispatchEvent(new Event('sporty:auth-changed'));
           
           if (res.data.user.role_id === 1 || res.data.user.role_id === 2) {
             navigate('/dashboard');
@@ -43,18 +68,23 @@ const Auth = () => {
     } else {
       setLoading(true);
       try {
-        const res = await axios.post(`${API_BASE_URL}/api/auth/register`, {
+        const cleanRef = normalizeReferralCode(referralCode || getActiveReferralCode() || '');
+        const registerPayload = {
           username: identifier,
           password: password,
-          phone: phone
-        });
+          phone: phone,
+          ...(cleanRef ? { referral_code: cleanRef } : {}),
+        };
+        const res = await axios.post(`${API_BASE_URL}/api/auth/register`, registerPayload);
         
         if (res.data.success) {
+          clearReferralCode();
           alert('Đăng ký tài khoản thành công! Khởi tạo trang đăng nhập...');
           // Chuyển sang chế độ đăng nhập nhưng giữ lại tài khoản
           setIsLogin(true);
           setPassword('');
           setPhone('');
+          setReferralCode('');
         }
       } catch (err) {
         setError(err.response?.data?.message || 'Lỗi hệ thống khi đăng ký');
@@ -121,7 +151,7 @@ const Auth = () => {
               />
             </div>
 
-            <div className="mb-5">
+            <div className={isLogin ? 'mb-5' : 'mb-4'}>
               <div className="d-flex justify-content-between align-items-center mb-2">
                 <label className="form-label text-muted small fw-bold m-0" style={{ letterSpacing: '1px' }}>MẬT KHẨU</label>
                 {isLogin && <a href="#" className="small text-decoration-none" style={{ color: 'var(--primary-neon)', fontSize: '0.8rem', fontWeight: 600 }}>Quên mật khẩu?</a>}
@@ -135,6 +165,33 @@ const Auth = () => {
                 required 
               />
             </div>
+
+            {!isLogin && (
+              <div className="mb-4">
+                <label className="form-label text-muted small fw-bold mb-2" style={{ letterSpacing: '1px' }}>
+                  MÃ GIỚI THIỆU ĐỒNG ĐỘI (Tùy chọn)
+                </label>
+                <input
+                  type="text"
+                  className="form-control professional-input"
+                  placeholder="VD: REF_HOANGHAI_2 (nhận thưởng sau đơn đầu tiên)"
+                  value={referralCode}
+                  onChange={(e) => setReferralCode(e.target.value.toUpperCase())}
+                />
+                {normalizeReferralCode(referralCode) && (
+                  <div
+                    className="mt-2 px-3 py-1.5 rounded-3 small fw-bold"
+                    style={{
+                      background: 'rgba(16, 185, 129, 0.14)',
+                      border: '1px solid rgba(52, 211, 153, 0.4)',
+                      color: '#6ee7b7',
+                    }}
+                  >
+                    🎁 Đã áp mã giới thiệu <strong>{normalizeReferralCode(referralCode)}</strong> — Hoàn tất đơn đặt sân/giải đầu tiên để cả 2 cùng nhận thưởng +100 điểm & Voucher -15%!
+                  </div>
+                )}
+              </div>
+            )}
 
             <button type="submit" disabled={loading} className="btn btn-professional w-100 py-3 mb-4 shadow-lg text-uppercase">
                {loading ? 'ĐANG XỬ LÝ...' : (isLogin ? 'Vào hệ thống' : 'Tạo tài khoản ngay')}

@@ -9,6 +9,7 @@ và cơ chế Bắt buộc Xác nhận (Confirmation Lock).
 import json
 from typing import Dict, Any, Tuple, Optional
 from jsonschema import validate, ValidationError
+from app.display_dates import format_booking_date
 from app.booking_agent.guardrails import (
     BusinessBounds,
     InputGuardrail,
@@ -118,8 +119,17 @@ class AgentOutputValidator:
         AI phải tạo đề xuất và YÊU CẦU NGƯỜI DÙNG XÁC NHẬN.
         Đồng thời kẹp biên độ giá trong khoảng [60% - 110%] so với giá gốc.
         """
-        base_price = float(proposed_field.get("price") or proposed_field.get("base_price") or 200000)
-        proposed_price = float(proposed_field.get("current_price") or base_price)
+        base_price = float(
+            proposed_field.get("base_price")
+            or proposed_field.get("price_per_hour")
+            or proposed_field.get("price")
+            or 200000
+        )
+        proposed_price = float(
+            proposed_field.get("effective_price")
+            or proposed_field.get("current_price")
+            or base_price
+        )
         
         # Áp dụng kẹp cứng biên độ giá nghiệp vụ (Business Bounds)
         clamped_price, was_clamped = BusinessBounds.clamp_price(proposed_price, base_price)
@@ -127,7 +137,22 @@ class AgentOutputValidator:
         field_name = proposed_field.get("name") or proposed_field.get("field_name") or "Sân thể thao SPORTY"
         date_str = entities.get("date") or "hôm nay"
         time_slot = f"{entities.get('start_time', '18:00')} - {entities.get('end_time', '19:00')}"
-        
+        change_pct = proposed_field.get("change_percent")
+        if change_pct is None and base_price > 0:
+            change_pct = round(((clamped_price - base_price) / base_price) * 100.0, 1)
+        is_dynamic = bool(proposed_field.get("is_dynamic_price")) or (abs(float(change_pct or 0)) > 0.01)
+        rule_name = proposed_field.get("rule_name") or ""
+
+        def _fmt_vnd(v: float) -> str:
+            return f"{int(round(v)):,}".replace(",", ".") + "đ"
+
+        price_badge = ""
+        if is_dynamic and change_pct:
+            sign = "+" if float(change_pct) > 0 else ""
+            pct_str = f"{sign}{int(round(float(change_pct)))}%"
+            label = f" {rule_name}" if rule_name else (" Giờ vàng" if float(change_pct) > 0 else " Ưu đãi AI")
+            price_badge = f" ({pct_str}{label}, giá niêm yết {_fmt_vnd(base_price)})"
+
         confirmation_payload = {
             "field_id": proposed_field.get("id") or proposed_field.get("field_id") or 1,
             "field_name": field_name,
@@ -137,14 +162,19 @@ class AgentOutputValidator:
             "end_time": entities.get("end_time", "19:00"),
             "time_slot": time_slot,
             "price": clamped_price,
+            "effective_price": clamped_price,
             "original_price": base_price,
+            "base_price": base_price,
+            "change_percent": float(change_pct or 0),
+            "is_dynamic_price": is_dynamic,
+            "rule_name": rule_name or None,
             "price_clamped": was_clamped,
             "hold_duration_minutes": 10
         }
 
         reply_message = (
-            f"SPORTY gợi ý cho bạn: **{field_name}** trống vào khung giờ **{time_slot}** ngày **{date_str}**.\n"
-            f"Giá thuê: **{clamped_price:,.0f} đ** (giữ chỗ trong 10 phút để bạn hoàn tất thanh toán).\n\n"
+            f"SPORTY gợi ý cho bạn: **{field_name}** trống vào khung giờ **{time_slot}** ngày **{format_booking_date(date_str)}**.\n"
+            f"Giá thuê thực tế: **{_fmt_vnd(clamped_price)}**{price_badge} (giữ chỗ trong 10 phút để bạn hoàn tất thanh toán).\n\n"
             f"👉 Bạn có xác nhận muốn giữ sân này không ạ? (Vui lòng bấm 'Xác nhận' hoặc nhắn 'Đồng ý' nhé)."
         )
 

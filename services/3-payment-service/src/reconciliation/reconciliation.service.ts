@@ -13,6 +13,7 @@ export class ReconciliationService {
     endDate?: string;
     status?: string;
     paymentMethod?: string;
+    paymentType?: string;
     search?: string;
   } = {}) {
     let query = `
@@ -39,8 +40,12 @@ export class ReconciliationService {
       query += ' AND p.payment_method = @method';
       params.method = { type: sql.NVarChar, value: filters.paymentMethod };
     }
+    if (filters.paymentType) {
+      query += " AND ISNULL(p.payment_type, 'BOOKING') = @paymentType";
+      params.paymentType = { type: sql.VarChar(30), value: filters.paymentType.trim().toUpperCase() };
+    }
     if (filters.search) {
-      query += ' AND (p.booking_code LIKE @kw OR p.transaction_code LIKE @kw OR p.transfer_content LIKE @kw)';
+      query += ' AND (p.booking_code LIKE @kw OR p.registration_code LIKE @kw OR p.transaction_code LIKE @kw OR p.transfer_content LIKE @kw)';
       params.kw = { type: sql.NVarChar, value: `%${filters.search}%` };
     }
 

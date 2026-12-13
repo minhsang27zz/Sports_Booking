@@ -9,6 +9,13 @@ import logging
 from typing import List, Optional
 import numpy as np
 
+from app.extensions.internal_event_harvester import assert_internal_only_url
+
+# Khóa chế độ ngoại tuyến cho HuggingFace Hub & Transformers (0 gói tin ra Internet khi khởi động RAG)
+os.environ.setdefault("HF_HUB_OFFLINE", "1")
+os.environ.setdefault("TRANSFORMERS_OFFLINE", "1")
+os.environ.setdefault("HF_HUB_DISABLE_TELEMETRY", "1")
+
 logger = logging.getLogger("sporty_embedder")
 
 
@@ -30,18 +37,23 @@ class VietnameseEmbedder:
             import torch
             torch.set_num_threads(12)
             from sentence_transformers import SentenceTransformer
-            logger.info(f"Loading {self.model_name} onto CPU...")
-            self._st_model = SentenceTransformer(self.model_name, device=self.device)
+            logger.info(f"Loading {self.model_name} onto CPU (100% offline local_files_only=True)...")
+            try:
+                self._st_model = SentenceTransformer(self.model_name, device=self.device, local_files_only=True)
+            except TypeError:
+                self._st_model = SentenceTransformer(self.model_name, device=self.device)
             self._fallback_mode = "sentence_transformers"
             logger.info("Vietnamese SentenceTransformer loaded successfully on CPU.")
             return
         except Exception as e:
             logger.warning(f"Could not load SentenceTransformer ({e}). Trying Ollama CPU embedding fallback...")
 
-        # Fallback 1: Ollama nomic-embed-text
+        # Fallback 1: Ollama nomic-embed-text (chỉ cho phép host nội bộ qua Firewall)
         try:
             import httpx
-            ollama_url = os.getenv("OLLAMA_BASE_URL", "http://127.0.0.1:11434")
+            ollama_url = assert_internal_only_url(
+                os.getenv("OLLAMA_BASE_URL", "http://127.0.0.1:11434").rstrip("/")
+            )
             resp = httpx.post(
                 f"{ollama_url}/api/embeddings",
                 json={"model": "nomic-embed-text", "prompt": "test"},
@@ -66,7 +78,9 @@ class VietnameseEmbedder:
 
     def _embed_via_ollama(self, text: str) -> List[float]:
         import httpx
-        ollama_url = os.getenv("OLLAMA_BASE_URL", "http://127.0.0.1:11434")
+        ollama_url = assert_internal_only_url(
+            os.getenv("OLLAMA_BASE_URL", "http://127.0.0.1:11434").rstrip("/")
+        )
         resp = httpx.post(
             f"{ollama_url}/api/embeddings",
             json={"model": "nomic-embed-text", "prompt": text},

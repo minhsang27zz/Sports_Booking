@@ -61,6 +61,27 @@ class ActiveLearningFeedbackLoop:
             conn.execute("CREATE INDEX IF NOT EXISTS idx_fb_session ON ai_user_feedback(session_id);")
             conn.execute("CREATE INDEX IF NOT EXISTS idx_fb_status ON ai_user_feedback(status);")
             conn.execute("CREATE INDEX IF NOT EXISTS idx_fb_rating ON ai_user_feedback(rating);")
+
+            # Bảng Active Learning cho Marketing Co-Pilot (lưu cặp draft_before / admin_feedback / draft_after)
+            conn.execute("""
+                CREATE TABLE IF NOT EXISTS ai_marketing_active_learning (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    campaign_code TEXT NOT NULL,
+                    version_from INTEGER NOT NULL,
+                    version_to INTEGER NOT NULL,
+                    regenerate_scope TEXT NOT NULL DEFAULT 'CONTENT_ONLY',
+                    draft_before_json TEXT,
+                    admin_feedback TEXT,
+                    draft_after_json TEXT,
+                    trace_id TEXT,
+                    admin_user TEXT DEFAULT 'admin',
+                    status TEXT DEFAULT 'QUEUED_FOR_SFT',
+                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                );
+            """)
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_mkt_al_campaign ON ai_marketing_active_learning(campaign_code);")
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_mkt_al_status ON ai_marketing_active_learning(status);")
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_mkt_al_created ON ai_marketing_active_learning(created_at);")
             conn.commit()
 
     def submit_feedback(
@@ -261,3 +282,573 @@ class ActiveLearningFeedbackLoop:
                     "ideal_response": reply
                 })
             return samples
+
+    @classmethod
+    def _mask_recursive(cls, value: Any) -> Any:
+        """Đệ quy che giấu PII/Secrets cho mọi chuỗi nằm trong cấu trúc dict/list."""
+        if isinstance(value, str):
+            return InputGuardrail.mask_pii_and_secrets(value)
+        if isinstance(value, dict):
+            return {k: cls._mask_recursive(v) for k, v in value.items()}
+        if isinstance(value, list):
+            return [cls._mask_recursive(item) for item in value]
+        return value
+
+    @classmethod
+    def _serialize_and_mask_json(cls, payload: Any) -> str:
+        """Chuyển đổi payload draft sang JSON string sau khi đã che sạch toàn bộ PII/Secrets."""
+        if payload is None:
+            return "{}"
+        if isinstance(payload, str):
+            return InputGuardrail.mask_pii_and_secrets(payload)
+        masked_payload = cls._mask_recursive(payload)
+        return json.dumps(masked_payload, ensure_ascii=False, default=str)
+
+    def record_marketing_revision(
+        self,
+        campaign_code: str,
+        version_from: int,
+        version_to: int,
+        draft_before: Any,
+        admin_feedback: Optional[str],
+        draft_after: Any,
+        regenerate_scope: str = "CONTENT_ONLY",
+        trace_id: Optional[str] = None,
+        admin_user: str = "admin"
+    ) -> Dict[str, Any]:
+        """
+        Ghi nhận cặp hiệu chỉnh Marketing Co-Pilot (draft_before -> admin_feedback -> draft_after)
+        vào bảng ai_marketing_active_learning với cơ chế che giấu PII/Secrets nghiêm ngặt.
+        """
+        created_at = datetime.datetime.now().isoformat()
+        clean_campaign_code = InputGuardrail.mask_pii_and_secrets(str(campaign_code or ""))
+        clean_feedback = InputGuardrail.mask_pii_and_secrets(str(admin_feedback)) if admin_feedback else ""
+        clean_admin_user = InputGuardrail.mask_pii_and_secrets(str(admin_user)) if admin_user else "admin"
+        scope = str(regenerate_scope or "CONTENT_ONLY").upper()
+        draft_before_json = self._serialize_and_mask_json(draft_before)
+        draft_after_json = self._serialize_and_mask_json(draft_after)
+        status = "QUEUED_FOR_SFT"
+
+        with self._get_connection() as conn:
+            cur = conn.execute(
+                """
+                INSERT INTO ai_marketing_active_learning
+                (campaign_code, version_from, version_to, regenerate_scope,
+                 draft_before_json, admin_feedback, draft_after_json,
+                 trace_id, admin_user, status, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    clean_campaign_code,
+                    int(version_from),
+                    int(version_to),
+                    scope,
+                    draft_before_json,
+                    clean_feedback,
+                    draft_after_json,
+                    trace_id,
+                    clean_admin_user,
+                    status,
+                    created_at
+                )
+            )
+            row_id = cur.lastrowid
+            conn.commit()
+
+        return {
+            "id": row_id,
+            "campaign_code": clean_campaign_code,
+            "version_from": int(version_from),
+            "version_to": int(version_to),
+            "regenerate_scope": scope,
+            "draft_before_json": draft_before_json,
+            "admin_feedback": clean_feedback,
+            "draft_after_json": draft_after_json,
+            "trace_id": trace_id,
+            "admin_user": clean_admin_user,
+            "status": status,
+            "created_at": created_at
+        }
+
+    def get_marketing_revisions(
+        self,
+        campaign_code: Optional[str] = None,
+        limit: int = 50
+    ) -> List[Dict[str, Any]]:
+        """Truy vấn lịch sử cặp chỉnh sửa Marketing Active Learning để audit / kiểm thử."""
+        safe_limit = max(1, min(int(limit), 500))
+        with self._get_connection() as conn:
+            cur = conn.cursor()
+            if campaign_code:
+                cur.execute(
+                    """
+                    SELECT id, campaign_code, version_from, version_to, regenerate_scope,
+                           draft_before_json, admin_feedback, draft_after_json,
+                           trace_id, admin_user, status, created_at
+                    FROM ai_marketing_active_learning
+                    WHERE campaign_code = ?
+                    ORDER BY id DESC
+                    LIMIT ?
+                    """,
+                    (campaign_code, safe_limit)
+                )
+            else:
+                cur.execute(
+                    """
+                    SELECT id, campaign_code, version_from, version_to, regenerate_scope,
+                           draft_before_json, admin_feedback, draft_after_json,
+                           trace_id, admin_user, status, created_at
+                    FROM ai_marketing_active_learning
+                    ORDER BY id DESC
+                    LIMIT ?
+                    """,
+                    (safe_limit,)
+                )
+            rows = cur.fetchall()
+
+            results: List[Dict[str, Any]] = []
+            for r in rows:
+                try:
+                    parsed_before = json.loads(r["draft_before_json"]) if r["draft_before_json"] else {}
+                except Exception:
+                    parsed_before = r["draft_before_json"]
+                try:
+                    parsed_after = json.loads(r["draft_after_json"]) if r["draft_after_json"] else {}
+                except Exception:
+                    parsed_after = r["draft_after_json"]
+
+                results.append({
+                    "id": r["id"],
+                    "campaign_code": r["campaign_code"],
+                    "version_from": r["version_from"],
+                    "version_to": r["version_to"],
+                    "regenerate_scope": r["regenerate_scope"],
+                    "draft_before_json": r["draft_before_json"],
+                    "draft_before": parsed_before,
+                    "admin_feedback": r["admin_feedback"],
+                    "draft_after_json": r["draft_after_json"],
+                    "draft_after": parsed_after,
+                    "trace_id": r["trace_id"],
+                    "admin_user": r["admin_user"],
+                    "status": r["status"],
+                    "created_at": r["created_at"]
+                })
+            return results
+
+    def record_ab_winner_signal(
+        self,
+        campaign_code: str,
+        winner_variant: str,
+        winning_variant_data: Dict[str, Any],
+        losing_variant_data: Optional[Dict[str, Any]] = None,
+        metrics: Optional[Dict[str, Any]] = None,
+        admin_user: str = "admin",
+        version_from: int = 1,
+        version_to: int = 2,
+    ) -> Dict[str, Any]:
+        """Ghi nhận tín hiệu bản thắng A/B Testing thực tế để nuôi vòng lặp Active Learning (0% GPU)."""
+        win_key = str(winner_variant or "A").strip().upper()
+        feedback_text = (
+            f"A/B Winner Promoted: Variant {win_key} | "
+            f"Theme={winning_variant_data.get('poster_theme') or 'N/A'} | "
+            f"CTA={winning_variant_data.get('cta_label') or 'N/A'}"
+        )
+        return self.record_marketing_revision(
+            campaign_code=campaign_code,
+            version_from=version_from,
+            version_to=version_to,
+            draft_before={
+                "losing_variant": losing_variant_data or {},
+                "metrics": metrics or {},
+            },
+            admin_feedback=feedback_text,
+            draft_after={
+                "winner_variant": win_key,
+                "winning_variant": winning_variant_data or {},
+                "metrics": metrics or {},
+            },
+            regenerate_scope="AB_WINNER_PROMOTED",
+            trace_id=None,
+            admin_user=admin_user,
+        )
+
+    def get_marketing_performance_grounding(
+        self,
+        sport_type: Optional[str] = None,
+        campaign_type: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """
+        Closed-Loop Active Learning Grounding (100% SQL/CPU, 0% GPU VRAM):
+        Đọc dữ liệu CTR thực tế từ dbo.MarketingVariantDailyStats, dbo.MarketingCampaigns
+        (ab_winner_variant, poster_theme, homepage_banner_headline, cta_label), dbo.marketing_leads
+        và lịch sử AB_WINNER_PROMOTED để trích xuất Top 3 mẫu tiêu đề, CTA verbs, theme CTR cao nhất
+        và các mẫu CTR thấp cần tránh.
+        """
+        from app.database.connection import get_connection
+
+        sport_filter = str(sport_type or "").strip().lower()
+        ctype_filter = str(campaign_type or "").strip().upper()
+        if ctype_filter in ("", "ALL"):
+            ctype_filter = ""
+
+        campaigns_rows: List[Dict[str, Any]] = []
+        stats_rows: List[Dict[str, Any]] = []
+        leads_by_camp: Dict[str, int] = {}
+
+        conn = get_connection()
+        if conn is not None:
+            try:
+                with conn.cursor(as_dict=True) as cur:
+                    cur.execute(
+                        """
+                        IF OBJECT_ID(N'dbo.MarketingCampaigns', N'U') IS NOT NULL
+                        SELECT TOP 200
+                            campaign_code, campaign_type, sport_types, poster_theme,
+                            homepage_banner_headline, cta_label,
+                            ab_test_enabled, ab_variants_json, ab_winner_variant, status
+                        FROM dbo.MarketingCampaigns
+                        ORDER BY updated_at DESC
+                        """
+                    )
+                    campaigns_rows = cur.fetchall() or []
+
+                    cur.execute(
+                        """
+                        IF OBJECT_ID(N'dbo.MarketingVariantDailyStats', N'U') IS NOT NULL
+                        SELECT
+                            campaign_code,
+                            UPPER(ISNULL(variant_key, 'SINGLE')) AS variant_key,
+                            SUM(ISNULL(impressions, 0)) AS impressions,
+                            SUM(ISNULL(unique_views, 0)) AS unique_views,
+                            SUM(ISNULL(clicks, 0)) AS clicks,
+                            SUM(ISNULL(voucher_copies, 0)) AS voucher_copies
+                        FROM dbo.MarketingVariantDailyStats
+                        GROUP BY campaign_code, UPPER(ISNULL(variant_key, 'SINGLE'))
+                        """
+                    )
+                    stats_rows = cur.fetchall() or []
+
+                    cur.execute(
+                        """
+                        IF OBJECT_ID(N'dbo.marketing_leads', N'U') IS NOT NULL
+                        SELECT campaign_code, COUNT(1) AS lead_cnt
+                        FROM dbo.marketing_leads
+                        WHERE campaign_code IS NOT NULL AND LTRIM(RTRIM(campaign_code)) <> ''
+                        GROUP BY campaign_code
+                        """
+                    )
+                    for lr in (cur.fetchall() or []):
+                        cc = str(lr.get("campaign_code") or "").strip()
+                        if cc:
+                            leads_by_camp[cc] = int(lr.get("lead_cnt") or 0)
+            except Exception:
+                campaigns_rows = []
+                stats_rows = []
+            finally:
+                try:
+                    conn.close()
+                except Exception:
+                    pass
+
+        # Safe fallback to SQLite marketing_copilot_fallback.db if MSSQL returned nothing
+        fallback_sqlite = DB_DIR / "marketing_copilot_fallback.db"
+        if not campaigns_rows and fallback_sqlite.is_file():
+            try:
+                sconn = sqlite3.connect(str(fallback_sqlite), timeout=3.0)
+                sconn.row_factory = sqlite3.Row
+                try:
+                    tbls = {
+                        r[0] for r in sconn.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()
+                    }
+                    if "marketing_campaigns_copilot" in tbls:
+                        campaigns_rows = [
+                            dict(r)
+                            for r in sconn.execute(
+                                "SELECT * FROM marketing_campaigns_copilot ORDER BY updated_at DESC LIMIT 200"
+                            ).fetchall()
+                        ]
+                    if "marketing_variant_daily_stats_copilot" in tbls:
+                        stats_rows = [
+                            dict(r)
+                            for r in sconn.execute(
+                                """
+                                SELECT campaign_code, UPPER(COALESCE(variant_key, 'SINGLE')) AS variant_key,
+                                       SUM(impressions) AS impressions, SUM(unique_views) AS unique_views,
+                                       SUM(clicks) AS clicks, SUM(voucher_copies) AS voucher_copies
+                                FROM marketing_variant_daily_stats_copilot
+                                GROUP BY campaign_code, UPPER(COALESCE(variant_key, 'SINGLE'))
+                                """
+                            ).fetchall()
+                        ]
+                    if "marketing_leads_copilot" in tbls:
+                        for lr in sconn.execute(
+                            "SELECT campaign_code, COUNT(1) AS lead_cnt FROM marketing_leads_copilot WHERE campaign_code IS NOT NULL GROUP BY campaign_code"
+                        ).fetchall():
+                            cc = str(lr["campaign_code"] or "").strip()
+                            if cc:
+                                leads_by_camp[cc] = int(lr["lead_cnt"] or 0)
+                finally:
+                    sconn.close()
+            except Exception:
+                pass
+
+        camp_by_code: Dict[str, Dict[str, Any]] = {}
+        for c in campaigns_rows:
+            code = str(c.get("campaign_code") or "").strip()
+            if code:
+                camp_by_code[code] = c
+
+        def _matches_filter(c: Dict[str, Any]) -> bool:
+            if ctype_filter and str(c.get("campaign_type") or "PROMOTION").strip().upper() != ctype_filter:
+                return False
+            if sport_filter:
+                csport = str(c.get("sport_types") or "").lower()
+                if csport and sport_filter not in csport:
+                    return False
+            return True
+
+        def _parse_variants(raw_json: Any) -> Dict[str, Any]:
+            if isinstance(raw_json, dict):
+                return raw_json
+            if isinstance(raw_json, str) and raw_json.strip():
+                try:
+                    parsed = json.loads(raw_json)
+                    if isinstance(parsed, dict):
+                        return parsed
+                except Exception:
+                    pass
+            return {}
+
+        # Build performance entries per (campaign_code, variant_key)
+        perf_entries: List[Dict[str, Any]] = []
+        total_impressions = 0
+        seen_campaigns = set()
+
+        # First evaluate filtered set; if empty, widen to all campaigns so Active Learning still learns globally
+        for use_filters in (True, False):
+            perf_entries = []
+            total_impressions = 0
+            seen_campaigns = set()
+            for sr in stats_rows:
+                code = str(sr.get("campaign_code") or "").strip()
+                vkey = str(sr.get("variant_key") or "SINGLE").strip().upper()
+                imp = int(sr.get("impressions") or 0)
+                clk = int(sr.get("clicks") or 0)
+                if imp <= 0 and clk <= 0:
+                    continue
+                camp = camp_by_code.get(code)
+                if use_filters and camp and not _matches_filter(camp):
+                    continue
+                if not camp and use_filters and (ctype_filter or sport_filter):
+                    continue
+
+                variants = _parse_variants(camp.get("ab_variants_json")) if camp else {}
+                vdata = variants.get(vkey) if isinstance(variants.get(vkey), dict) else {}
+                winner = str(camp.get("ab_winner_variant") or "").strip().upper() if camp else ""
+
+                theme = str(
+                    vdata.get("poster_theme")
+                    or (camp.get("poster_theme") if camp else None)
+                    or "emerald_stadium"
+                ).strip()
+                headline = str(
+                    vdata.get("headline")
+                    or (camp.get("homepage_banner_headline") if camp else None)
+                    or ""
+                ).strip()
+                cta_label = str(
+                    vdata.get("cta_label")
+                    or (camp.get("cta_label") if camp else None)
+                    or ""
+                ).strip()
+                ctr_pct = round((clk * 100.0 / imp), 2) if imp > 0 else 0.0
+                leads_cnt = leads_by_camp.get(code, 0)
+                is_winner = bool(winner and vkey == winner)
+                is_loser = bool(winner and vkey in ("A", "B") and vkey != winner)
+
+                total_impressions += imp
+                seen_campaigns.add(code)
+                perf_entries.append({
+                    "campaign_code": code,
+                    "variant_key": vkey,
+                    "poster_theme": theme,
+                    "headline": headline,
+                    "cta_label": cta_label,
+                    "impressions": imp,
+                    "clicks": clk,
+                    "ctr_pct": ctr_pct,
+                    "leads": leads_cnt,
+                    "is_winner": is_winner,
+                    "is_loser": is_loser,
+                })
+            if perf_entries or not (ctype_filter or sport_filter):
+                break
+
+        # Also incorporate explicitly promoted A/B winners from dbo.MarketingCampaigns & SQLite active learning log
+        promoted_winners: List[Dict[str, Any]] = []
+        losing_patterns: List[str] = []
+        for code, camp in camp_by_code.items():
+            winner = str(camp.get("ab_winner_variant") or "").strip().upper()
+            if winner in ("A", "B"):
+                variants = _parse_variants(camp.get("ab_variants_json"))
+                w_data = variants.get(winner) if isinstance(variants.get(winner), dict) else {}
+                loser_key = "B" if winner == "A" else "A"
+                l_data = variants.get(loser_key) if isinstance(variants.get(loser_key), dict) else {}
+                promoted_winners.append({
+                    "campaign_code": code,
+                    "poster_theme": str(w_data.get("poster_theme") or camp.get("poster_theme") or "").strip(),
+                    "headline": str(w_data.get("headline") or camp.get("homepage_banner_headline") or "").strip(),
+                    "cta_label": str(w_data.get("cta_label") or camp.get("cta_label") or "").strip(),
+                })
+                l_hl = str(l_data.get("headline") or "").strip()
+                if l_hl and l_hl not in losing_patterns:
+                    losing_patterns.append(l_hl[:90])
+
+        # Also inspect SQLite ai_marketing_active_learning AB_WINNER_PROMOTED logs
+        try:
+            with self._get_connection() as sconn:
+                al_rows = sconn.execute(
+                    """
+                    SELECT campaign_code, draft_before_json, draft_after_json
+                    FROM ai_marketing_active_learning
+                    WHERE regenerate_scope = 'AB_WINNER_PROMOTED'
+                    ORDER BY id DESC LIMIT 20
+                    """
+                ).fetchall()
+                for ar in al_rows:
+                    after = json.loads(ar["draft_after_json"]) if ar["draft_after_json"] else {}
+                    before = json.loads(ar["draft_before_json"]) if ar["draft_before_json"] else {}
+                    wv = after.get("winning_variant") if isinstance(after, dict) else {}
+                    lv = before.get("losing_variant") if isinstance(before, dict) else {}
+                    if isinstance(wv, dict) and (wv.get("headline") or wv.get("poster_theme")):
+                        promoted_winners.append({
+                            "campaign_code": ar["campaign_code"],
+                            "poster_theme": str(wv.get("poster_theme") or "").strip(),
+                            "headline": str(wv.get("headline") or "").strip(),
+                            "cta_label": str(wv.get("cta_label") or "").strip(),
+                        })
+                    if isinstance(lv, dict) and lv.get("headline"):
+                        l_hl = str(lv.get("headline")).strip()[:90]
+                        if l_hl and l_hl not in losing_patterns:
+                            losing_patterns.append(l_hl)
+        except Exception:
+            pass
+
+        # Aggregate theme CTR leaderboard
+        theme_agg: Dict[str, Dict[str, Any]] = {}
+        for pe in perf_entries:
+            th = pe["poster_theme"] or "emerald_stadium"
+            if th not in theme_agg:
+                theme_agg[th] = {"poster_theme": th, "impressions": 0, "clicks": 0, "winner_bonus": 0}
+            theme_agg[th]["impressions"] += pe["impressions"]
+            theme_agg[th]["clicks"] += pe["clicks"]
+            if pe["is_winner"]:
+                theme_agg[th]["winner_bonus"] += 1
+
+        theme_leaderboard: List[Dict[str, Any]] = []
+        for th, agg in theme_agg.items():
+            imp = agg["impressions"]
+            clk = agg["clicks"]
+            ctr = round((clk * 100.0 / imp), 2) if imp > 0 else 0.0
+            theme_leaderboard.append({
+                "poster_theme": th,
+                "impressions": imp,
+                "clicks": clk,
+                "ctr_pct": ctr,
+                "winner_bonus": agg["winner_bonus"],
+            })
+        theme_leaderboard.sort(
+            key=lambda x: (x["ctr_pct"], x["winner_bonus"], x["clicks"], x["impressions"]),
+            reverse=True,
+        )
+
+        # Rank individual creatives by winner status + CTR% + leads
+        ranked_entries = sorted(
+            perf_entries,
+            key=lambda x: (1 if x["is_winner"] else 0, x["ctr_pct"], x["clicks"], x["leads"]),
+            reverse=True,
+        )
+
+        top_headline_patterns: List[str] = []
+        top_cta_verbs: List[str] = []
+        avoid_patterns: List[str] = []
+
+        # Priority 1: Promoted A/B winners & highest-CTR entries
+        for pw in promoted_winners:
+            hl = pw.get("headline", "")
+            cta = pw.get("cta_label", "")
+            if hl and hl not in top_headline_patterns:
+                top_headline_patterns.append(hl[:100])
+            if cta and cta not in top_cta_verbs:
+                top_cta_verbs.append(cta[:60])
+
+        for pe in ranked_entries:
+            if pe["is_loser"]:
+                if pe["headline"] and pe["headline"] not in avoid_patterns:
+                    avoid_patterns.append(f"{pe['headline'][:80]} (CTR {pe['ctr_pct']}%)")
+                continue
+            if pe["headline"] and pe["headline"] not in top_headline_patterns:
+                top_headline_patterns.append(pe["headline"][:100])
+            if pe["cta_label"] and pe["cta_label"] not in top_cta_verbs:
+                top_cta_verbs.append(pe["cta_label"][:60])
+
+        # Low-CTR patterns to avoid (< 2.0% CTR with >= 20 impressions)
+        for pe in sorted(perf_entries, key=lambda x: x["ctr_pct"]):
+            if pe["impressions"] >= 20 and pe["ctr_pct"] < 2.0 and pe["headline"]:
+                item = f"{pe['headline'][:80]} (CTR {pe['ctr_pct']}%)"
+                if item not in avoid_patterns and pe["headline"][:100] not in top_headline_patterns[:1]:
+                    avoid_patterns.append(item)
+        for lp in losing_patterns:
+            if lp not in avoid_patterns:
+                avoid_patterns.append(lp)
+
+        top_ctr_theme: Optional[str] = None
+        top_ctr_pct: float = 0.0
+        if theme_leaderboard:
+            top_ctr_theme = theme_leaderboard[0]["poster_theme"]
+            top_ctr_pct = float(theme_leaderboard[0]["ctr_pct"])
+        elif promoted_winners and promoted_winners[0].get("poster_theme"):
+            top_ctr_theme = promoted_winners[0]["poster_theme"]
+
+        has_data = bool(perf_entries or promoted_winners)
+        top_headlines_3 = top_headline_patterns[:3]
+        top_ctas_3 = top_cta_verbs[:3]
+        avoid_3 = avoid_patterns[:3]
+
+        if has_data and top_ctr_theme:
+            if top_ctr_pct > 0:
+                summary_badge = (
+                    f"Đã tối ưu theo dữ liệu thực tế (Theme có CTR cao nhất: {top_ctr_theme} — {top_ctr_pct:.1f}%)"
+                )
+            else:
+                summary_badge = (
+                    f"Đã tối ưu theo dữ liệu A/B thắng thực tế (Theme ưu tiên: {top_ctr_theme})"
+                )
+        else:
+            summary_badge = "Chưa đủ dữ liệu CTR thực tế — áp dụng chuẩn tối ưu chuyển đổi SPORTY"
+
+        prompt_lines: List[str] = []
+        if has_data:
+            if top_ctr_theme:
+                prompt_lines.append(f"- Theme Poster CTR cao nhất: {top_ctr_theme} ({top_ctr_pct:.1f}%)")
+            if top_headlines_3:
+                prompt_lines.append("- Mẫu tiêu đề hiệu quả cao: " + " | ".join(top_headlines_3[:2]))
+            if top_ctas_3:
+                prompt_lines.append("- CTA hiệu quả cao: " + ", ".join(top_ctas_3[:3]))
+            if avoid_3:
+                prompt_lines.append("- Tránh cách viết CTR thấp: " + " | ".join(avoid_3[:2]))
+
+        return {
+            "has_data": has_data,
+            "sample_impressions": total_impressions,
+            "sample_campaigns": len(seen_campaigns) or len({pw["campaign_code"] for pw in promoted_winners}),
+            "top_ctr_theme": top_ctr_theme,
+            "top_ctr_pct": top_ctr_pct,
+            "recommended_poster_theme": top_ctr_theme,
+            "theme_leaderboard": theme_leaderboard[:6],
+            "top_headline_patterns": top_headlines_3,
+            "top_cta_verbs": top_ctas_3,
+            "avoid_patterns": avoid_3,
+            "summary_badge": summary_badge,
+            "prompt_grounding_block": "\n".join(prompt_lines),
+        }

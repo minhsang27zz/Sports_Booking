@@ -11,6 +11,12 @@ import logging
 from pathlib import Path
 from typing import List, Dict, Any, Optional, Tuple
 
+# Offline Air-Gapped Guard: never hang waiting for HuggingFace Hub / Chroma telemetry
+os.environ.setdefault("HF_HUB_OFFLINE", "1")
+os.environ.setdefault("TRANSFORMERS_OFFLINE", "1")
+os.environ.setdefault("HF_HUB_DISABLE_TELEMETRY", "1")
+os.environ.setdefault("ANONYMIZED_TELEMETRY", "False")
+
 import chromadb
 from chromadb.config import Settings
 

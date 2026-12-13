@@ -58,6 +58,8 @@ class DemandModelsTrainer:
         )
         self.rf_model.fit(X_train, y_train)
         joblib.dump(self.rf_model, RF_MODEL_PATH)
+        # Đặt n_jobs=1 sau khi huấn luyện để suy luận đơn mẫu trên CPU không tốn chi phí khởi tạo luồng
+        self.rf_model.n_jobs = 1
 
         print("[Trainer] [OK] Da huan luyen va luu cac mo hinh vao thu muc saved_models thanh cong!")
 
@@ -69,10 +71,19 @@ class DemandModelsTrainer:
             "num_features": len(feature_cols)
         }
 
-    def load_or_train(self) -> Tuple[Any, Any]:
+    def load_or_train(self, force_reload: bool = False) -> Tuple[Any, Any]:
+        if (
+            not force_reload
+            and self.linear_model is not None
+            and self.rf_model is not None
+        ):
+            return self.linear_model, self.rf_model
+
         if os.path.exists(LINEAR_MODEL_PATH) and os.path.exists(RF_MODEL_PATH):
             self.linear_model = joblib.load(LINEAR_MODEL_PATH)
             self.rf_model = joblib.load(RF_MODEL_PATH)
+            if getattr(self.rf_model, "n_jobs", None) != 1:
+                self.rf_model.n_jobs = 1
             self.feature_columns = data_preprocessor.feature_columns
         else:
             self.train_models()

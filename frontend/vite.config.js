@@ -8,11 +8,13 @@ export default defineConfig({
     host: true, // Cho phép truy cập qua LAN / Dev Tunnels
     port: 5173,
     proxy: {
-      // 4. AI Service (Port 5004)
+      // 4. AI Service (Port 5004) — timeout rộng cho upload video Trailer dung lượng lớn (<= 300MB)
       '/api/ai': {
         target: 'http://127.0.0.1:5004',
         changeOrigin: true,
         secure: false,
+        timeout: 600000,
+        proxyTimeout: 600000,
       },
       // 2. Booking Service (Port 5002) - Ưu tiên các route booking cụ thể trước /api/auth và /api/fields
       '/api/payment/cancel-booking': {

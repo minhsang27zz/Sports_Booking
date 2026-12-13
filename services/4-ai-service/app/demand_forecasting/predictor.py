@@ -48,6 +48,9 @@ class DemandPredictor:
         Dự báo tỷ lệ lấp đầy cho 1 khung giờ cụ thể và lưu vào CSDL forecasts nếu được yêu cầu.
         """
         _, rf_model = self.trainer.load_or_train()
+        # Tối ưu độ trễ suy luận đơn lẻ trên CPU (tránh overhead mở 20 luồng joblib cho 1 mẫu)
+        if getattr(rf_model, "n_jobs", None) != 1:
+            rf_model.n_jobs = 1
         field_info = self._get_field_info(field_id)
 
         try:

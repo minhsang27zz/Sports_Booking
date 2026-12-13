@@ -1,4 +1,4 @@
-import { getDbPool, sql } from './ormconfig';
+import { getDbPool, sql, backfillUserReferralCodes } from './ormconfig';
 import * as bcrypt from 'bcryptjs';
 
 export async function runSeedData(): Promise<void> {
@@ -318,6 +318,8 @@ export async function runSeedData(): Promise<void> {
         END
       `);
     }
+
+    await backfillUserReferralCodes(pool);
 
     console.log('[Seed] ✅ Quá trình nạp dữ liệu mẫu hoàn tất thành công!');
   } catch (err: any) {
