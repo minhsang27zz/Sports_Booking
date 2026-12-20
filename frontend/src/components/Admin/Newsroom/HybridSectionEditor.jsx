@@ -38,6 +38,29 @@ function escapeRegExp(str) {
   return String(str || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
+const REWRITE_PRESET_CHIPS = [
+  {
+    id: 'emotional',
+    label: '✨ Giàu cảm xúc hơn',
+    instruction: 'Viết giàu cảm xúc hơn, truyền cảm hứng và nhấn mạnh tinh thần vượt khó',
+  },
+  {
+    id: 'examples',
+    label: '📋 Thêm ví dụ thực tế',
+    instruction: 'Bổ sung ví dụ thực tế cụ thể và tình huống minh họa sinh động',
+  },
+  {
+    id: 'concise',
+    label: '✂️ Rút gọn súc tích',
+    instruction: 'Rút gọn súc tích hơn, giữ lại các ý đắt giá và bỏ câu rườm rà',
+  },
+  {
+    id: 'deep_analysis',
+    label: '🔎 Phân tích chuyên sâu',
+    instruction: 'Phân tích chuyên sâu nguyên nhân, diễn biến và góc nhìn đa chiều hơn',
+  },
+];
+
 function getIssueTone(issue) {
   const cat = resolveIssueCategory(issue?.category, issue?.type);
   return AUDIT_CATEGORY_META[cat]?.tone || (issue?.severity === 'error' ? 'red' : 'amber');
@@ -628,52 +651,94 @@ export default function HybridSectionEditor({
 
   const renderRewriteInlineBar = () => {
     if (!rewriteBarOpen || typeof onRewriteSection !== 'function') return null;
+    const applyPresetInstruction = (presetText) => {
+      setRewriteInstruction((prev) => {
+        const cur = String(prev || '').trim();
+        if (!cur) return presetText;
+        if (cur.includes(presetText)) return cur;
+        if (REWRITE_PRESET_CHIPS.some((c) => c.instruction === cur)) {
+          return presetText;
+        }
+        return `${cur}; ${presetText}`;
+      });
+      window.requestAnimationFrame(() => {
+        rewriteInputRef.current?.focus();
+      });
+    };
+
     return (
       <div
+        data-testid={`nr-rewrite-inline-bar-${index}`}
         onClick={(e) => e.stopPropagation()}
-        className="flex flex-wrap sm:flex-nowrap items-center gap-2 rounded-lg bg-[#090f1a] border border-emerald-500/30 px-2.5 py-1.5"
+        className="rounded-lg bg-[#090f1a] border border-emerald-500/30 px-2.5 py-2 space-y-2"
       >
-        <input
-          ref={rewriteInputRef}
-          type="text"
-          disabled={isRewriting}
-          value={rewriteInstruction}
-          onChange={(e) => setRewriteInstruction(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter') {
-              e.preventDefault();
-              void handleSubmitRewrite();
-            } else if (e.key === 'Escape') {
-              e.preventDefault();
-              setRewriteBarOpen(false);
-            }
-          }}
-          placeholder="Ghi chú tùy chọn, VD: Phân tích sâu bước ngoặt phút 48–51..."
-          aria-label={`Ghi chú viết lại mục ${index + 1}`}
-          className="flex-1 min-w-[180px] bg-transparent border-0 focus:outline-none text-xs text-slate-200 placeholder:text-slate-500 py-0.5 disabled:opacity-60"
-        />
-        <div className="inline-flex items-center gap-1.5 shrink-0">
-          <button
-            type="button"
-            disabled={isRewriting || rewriteBusy}
-            onClick={() => void handleSubmitRewrite()}
-            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-emerald-500 hover:bg-emerald-400 text-slate-950 asn-dark-ink text-xs font-bold transition cursor-pointer border-0 disabled:opacity-50"
-          >
-            {isRewriting && (
-              <Loader2 size={11} className="animate-spin text-slate-950 asn-dark-ink" />
-            )}
-            <span className="text-slate-950 asn-dark-ink">
-              {isRewriting ? 'Đang chạy...' : 'Chạy'}
-            </span>
-          </button>
-          <button
-            type="button"
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="text-[10.5px] font-medium text-slate-400 asn-muted mr-0.5">
+            Gợi ý lệnh:
+          </span>
+          {REWRITE_PRESET_CHIPS.map((chip) => {
+            const isSelected = rewriteInstruction.includes(chip.instruction);
+            return (
+              <button
+                key={chip.id}
+                type="button"
+                disabled={isRewriting}
+                onClick={() => applyPresetInstruction(chip.instruction)}
+                className={`px-2 py-0.5 rounded-full border text-[11px] font-medium transition cursor-pointer disabled:opacity-50 ${
+                  isSelected
+                    ? 'bg-emerald-500/18 border-emerald-400/50 text-emerald-300 asn-emerald font-semibold'
+                    : 'bg-[#0f1726] hover:bg-slate-800 border-slate-700/80 text-sky-200 asn-sky hover:border-sky-400/45'
+                }`}
+              >
+                {chip.label}
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="flex flex-wrap sm:flex-nowrap items-center gap-2">
+          <input
+            ref={rewriteInputRef}
+            type="text"
             disabled={isRewriting}
-            onClick={() => setRewriteBarOpen(false)}
-            className="px-2 py-1 rounded-md bg-transparent hover:bg-slate-800/70 text-xs font-medium text-slate-400 asn-muted hover:text-slate-200 transition cursor-pointer border-0 disabled:opacity-40"
-          >
-            Hủy
-          </button>
+            value={rewriteInstruction}
+            onChange={(e) => setRewriteInstruction(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                void handleSubmitRewrite();
+              } else if (e.key === 'Escape') {
+                e.preventDefault();
+                setRewriteBarOpen(false);
+              }
+            }}
+            placeholder="VD: Viết giàu cảm xúc hơn, nhấn mạnh bản lĩnh thi đấu..."
+            aria-label={`Ghi chú viết lại mục ${index + 1}`}
+            className="flex-1 min-w-[180px] bg-transparent border-0 focus:outline-none text-xs text-slate-200 placeholder:text-slate-500 py-0.5 disabled:opacity-60"
+          />
+          <div className="inline-flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              disabled={isRewriting || rewriteBusy}
+              onClick={() => void handleSubmitRewrite()}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-emerald-500 hover:bg-emerald-400 text-slate-950 asn-dark-ink text-xs font-bold transition cursor-pointer border-0 disabled:opacity-50"
+            >
+              {isRewriting && (
+                <Loader2 size={11} className="animate-spin text-slate-950 asn-dark-ink" />
+              )}
+              <span className="text-slate-950 asn-dark-ink">
+                {isRewriting ? 'Đang chạy...' : 'Chạy'}
+              </span>
+            </button>
+            <button
+              type="button"
+              disabled={isRewriting}
+              onClick={() => setRewriteBarOpen(false)}
+              className="px-2 py-1 rounded-md bg-transparent hover:bg-slate-800/70 text-xs font-medium text-slate-400 asn-muted hover:text-slate-200 transition cursor-pointer border-0 disabled:opacity-40"
+            >
+              Hủy
+            </button>
+          </div>
         </div>
       </div>
     );
@@ -1351,6 +1416,37 @@ export function GoogleAuditInspectorPanel({
         >
           {statusHeadline}
         </div>
+
+        {hasAudit &&
+          (audit?.duplicate_penalty > 0 || Boolean(audit?.duplicate_match_slug)) && (
+            <div
+              data-testid="nr-db-duplicate-indicator"
+              className="w-full rounded-xl bg-amber-500/12 border border-amber-500/35 px-3 py-2 space-y-1 text-[11px]"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-1.5 font-semibold text-amber-200 asn-amber">
+                <span>
+                  ⚠️ Trùng chủ đề với bài đã lưu
+                  {audit.duplicate_penalty > 0 ? ` (-${audit.duplicate_penalty}đ)` : ''}
+                </span>
+                {audit.duplicate_similarity_pct > 0 && (
+                  <span className="font-mono text-[10.5px] text-amber-300 asn-amber">
+                    {audit.duplicate_similarity_pct}% giống
+                  </span>
+                )}
+              </div>
+              {audit.duplicate_match_slug && (
+                <div className="font-mono text-[10.5px] text-slate-400 asn-muted truncate">
+                  #{audit.duplicate_match_slug}
+                </div>
+              )}
+              {Number.isFinite(Number(audit.writing_quality_score)) && (
+                <div className="text-[11px] font-medium text-sky-300 asn-sky">
+                  ✍️ Chất lượng câu chữ riêng đạt{' '}
+                  <strong className="font-bold">{audit.writing_quality_score}/100</strong>
+                </div>
+              )}
+            </div>
+          )}
       </div>
 
       {/* Length Progress Bar (📏 body_word_count / min_words) + AI Extend Button */}

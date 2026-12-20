@@ -810,6 +810,7 @@ _TECH_RULE_RE = re.compile(
     r"(?<![a-z0-9])(?:ky\s+thuat|chien\s+thuat|thoat\s+pressing|luat\s+|fiba\s+3x3|3x3|5x5|"
     r"dink|kitchen|two-bounce|two\s+bounce|third\s+shot|bo\s+phap|chasse|smash|topspin|serve\s*&\s*volley|serve\s+and\s+volley|"
     r"tie-break|tiebreak|pick\s+and\s+roll|pick\s*&\s*roll|zone\s+defense|cam\s+nang|huong\s+dan|cach\s+(?:danh|choi|tap|nem|sut|do\s+bong)|"
+    r"cai\s+thien|trai\s+tay|thuan\s+tay|cu\s+danh|nang\s+cao\s+ky\s+nang|sua\s+loi|khac\s+phuc\s+loi|giu\s+thang\s+bang|bat\s+nhay|"
     r"san\s+7|san\s+5|drop\s+shot|bo\s+nho|dap\s+cau|phong\s+cau|xoay\s+vong|danh\s+doi|half-space|counter-press|"
     r"viet\s+vi|dupr|nem\s+3\s+diem|layup|rebound|buoc\s+mot|scanning|thu\s+mon|cat\s+cau)(?![a-z0-9])",
     re.IGNORECASE,
@@ -903,7 +904,7 @@ _SPORT_HINTS_RE: Tuple[Tuple[str, re.Pattern[str]], ...] = (
     ("Cầu lông", re.compile(r"(?<![a-z0-9])(?:cau\s+long|badminton|badmiton|bwf|cang\s+cuoc|dap\s+cau|phong\s+cau|bo\s+phap|tham\s+pvc|4u|5u|axelsen|thuy\s+linh)(?![a-z0-9])")),
     ("Tennis", re.compile(r"(?<![a-z0-9])(?:tennis|tenis|quan\s+vot|topspin|grand\s+slam|wimbledon|roland\s+garros|us\s+open|australian\s+open|serve\s*&\s*volley|tie-break|tiebreak|multifilament|atp|wta|djokovic|alcaraz|sinner|nadal)(?![a-z0-9])")),
     ("Bóng rổ", re.compile(r"(?<![a-z0-9])(?:bong\s+ro|basketball|basketbal|fiba|nba|vba|3x3|5x5|pick\s+and\s+roll|zone\s+defense|rebound|layup|nem\s+3\s+diem|lakers|warriors|celtics|nuggets|bucks|lebron|curry|jokic)(?![a-z0-9])")),
-    ("Bóng đá", re.compile(r"(?<![a-z0-9])(?:bong\s+da|football|soccer|futsal|san\s+7|san\s+5|san\s+phui|pressing|viet\s+vi|dinh\s+tf|dinh\s+ag|premier\s+league|ngoai\s+hang|champions\s+league|cup\s+c1|la\s+liga|serie\s+a|bundesliga|ligue\s+1|v-league|vleague|asean\s+cup|fa\s+cup)(?![a-z0-9])")),
+    ("Bóng đá", re.compile(r"(?<![a-z0-9])(?:bong\s+da|da\s+bong|da\s+banh|bong\s+phui|da\s+phui|san\s+co\s+nhan\s+tao|football|soccer|futsal|san\s+7|san\s+5|san\s+phui|pressing|viet\s+vi|dinh\s+tf|dinh\s+ag|premier\s+league|ngoai\s+hang|champions\s+league|cup\s+c1|la\s+liga|serie\s+a|bundesliga|ligue\s+1|v-league|vleague|asean\s+cup|fa\s+cup)(?![a-z0-9])")),
 )
 
 
@@ -1137,6 +1138,13 @@ def _rewrite_editorial_question_to_noun_phrase(core_norm: str, sport_type: str) 
         while len(words) > 3 and _fold_vn(words[-1]) in ("cho", "cua", "voi", "ve", "va", "trong", "tai", "o", "khong"):
             words.pop()
         s = " ".join(words)
+
+    if had_how and 3 <= len(s.split()) <= 8 and _fold_vn(s).startswith("cach ") and any(
+        k in _fold_vn(s) for k in ("cai thien", "nang cao", "sua loi", "khac phuc", "trai tay", "thuan tay")
+    ):
+        s_body = re.sub(r"^(?:cách|cach)\s+", "", s, flags=re.IGNORECASE).strip()
+        if s_body and len(s_body.split()) >= 3:
+            s = s_body
 
     return s or sport_type
 
@@ -1498,6 +1506,7 @@ def understand_query(
         _apply_entity_corrections,
         _infer_sport_from_prompt,
         _match_kb_entities,
+        is_valid_quan_vot_tennis_context,
     )
 
     norm_full, _ = _apply_entity_corrections(raw_str, include_shorthands=True)
@@ -1542,7 +1551,13 @@ def understand_query(
             sport_detected = True
         else:
             for sp_name, sp_re in _SPORT_HINTS_RE:
-                if sp_re.search(core_folded):
+                hit_sp = False
+                for m_sp in sp_re.finditer(core_folded):
+                    if sp_name == "Tennis" and m_sp.group(0).replace("  ", " ") == "quan vot" and not is_valid_quan_vot_tennis_context(core_norm, m_sp.start(), m_sp.end()):
+                        continue
+                    hit_sp = True
+                    break
+                if hit_sp:
                     inferred_sport = sp_name
                     sport_detected = True
                     break

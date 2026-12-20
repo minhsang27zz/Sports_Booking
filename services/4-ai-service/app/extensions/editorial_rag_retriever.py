@@ -39,6 +39,7 @@ from app.extensions.internal_event_harvester import normalize_sport_type
 from app.extensions.sports_entity_normalizer import (
     expand_contextual_club_shorthands,
     is_mu_foot_technique_context,
+    is_valid_quan_vot_tennis_context,
     load_sports_entities_kb,
 )
 
@@ -128,12 +129,29 @@ _EXPLICIT_DRILL_OR_PRESSING_RE = re.compile(
     re.IGNORECASE,
 )
 
+_NUTRITION_QUERY_RE = re.compile(
+    r"(?<![a-z0-9])(?:dinh\s+duong|an\s+uong|bua\s+an|bu\s+nuoc|dien\s+giai|chong\s+chuot\s+rut|hydration)(?![a-z0-9])",
+    re.IGNORECASE,
+)
+_FOOTWEAR_TURF_CHUNK_RE = re.compile(
+    r"(?<![a-z0-9])(?:giay\s+dinh|tf\s+vs\s+ag|de\s+cao\s+su|co\s+nhan\s+tao|chan\s+thuong\s+khop|viet\s+vi|tinh\s+huong\s+co\s+dinh)(?![a-z0-9])",
+    re.IGNORECASE,
+)
+_GEAR_CARE_QUERY_RE = re.compile(
+    r"(?<![a-z0-9])(?:bao\s+quan\s+vot|ve\s+sinh\s+vot|lau\s+mat\s+vot|thay\s+quan\s+can|tui\s+dung\s+vot)(?![a-z0-9])",
+    re.IGNORECASE,
+)
+_INJURY_WARMUP_CHUNK_RE = re.compile(
+    r"(?<![a-z0-9])(?:khoi\s+dong|phong\s+tranh\s+chan\s+thuong|moi\s+co\s+tay|dau\s+khuyu\s+tay|pickleball\s+elbow|tennis\s+elbow|acl|hydration|bu\s+nuoc|dien\s+giai|court\s+scoring|dupr)(?![a-z0-9])",
+    re.IGNORECASE,
+)
+
 _SPORT_QUERY_HINTS: Tuple[Tuple[str, Tuple[str, ...]], ...] = (
     ("Pickleball", ("pickleball", "picklebal", "pickeball", "kitchen", "non-volley", "nvz", "two-bounce", "third shot", "dink", "paddle", "dupr", "16mm", "2.13m")),
     ("Cầu lông", ("cau long", "badminton", "bwf", "cang cuoc", "1.524m", "1.55m", "tham pvc", "bo phap", "chasse", "dap cau", "phong cau", "4u", "5u")),
     ("Tennis", ("tennis", "quan vot", "topspin", "serve & volley", "serve and volley", "tie-break", "tiebreak", "multifilament", "polyester", "tennis elbow", "atp", "grand slam", "acrylic", "baseline")),
     ("Bóng rổ", ("bong ro", "basketball", "fiba", "3x3", "5x5", "pick and roll", "zone defense", "2-3", "rebound", "layup", "shot clock", "12 giay", "21 diem", "nem ro", "nba")),
-    ("Bóng đá", ("bong da", "football", "soccer", "futsal", "san 7", "san 5", "2-3-1", "pressing", "gegenpressing", "half-space", "dinh tf", "co nhan tao", "viet vi", "premier league", "champions league")),
+    ("Bóng đá", ("bong da", "da bong", "da banh", "bong phui", "da phui", "san co nhan tao", "football", "soccer", "futsal", "san 7", "san 5", "2-3-1", "pressing", "gegenpressing", "half-space", "dinh tf", "co nhan tao", "viet vi", "premier league", "champions league")),
 )
 
 
@@ -158,7 +176,13 @@ def _infer_sport_from_query(query: str, explicit_sport: Optional[str]) -> str:
         best_sport = ""
         best_hits = 0
         for sp, hints in _SPORT_QUERY_HINTS:
-            hits = sum(1 for h in hints if h in q_fold)
+            hits = 0
+            for h in hints:
+                if h not in q_fold:
+                    continue
+                if sp == "Tennis" and h == "quan vot" and not is_valid_quan_vot_tennis_context(query):
+                    continue
+                hits += 1
             if hits > best_hits:
                 best_hits = hits
                 best_sport = sp
@@ -481,6 +505,13 @@ class EditorialLocalRAGRetriever:
         is_general_editorial = (intent_norm == "GENERAL_EDITORIAL") or (
             resolved_sport not in CORE_FIVE_SPORTS and not is_lookup_intent and not is_club_tactical_intent
         )
+        is_gear_health = intent_norm == "GEAR_AND_HEALTH"
+        is_nutrition_query = is_gear_health and bool(_NUTRITION_QUERY_RE.search(q_fold)) and not bool(
+            re.search(r"\b(?:giay|vot|day\s+cuoc|cang\s+cuoc|khoi\s+dong)\b", q_fold)
+        )
+        is_gear_care_query = is_gear_health and bool(_GEAR_CARE_QUERY_RE.search(q_fold)) and not bool(
+            re.search(r"\b(?:moi\s+co\s+tay|khuyu\s+tay|chan\s+thuong|khoi\s+dong)\b", q_fold)
+        )
         has_explicit_drill_or_pressing = bool(_EXPLICIT_DRILL_OR_PRESSING_RE.search(q_fold))
         spec_q_tokens = (meaningful_q_tokens - _GENERAL_NON_TOPIC_WORDS) or meaningful_q_tokens
         default_min_sc = (
@@ -637,6 +668,18 @@ class EditorialLocalRAGRetriever:
                 else:
                     # Club-focused tactical/recap prompts must NOT pull unrelated gear/community chunks via generic words
                     is_allowed = (entity_hit or specific_phrase_hits >= 1 or w_sim >= 0.20) and sc >= effective_min_score
+            elif is_nutrition_query:
+                ch_text_f = f"{' '.join(meta['tags_folded'])} {' '.join(meta['title_tokens'])}"
+                if _FOOTWEAR_TURF_CHUNK_RE.search(ch_text_f) or ("chien thuat" in meta["category_fold"]):
+                    is_allowed = False
+                else:
+                    is_allowed = (entity_hit or specific_phrase_hits >= 1 or specific_tag_overlap >= 1 or w_sim >= 0.14) and sc >= effective_min_score
+            elif is_gear_care_query:
+                ch_text_f = f"{' '.join(meta['tags_folded'])} {' '.join(meta['title_tokens'])}"
+                if _INJURY_WARMUP_CHUNK_RE.search(ch_text_f):
+                    is_allowed = False
+                else:
+                    is_allowed = (entity_hit or specific_phrase_hits >= 1 or specific_tag_overlap >= 1 or w_sim >= 0.15) and sc >= effective_min_score
             elif is_general_editorial:
                 if meta.get("is_generic_sport_entity"):
                     is_allowed = False

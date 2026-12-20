@@ -9,7 +9,7 @@ import { API_BASE_URL } from '../../../utils/apiConfig';
 import { formatDateTime } from '../../../utils/dateTime';
 
 export const VIETNAM_TZ = 'Asia/Ho_Chi_Minh';
-export const AI_GENERATION_TIMEOUT_MS = 180000;
+export const AI_GENERATION_TIMEOUT_MS = 240000;
 export const DEFAULT_AUTHOR_LABEL = 'Ban Biên Tập SPORTY';
 
 export const SPORTS = [
@@ -276,12 +276,19 @@ export function extractApiError(err, fallback) {
   if (status === 401 || status === 403) {
     return 'Yêu cầu quyền Quản trị viên (Admin JWT - Role 1) để vận hành Tòa Soạn AI SPORTY.';
   }
-  return (
-    err?.response?.data?.detail ||
-    err?.response?.data?.message ||
-    err?.response?.data?.error ||
-    fallback
-  );
+  const data = err?.response?.data;
+  if (typeof data === 'string' && data.trim()) {
+    return status ? `[HTTP ${status}] ${data.trim().slice(0, 180)}` : data.trim().slice(0, 180);
+  }
+  const serverMsg = data?.detail || data?.message || data?.error;
+  if (serverMsg) return serverMsg;
+  if (err?.code === 'ECONNABORTED' || String(err?.message || '').toLowerCase().includes('timeout')) {
+    return 'Quá thời gian chờ phản hồi từ API Gateway / AI Local. Bạn có thể tắt bớt "Suy luận sâu" hoặc thử lại.';
+  }
+  if (!err?.response) {
+    return `${fallback} (Mất kết nối hoặc Gateway/Proxy đã ngắt chờ.)`;
+  }
+  return fallback;
 }
 
 export const DEFAULT_SPORT_CTA_MAP = {
@@ -713,6 +720,9 @@ export function normalizeArticle(raw) {
     recommended_status: String(a.recommended_status ?? ''),
     fact_brief: parseJsonStringArray(a.fact_brief ?? a.fact_brief_json),
     topic_intent: String(a.topic_intent ?? a.context_summary?.topic_intent ?? '').trim(),
+    editorial_angle: String(a.editorial_angle ?? a.context_summary?.editorial_angle ?? '').trim(),
+    freeform_mode: Boolean(a.freeform_mode ?? a.context_summary?.freeform_mode ?? false),
+    deep_reasoning: Boolean(a.deep_reasoning ?? a.context_summary?.deep_reasoning ?? false),
     allow_score_claims:
       a.allow_score_claims !== undefined && a.allow_score_claims !== null
         ? Boolean(a.allow_score_claims)
@@ -1415,6 +1425,31 @@ export function normalizeAuditResult(raw, draftFallback = null) {
   const intentType = String(a.intent_type ?? raw.intent_type ?? '').trim();
   const topicIntent = String(a.topic_intent ?? raw.topic_intent ?? intentType ?? '').trim();
   const inferredSportType = String(a.inferred_sport_type ?? raw.inferred_sport_type ?? '').trim();
+  const duplicateMatchSlug = String(
+    a.duplicate_match_slug ?? raw.duplicate_match_slug ?? ''
+  ).trim();
+  const rawDupSim = Number(
+    a.duplicate_similarity_pct ?? raw.duplicate_similarity_pct ?? 0
+  );
+  const duplicateSimilarityPct = Number.isFinite(rawDupSim)
+    ? Math.min(100, Math.max(0, Math.round(rawDupSim)))
+    : 0;
+  const rawDupPenalty = Number(
+    a.duplicate_penalty ?? raw.duplicate_penalty ?? 0
+  );
+  const duplicatePenalty = Number.isFinite(rawDupPenalty)
+    ? Math.max(0, Math.round(rawDupPenalty))
+    : 0;
+  const rawWritingScore = a.writing_quality_score ?? raw.writing_quality_score;
+  const writingQualityScore =
+    rawWritingScore !== undefined &&
+    rawWritingScore !== null &&
+    rawWritingScore !== '' &&
+    Number.isFinite(Number(rawWritingScore))
+      ? Math.min(100, Math.max(0, Math.round(Number(rawWritingScore))))
+      : duplicatePenalty > 0
+        ? Math.min(100, score + duplicatePenalty)
+        : score;
 
   return {
     google_readiness_score: score,
@@ -1435,6 +1470,10 @@ export function normalizeAuditResult(raw, draftFallback = null) {
     length_preset: String(a.length_preset ?? raw.length_preset ?? '').trim(),
     short_sections: normalizeShortSectionsList(a.short_sections ?? raw.short_sections),
     duplicate_sentence_count: Number(a.duplicate_sentence_count ?? raw.duplicate_sentence_count ?? 0) || 0,
+    duplicate_match_slug: duplicateMatchSlug,
+    duplicate_similarity_pct: duplicateSimilarityPct,
+    duplicate_penalty: duplicatePenalty,
+    writing_quality_score: writingQualityScore,
     keyword_stats: rawKwStats,
     measured_focus_keyword: measuredFocusKeyword,
     effective_focus_keyword: effectiveFocusKeyword,
@@ -2177,6 +2216,9 @@ export function normalizeContextSummary(raw) {
       raw.freeform_mode ??
       resolutionSource === 'FREEFORM_PROMPT'
   );
+  const deepReasoning = Boolean(
+    src.deep_reasoning ?? fallback.deep_reasoning ?? raw.deep_reasoning ?? false
+  );
 
   if (
     !resolutionSource &&
@@ -2207,6 +2249,7 @@ export function normalizeContextSummary(raw) {
     editorial_angle: editorialAngle,
     temporal_focus: temporalFocus,
     freeform_mode: freeformMode,
+    deep_reasoning: deepReasoning,
     suggested_angles: suggestedAngles,
     normalized_prompt: normalizedPrompt,
     effective_focus_keyword: effectiveFocusKeyword,
@@ -2561,6 +2604,41 @@ export function generateNewsroomRequestId() {
     // fall through to timestamp id
   }
   return `nr-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+export function normalizeGenerateProgress(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const p = raw.progress && typeof raw.progress === 'object' ? raw.progress : raw;
+  const stage = String(p?.stage || '').trim().toUpperCase();
+  if (!stage || stage === 'UNKNOWN') return null;
+
+  const partialTitle = String(p?.partial_title ?? raw.partial_title ?? '').trim();
+  const rawBullets = p?.partial_summary_bullets ?? raw.partial_summary_bullets ?? [];
+  const partialSummaryBullets = Array.isArray(rawBullets)
+    ? rawBullets.map((b) => String(b || '').trim()).filter(Boolean)
+    : [];
+  const rawSections = p?.partial_sections ?? raw.partial_sections ?? [];
+  const partialSections = Array.isArray(rawSections)
+    ? rawSections
+        .map((sec) => {
+          if (!sec || typeof sec !== 'object') return null;
+          const heading = String(sec.heading || '').trim();
+          const body = String(sec.body || '').trim();
+          if (!heading && !body) return null;
+          return { heading, body };
+        })
+        .filter(Boolean)
+    : [];
+
+  return {
+    ...p,
+    stage,
+    section_index: Number(p?.section_index) || 0,
+    total_sections: Number(p?.total_sections) || 0,
+    partial_title: partialTitle,
+    partial_summary_bullets: partialSummaryBullets,
+    partial_sections: partialSections,
+  };
 }
 
 /** Human Vietnamese label for GET /generate-progress/{request_id} payloads (contract C). */

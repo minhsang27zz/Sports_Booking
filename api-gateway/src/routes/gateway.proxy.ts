@@ -425,8 +425,8 @@ export const aiProxy = createProxyMiddleware({
   agent: AI_URL.startsWith('http://') ? aiKeepAliveAgent : undefined,
   changeOrigin: true,
   logLevel: 'warn',
-  proxyTimeout: 120000,
-  timeout: 120000,
+  proxyTimeout: 300000,
+  timeout: 300000,
   onProxyReq: (proxyReq: any, req: any) => {
     // Tiêm thông tin định danh từ JWT hợp lệ trước khi xử lý body; bỏ qua fixRequestBody nếu là multipart/form-data
     forwardVerifiedUserHeaders(proxyReq, req);

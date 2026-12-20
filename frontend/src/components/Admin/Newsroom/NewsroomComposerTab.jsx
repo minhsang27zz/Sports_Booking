@@ -73,6 +73,7 @@ import {
   getQueryDataStatus,
   describeMissingFact,
   generateNewsroomRequestId,
+  normalizeGenerateProgress,
   formatGenerateProgressLabel,
   computeLengthStatus,
   pickSectionsToExtend,
@@ -294,6 +295,7 @@ const INITIAL_DRAFT = {
   topic_intent: '',
   editorial_angle: '',
   freeform_mode: false,
+  deep_reasoning: false,
   allow_score_claims: undefined,
   mandatory_points: [],
   must_include: '',
@@ -350,6 +352,7 @@ function buildDraftFromArticle(article) {
     topic_intent: article.topic_intent || '',
     editorial_angle: article.editorial_angle || '',
     freeform_mode: Boolean(article.freeform_mode),
+    deep_reasoning: Boolean(article.deep_reasoning),
     allow_score_claims: article.allow_score_claims,
     mandatory_points: Array.isArray(article.mandatory_points) ? article.mandatory_points : [],
     match_facts: article.match_facts || null,
@@ -397,6 +400,7 @@ function loadSavedDraftFromStorage() {
       ...INITIAL_DRAFT,
       ...parsed,
       freeform_mode: Boolean(parsed.freeform_mode),
+      deep_reasoning: Boolean(parsed.deep_reasoning),
       sapo_text: sapoText,
       summary_bullets: sapoText ? sapoTextToSummaryBullets(sapoText) : bullets,
       sections,
@@ -1648,6 +1652,7 @@ export default function NewsroomComposerTab({
           category: categoryTouchedRef.current ? draft.category : undefined,
           editorial_angle: draft.editorial_angle.trim() || undefined,
           freeform_mode: Boolean(draft.freeform_mode),
+          deep_reasoning: Boolean(draft.deep_reasoning),
           tone: draft.tone,
           length_preset: draft.length_preset,
           target_scope: 'FULL_ARTICLE',
@@ -1665,6 +1670,7 @@ export default function NewsroomComposerTab({
       draft.category,
       draft.editorial_angle,
       draft.freeform_mode,
+      draft.deep_reasoning,
       draft.focus_keyword,
       draft.length_preset,
       draft.linked_entity_ref,
@@ -1804,8 +1810,8 @@ export default function NewsroomComposerTab({
             `${NEWSROOM_STAGE4_API.generateProgress}/${encodeURIComponent(requestId)}`,
             { headers: getAdminAuthHeaders(), timeout: 3000 }
           );
-          const pData = pRes.data?.progress || pRes.data || null;
-          if (pData && pData.stage && String(pData.stage).toUpperCase() !== 'UNKNOWN') {
+          const pData = normalizeGenerateProgress(pRes.data);
+          if (pData) {
             setGenerateProgress(pData);
           }
         } catch {
@@ -2348,6 +2354,8 @@ export default function NewsroomComposerTab({
           court_tip: draft.court_tip,
           cta_label: draft.cta_label,
           cta_url: draft.cta_url,
+          freeform_mode: Boolean(draft.freeform_mode),
+          deep_reasoning: Boolean(draft.deep_reasoning),
           exclude_slug: editingArticle?.slug || undefined,
           ...stage3Ctx,
         };
@@ -3836,6 +3844,23 @@ export default function NewsroomComposerTab({
                 >
                   <span>✨ Viết tự do (Không nhồi RAG)</span>
                 </button>
+                <button
+                  type="button"
+                  data-testid="nr-deep-reasoning-toggle"
+                  aria-pressed={Boolean(draft.deep_reasoning)}
+                  disabled={busyAny}
+                  onClick={() =>
+                    setDraft((p) => ({ ...p, deep_reasoning: !p.deep_reasoning }))
+                  }
+                  title="Bật để AI suy nghĩ sâu bước hiểu ý định & lập dàn ý H2; tắt để sinh nhanh"
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[11px] font-medium transition cursor-pointer disabled:opacity-50 ${
+                    draft.deep_reasoning
+                      ? 'bg-sky-500/20 border-sky-400/50 text-sky-200 asn-sky font-semibold'
+                      : 'bg-[#0f1726] hover:bg-slate-800 border-slate-700/80 text-slate-400 asn-muted hover:text-slate-200'
+                  }`}
+                >
+                  <span>🧠 Suy luận sâu</span>
+                </button>
                 {draft.must_include.trim() && (
                   <span className="px-2 py-0.5 rounded-full bg-emerald-500/12 border border-emerald-500/30 text-emerald-300 asn-emerald text-[10.5px] font-medium">
                     ✅ Có ý bắt buộc
@@ -4196,6 +4221,61 @@ export default function NewsroomComposerTab({
                       )}%`,
                     }}
                   />
+                </div>
+              )}
+
+              {(generateProgress?.partial_title ||
+                (generateProgress?.partial_summary_bullets || []).length > 0 ||
+                (generateProgress?.partial_sections || []).length > 0) && (
+                <div
+                  data-testid="nr-live-progress-preview"
+                  className="mt-2 rounded-lg bg-[#090f1a]/95 border border-sky-500/25 p-3 space-y-2.5 text-xs"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2 pb-1.5 border-b border-slate-800/80">
+                    <span className="font-semibold text-sky-300 asn-sky inline-flex items-center gap-1.5">
+                      <span>✍️ Bản nháp AI đang hình thành trực tiếp</span>
+                    </span>
+                    <span className="font-mono text-[10.5px] text-emerald-300 asn-emerald">
+                      {(generateProgress?.partial_sections || []).length}
+                      {Number(generateProgress?.total_sections) > 0
+                        ? `/${Number(generateProgress.total_sections)} mục H2`
+                        : ' mục H2'}
+                    </span>
+                  </div>
+
+                  {generateProgress?.partial_title && (
+                    <div className="text-sm font-bold text-slate-100 sporty-vi-heading leading-snug">
+                      {generateProgress.partial_title}
+                    </div>
+                  )}
+
+                  {(generateProgress?.partial_summary_bullets || []).length > 0 && (
+                    <ul className="m-0 pl-4 space-y-1 text-[11.5px] text-slate-300 leading-relaxed list-disc">
+                      {generateProgress.partial_summary_bullets.map((b, bIdx) => (
+                        <li key={bIdx}>{b}</li>
+                      ))}
+                    </ul>
+                  )}
+
+                  {(generateProgress?.partial_sections || []).length > 0 && (
+                    <div className="space-y-2 pt-1 max-h-64 overflow-y-auto pr-1 [scrollbar-width:thin]">
+                      {generateProgress.partial_sections.map((sec, sIdx) => (
+                        <div
+                          key={sIdx}
+                          className="rounded-md bg-[#0f1726] border border-slate-800/90 px-2.5 py-2 space-y-1"
+                        >
+                          <div className="text-[11.5px] font-bold text-emerald-300 asn-emerald">
+                            {sIdx + 1}. {sec.heading || `Mục ${sIdx + 1}`}
+                          </div>
+                          {sec.body && (
+                            <p className="m-0 text-[11.5px] text-slate-300 leading-relaxed whitespace-pre-line line-clamp-4">
+                              {sec.body}
+                            </p>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 </div>
               )}
             </div>
@@ -5345,6 +5425,37 @@ export default function NewsroomComposerTab({
             >
               {auditStatusHeadline}
             </div>
+
+            {hasAudit &&
+              (audit?.duplicate_penalty > 0 || Boolean(audit?.duplicate_match_slug)) && (
+                <div
+                  data-testid="nr-db-duplicate-indicator"
+                  className="w-full rounded-xl bg-amber-500/12 border border-amber-500/35 px-3 py-2 space-y-1 text-[11px]"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-1.5 font-semibold text-amber-200 asn-amber">
+                    <span>
+                      ⚠️ Trùng chủ đề với bài đã lưu
+                      {audit.duplicate_penalty > 0 ? ` (-${audit.duplicate_penalty}đ)` : ''}
+                    </span>
+                    {audit.duplicate_similarity_pct > 0 && (
+                      <span className="font-mono text-[10.5px] text-amber-300 asn-amber">
+                        {audit.duplicate_similarity_pct}% giống
+                      </span>
+                    )}
+                  </div>
+                  {audit.duplicate_match_slug && (
+                    <div className="font-mono text-[10.5px] text-slate-400 asn-muted truncate">
+                      #{audit.duplicate_match_slug}
+                    </div>
+                  )}
+                  {Number.isFinite(Number(audit.writing_quality_score)) && (
+                    <div className="text-[11px] font-medium text-sky-300 asn-sky">
+                      ✍️ Chất lượng câu chữ riêng đạt{' '}
+                      <strong className="font-bold">{audit.writing_quality_score}/100</strong>
+                    </div>
+                  )}
+                </div>
+              )}
           </div>
 
           {/* Stage 4: Length Meter (📏 body_word_count / min_words) + "✍️ AI viết dài thêm" */}

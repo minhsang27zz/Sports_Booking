@@ -385,6 +385,8 @@ WHITELIST_TERMS = WHITELIST_TERMS | _KB_VOCAB | frozenset({
     "olympic", "olympics", "thomas", "uber", "sudirman", "poona", "battledore", "shuttlecock",
     "seagames", "women", "female", "golden", "school", "running", "runner", "runners",
     "garmin", "coros", "world",
+    "mobility", "flexibility", "aerobic", "anaerobic", "vo2", "bpm", "tempo",
+    "interval", "intervals", "pilates", "calisthenics", "strides",
 })
 
 # LRU cache for pre-fitted CPU TF-IDF recent-article corpora (keeps FAST_CPU < 10ms!)
@@ -2028,6 +2030,9 @@ def _resolve_stage3_audit_context(
             if eff_intent is None:
                 eff_intent = "MATCH_RECAP"
 
+    if eff_intent is None and bool(pkt.get("freeform_mode")):
+        eff_intent = "GENERAL_EDITORIAL"
+
     eff_mandatory: List[str] = []
     if mandatory_points is not None:
         if isinstance(mandatory_points, str):
@@ -3020,7 +3025,7 @@ def _extract_story_core_keyword(clean_focus_kw: str) -> str:
 
 
 def _title_contains_focus_keyword(raw_title: str, clean_focus_kw: str) -> bool:
-    """Check whether `raw_title` satisfies `clean_focus_kw` (`A vs B`, `A 2-1 B`, `<Entity> <Year>`, club story qualifiers, and clean <= 7-word open keywords)."""
+    """Check whether `raw_title` satisfies `clean_focus_kw` (`A vs B`, `A 2-1 B`, `<Entity> <Year>`, club story qualifiers, and clean <= 10-word open keywords)."""
     title_no = _strip_accents_lower(raw_title)
     kw_no = _strip_accents_lower(clean_focus_kw)
     if not kw_no:
@@ -3052,7 +3057,7 @@ def _title_contains_focus_keyword(raw_title: str, clean_focus_kw: str) -> bool:
         title_tokens = re.findall(r"[a-z0-9]+", title_no)
         title_token_set = set(title_tokens)
         core_tokens = [t for t in kw_tokens if t not in _OPEN_KW_FILLER_TOKENS]
-        if 2 <= len(core_tokens) <= 7 and len(kw_tokens) <= 8:
+        if 2 <= len(core_tokens) <= 9 and len(kw_tokens) <= 10:
             if all(t in title_token_set for t in core_tokens):
                 return True
             if len(core_tokens) >= 4:
@@ -4132,8 +4137,13 @@ def audit_article_fast_cpu(
             )
 
     # 2h. E-E-A-T Sport Technical Depth check (< 2 distinct sport technical terms -> warning)
-    # Skip for CLUB_STORY and GENERAL_EDITORIAL (open/narrative stories should not force drill/tactical jargon).
-    if word_count >= 80 and norm_sport_ctx in _SPORT_TECH_PATTERNS and _s3_intent not in ("CLUB_STORY", "GENERAL_EDITORIAL"):
+    # Skip for CLUB_STORY, GENERAL_EDITORIAL, or freeform_mode (open/narrative stories should not force drill/tactical jargon).
+    if (
+        word_count >= 80
+        and norm_sport_ctx in _SPORT_TECH_PATTERNS
+        and _s3_intent not in ("CLUB_STORY", "GENERAL_EDITORIAL")
+        and not (isinstance(context_packet, dict) and context_packet.get("freeform_mode"))
+    ):
         low_no_all = "\n".join(field_low_no.values())
         tech_hits = {m.group(0) for m in _SPORT_TECH_PATTERNS[norm_sport_ctx].finditer(low_no_all)}
         if len(tech_hits) < 2:
@@ -4466,7 +4476,7 @@ def audit_article_fast_cpu(
     elif raw_prompt_ctx and plan_eff_kw:
         measured_focus_kw = plan_eff_kw
         use_single_focus_density = True
-    elif has_specific_title_topic and plan_eff_kw and len(plan_eff_kw.split()) <= 7:
+    elif has_specific_title_topic and plan_eff_kw and len(plan_eff_kw.split()) <= 10:
         measured_focus_kw = plan_eff_kw
         use_single_focus_density = True
     else:
@@ -4487,7 +4497,7 @@ def audit_article_fast_cpu(
         if density_pct == 0.0:
             kw_toks = re.findall(r"[a-z0-9]+", _strip_accents_lower(measured_focus_kw))
             core_toks = [t for t in kw_toks if t not in _OPEN_KW_FILLER_TOKENS]
-            if 2 <= len(core_toks) <= 7 and len(core_toks) < len(kw_toks):
+            if 2 <= len(core_toks) <= 9 and len(core_toks) < len(kw_toks):
                 density_pct = _compute_keyword_density(full_text, [" ".join(core_toks)], word_count)
             if density_pct == 0.0 and len(core_toks) >= 4:
                 core_head = " ".join(core_toks[:4])
@@ -4869,6 +4879,7 @@ def audit_article_fast_cpu(
     title_sim = 0.0
     matched_slug: Optional[str] = None
     is_duplicate = False
+    dup_err_delta = 0
     if recent_articles and (raw_title or valid_sections):
         sim_res = _fast_cpu_semantic_similarity(
             {
@@ -4887,6 +4898,7 @@ def audit_article_fast_cpu(
         if is_duplicate:
             copyright_error_count += 1
             pct_dup = int(round(max(sim_score, title_sim) * 100))
+            _dup_before = len(issues)
             _emit_issue(
                 prefix="copy",
                 issue_type="COPYRIGHT",
@@ -4900,7 +4912,10 @@ def audit_article_fast_cpu(
                 ),
                 category_override="EEAT",
                 action_label="Đổi góc viết",
+                sub_type="SEMANTIC_DUPLICATE",
             )
+            if len(issues) > _dup_before:
+                dup_err_delta = 1
 
     # =========================================================================
     # 5. UNIFIED 4x25 COMPONENT SCORING (0..100), STRICT ZERO-FAKE-95 CEILING, CHECKLIST & SERP
@@ -4973,54 +4988,85 @@ def audit_article_fast_cpu(
 
     # Component 4: eeat_and_originality (0..25)
     c4_tip = 7 if (len(raw_tip) >= 15 and court_tip_error_count == 0) else (3 if (len(raw_tip) >= 10 and court_tip_error_count == 0) else 0)
-    c4_internal = 10 if (copyright_error_count == 0 and cta_mismatch_error_count == 0) else 0
-    c4_novelty = 8 if not is_duplicate else 0
     c4_penalties = (
         (3 if any(i["type"] == "EEAT_TITLE" for i in issues) else 0)
         + eeat_warning_count * 3
         + court_tip_error_count * 10
         + cta_mismatch_error_count * 10
     )
-    comp_eeat_originality = max(0, min(25, c4_tip + c4_internal + c4_novelty - c4_penalties))
-    if copyright_error_count > 0:
-        comp_eeat_originality = min(comp_eeat_originality, 5)
 
     error_count = sum(1 for iss in issues if iss["severity"] == "error")
     warning_count = sum(1 for iss in issues if iss["severity"] == "warning")
     info_count = sum(1 for iss in issues if iss["severity"] == "info")
     has_critical_errors = error_count > 0
 
-    # STRICT ZERO-FAKE-95/100 CEILING:
-    # Whenever >= 1 critical error exists (SPELLING, FACT_MISMATCH, truncated court_tip, mismatched CTA, COPYRIGHT),
-    # enforce -12/error, -6/warning, -2/info ceiling AND hard-cap total score <= 74 while keeping
-    # sum(component_scores) == score EXACTLY!
-    comps_list = [
-        ["spelling_and_facts", comp_spelling_and_facts],
-        ["eeat_and_originality", comp_eeat_originality],
-        ["news_journalism_5w1h", comp_news_journalism_5w1h],
-        ["google_seo_readability", comp_seo_readability],
-    ]
-    raw_total = sum(v for _, v in comps_list)
-    if has_critical_errors:
-        strict_cap = max(0, min(74, 100 - error_count * 12 - warning_count * 6 - info_count * 2))
-        if raw_total > strict_cap:
-            excess = raw_total - strict_cap
-            # Distribute deduction cleanly across components while keeping each in 0..25
-            for item_c in comps_list:
-                if excess <= 0:
-                    break
-                take = min(item_c[1], excess)
-                item_c[1] -= take
-                excess -= take
+    _raw_c1 = comp_spelling_and_facts
+    _raw_c2 = comp_news_journalism_5w1h
+    _raw_c3 = comp_seo_readability
 
-    comp_map = dict(comps_list)
+    def _compute_score_breakdown(
+        dup_flag: bool,
+        copy_err_cnt: int,
+        err_cnt: int,
+    ) -> Tuple[int, Dict[str, int]]:
+        c4_internal_v = 10 if (copy_err_cnt == 0 and cta_mismatch_error_count == 0) else 0
+        c4_novelty_v = 8 if not dup_flag else 0
+        comp_c4_v = max(0, min(25, c4_tip + c4_internal_v + c4_novelty_v - c4_penalties))
+        if copy_err_cnt > 0:
+            comp_c4_v = min(comp_c4_v, 5)
+
+        # STRICT ZERO-FAKE-95/100 CEILING:
+        # Whenever >= 1 critical error exists (SPELLING, FACT_MISMATCH, truncated court_tip, mismatched CTA, COPYRIGHT),
+        # enforce -12/error, -6/warning, -2/info ceiling AND hard-cap total score <= 74 while keeping
+        # sum(component_scores) == score EXACTLY!
+        c_list = [
+            ["spelling_and_facts", _raw_c1],
+            ["eeat_and_originality", comp_c4_v],
+            ["news_journalism_5w1h", _raw_c2],
+            ["google_seo_readability", _raw_c3],
+        ]
+        raw_t = sum(v for _, v in c_list)
+        if err_cnt > 0:
+            s_cap = max(0, min(74, 100 - err_cnt * 12 - warning_count * 6 - info_count * 2))
+            if raw_t > s_cap:
+                excess = raw_t - s_cap
+                # Distribute deduction cleanly across components while keeping each in 0..25
+                for item_c in c_list:
+                    if excess <= 0:
+                        break
+                    take = min(item_c[1], excess)
+                    item_c[1] -= take
+                    excess -= take
+        c_map = dict(c_list)
+        total_v = max(0, min(100, int(sum(c_map.values()))))
+        return total_v, c_map
+
+    score, comp_map = _compute_score_breakdown(is_duplicate, copyright_error_count, error_count)
     comp_spelling_and_facts = comp_map["spelling_and_facts"]
     comp_news_journalism_5w1h = comp_map["news_journalism_5w1h"]
     comp_seo_readability = comp_map["google_seo_readability"]
     comp_eeat_originality = comp_map["eeat_and_originality"]
 
-    score = comp_spelling_and_facts + comp_news_journalism_5w1h + comp_seo_readability + comp_eeat_originality
-    score = max(0, min(100, int(score)))
+    if is_duplicate:
+        duplicate_match_slug = str(matched_slug or "")
+        duplicate_similarity_pct = int(round(max(sim_score, title_sim) * 100))
+        no_dup_score, _ = _compute_score_breakdown(
+            False,
+            max(0, copyright_error_count - 1),
+            max(0, error_count - dup_err_delta),
+        )
+        duplicate_penalty = max(0, int(no_dup_score - score))
+        writing_quality_score = max(0, min(100, int(no_dup_score)))
+        for iss_d in issues:
+            if iss_d.get("sub_type") == "SEMANTIC_DUPLICATE":
+                iss_d["matched_slug"] = duplicate_match_slug
+                iss_d["duplicate_penalty"] = duplicate_penalty
+                iss_d["similarity_pct"] = duplicate_similarity_pct
+    else:
+        duplicate_match_slug = ""
+        duplicate_similarity_pct = 0
+        duplicate_penalty = 0
+        writing_quality_score = score
 
     threshold = max(0, min(100, int(min_pass_score)))
     passed_google_standard = (score >= threshold) and (not has_critical_errors)
@@ -5092,13 +5138,20 @@ def audit_article_fast_cpu(
     if copy_ok:
         copy_summary = "Bản quyền: 100% Nội dung nội bộ, không trùng lặp"
     elif is_duplicate:
-        copy_summary = f"Bản quyền: Trùng lặp ngữ nghĩa ({int(round(max(sim_score, title_sim) * 100))}%) với bài '{matched_slug or 'gần đây'}'"
+        copy_summary = (
+            f"Bản quyền: Trùng lặp ngữ nghĩa ({duplicate_similarity_pct}%) với bài '{duplicate_match_slug or 'gần đây'}'"
+            + (f" (-{duplicate_penalty}đ)" if duplicate_penalty > 0 else "")
+        )
     else:
         copy_summary = f"Bản quyền: Phát hiện {copyright_error_count} liên kết ngoài / nội dung vi phạm cần gỡ"
 
     return {
         "score": score,
         "google_readiness_score": score,
+        "writing_quality_score": writing_quality_score,
+        "duplicate_match_slug": duplicate_match_slug,
+        "duplicate_similarity_pct": duplicate_similarity_pct,
+        "duplicate_penalty": duplicate_penalty,
         "component_scores": {
             "spelling_and_facts": comp_spelling_and_facts,
             "news_journalism_5w1h": comp_news_journalism_5w1h,
@@ -5175,6 +5228,8 @@ def audit_article_fast_cpu(
                 "similarity_score": round(sim_score, 4),
                 "title_similarity": round(title_sim, 4),
                 "matched_slug": matched_slug,
+                "similarity_pct": duplicate_similarity_pct,
+                "duplicate_penalty": duplicate_penalty,
             },
         },
         "issues": issues,
