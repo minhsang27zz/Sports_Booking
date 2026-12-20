@@ -67,6 +67,8 @@ async function bootstrap() {
 
   // Gắn WebSocket Upgrade Handler cho Socket.io chuyển tiếp sang Booking Service (Port 5002)
   const server = app.getHttpServer();
+  server.requestTimeout = 360000;
+  server.setTimeout(360000);
   server.on('upgrade', (req: any, socket: any, head: any) => {
     socket.on('error', () => {
       // Bắt lỗi socket stream ngắt kết nối đột ngột để không làm sập Gateway

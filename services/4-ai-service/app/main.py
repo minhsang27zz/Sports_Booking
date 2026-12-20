@@ -3658,6 +3658,8 @@ class SportsNewsGenerateFromPromptRequest(BaseModel):
     editorialAngle: Optional[str] = None
     freeform_mode: Optional[bool] = False
     freeformMode: Optional[bool] = None
+    deep_reasoning: Optional[bool] = False
+    deepReasoning: Optional[bool] = None
 
 
 class SportsNewsAuditContentRequest(BaseModel):
@@ -3761,6 +3763,10 @@ class SportsNewsRewriteSectionRequest(BaseModel):
     length: Optional[str] = "standard"
     length_preset: Optional[str] = None
     lengthPreset: Optional[str] = None
+    freeform_mode: Optional[bool] = False
+    freeformMode: Optional[bool] = None
+    deep_reasoning: Optional[bool] = False
+    deepReasoning: Optional[bool] = None
 
 
 class SportsFixtureUpsertRequest(BaseModel):
@@ -4687,6 +4693,7 @@ async def _prepare_stage4_editorial_context(
         request.editorial_angle if request.editorial_angle is not None else request.editorialAngle
     )
     freeform_mode = _resolve_bool_alias(request, "freeform_mode", "freeformMode", default=False)
+    deep_reasoning_val = _resolve_bool_alias(request, "deep_reasoning", "deepReasoning", default=False)
 
     manual_fact_lines = _format_manual_facts_lines(manual_facts_dict)
     for ml in manual_fact_lines:
@@ -4758,6 +4765,7 @@ async def _prepare_stage4_editorial_context(
                         "prompt": clean_prompt,
                         "sport_type": norm_sport,
                         "editorial_angle": editorial_angle or "",
+                        "deep_reasoning": deep_reasoning_val,
                     },
                 )
                 llm_nlu = await infer_fn(**nlu_kwargs)
@@ -4894,6 +4902,7 @@ async def _prepare_stage4_editorial_context(
         "editorial_angle": resolved_angle,
         "temporal_focus": temporal_focus,
         "freeform_mode": resolved_freeform,
+        "deep_reasoning": deep_reasoning_val,
         "norm_sport": norm_sport,
         "norm_cat": norm_cat,
         "locked_facts_list": locked_facts_list,
@@ -5055,6 +5064,7 @@ async def admin_sports_news_generate_outline(
                 "editorial_angle": prep["editorial_angle"],
                 "temporal_focus": prep["temporal_focus"] or None,
                 "freeform_mode": prep["freeform_mode"],
+                "deep_reasoning": prep["deep_reasoning"],
                 "request_id": prep["request_id"],
             },
         )
@@ -5098,6 +5108,7 @@ async def admin_sports_news_generate_outline(
         "editorial_angle": prep["editorial_angle"],
         "temporal_focus": prep["temporal_focus"],
         "freeform_mode": prep["freeform_mode"],
+        "deep_reasoning": prep["deep_reasoning"],
         "topic_intent": out_intent,
         "focus_keyword": out_focus_kw,
         "effective_focus_keyword": out_eff_kw,
@@ -5209,8 +5220,10 @@ async def admin_sports_news_generate_from_prompt(
             request.editorial_angle if request.editorial_angle is not None else request.editorialAngle
         )
         freeform_ss = _resolve_bool_alias(request, "freeform_mode", "freeformMode", default=False)
+        deep_reasoning_ss = _resolve_bool_alias(request, "deep_reasoning", "deepReasoning", default=False)
+        ctx_pkt_ss = {"freeform_mode": True, "topic_intent": intent_override_ss or "GENERAL_EDITORIAL"} if freeform_ss else None
         inferred_cat_ss = norm_cat or (
-            "Nhịp đập cộng đồng" if intent_override_ss in ("CLUB_STORY", "GENERAL_EDITORIAL") else "Cẩm nang kỹ thuật"
+            "Nhịp đập cộng đồng" if (freeform_ss or intent_override_ss in ("CLUB_STORY", "GENERAL_EDITORIAL")) else "Cẩm nang kỹ thuật"
         )
         rewritten = await rewrite_single_section_with_ollama(
             **_filter_supported_kwargs(
@@ -5225,8 +5238,10 @@ async def admin_sports_news_generate_from_prompt(
                     "locked_facts": locked_facts_str,
                     "tone": str(request.tone or "magazine").strip().lower(),
                     "article_title": article_title_ctx,
-                    "topic_intent": intent_override_ss,
+                    "topic_intent": intent_override_ss or ("GENERAL_EDITORIAL" if freeform_ss else None),
                     "editorial_angle": editorial_angle_ss,
+                    "freeform_mode": freeform_ss,
+                    "deep_reasoning": deep_reasoning_ss,
                 },
             )
         )
@@ -5243,7 +5258,8 @@ async def admin_sports_news_generate_from_prompt(
                     "focus_keyword": effective_focus_kw or focus_kw_in,
                     "prompt": clean_prompt,
                     "min_pass_score": min_pass,
-                    "topic_intent": intent_override_ss,
+                    "context_packet": ctx_pkt_ss,
+                    "topic_intent": intent_override_ss or ("GENERAL_EDITORIAL" if freeform_ss else None),
                 },
             )
         )
@@ -5263,6 +5279,7 @@ async def admin_sports_news_generate_from_prompt(
             "suggested_angles": [],
             "editorial_angle": editorial_angle_ss,
             "freeform_mode": freeform_ss,
+            "deep_reasoning": deep_reasoning_ss,
             "temporal_focus": str(
                 ((getattr(request, "model_extra", None) or {}).get("context_summary") or {}).get("temporal_focus")
                 or ((getattr(request, "model_extra", None) or {}).get("context_packet") or {}).get("temporal_focus")
@@ -5424,6 +5441,7 @@ async def admin_sports_news_generate_from_prompt(
                 "editorial_angle": prep["editorial_angle"],
                 "temporal_focus": prep["temporal_focus"] or None,
                 "freeform_mode": prep["freeform_mode"],
+                "deep_reasoning": prep["deep_reasoning"],
                 "request_id": req_id,
             },
         )
@@ -5593,6 +5611,7 @@ async def admin_sports_news_generate_from_prompt(
         "editorial_angle": prep["editorial_angle"],
         "temporal_focus": prep["temporal_focus"],
         "freeform_mode": prep["freeform_mode"],
+        "deep_reasoning": prep["deep_reasoning"],
         "internal_today_context": internal_today_context,
         "context_summary": context_summary,
         "freshness_warning": context_packet.get("freshness_warning"),
@@ -5606,6 +5625,7 @@ async def admin_sports_news_generate_from_prompt(
             "editorial_angle": prep["editorial_angle"],
             "temporal_focus": prep["temporal_focus"],
             "freeform_mode": prep["freeform_mode"],
+            "deep_reasoning": prep["deep_reasoning"],
             "focus_keyword": effective_focus_kw,
             "effective_focus_keyword": effective_focus_kw,
             "measured_focus_keyword": measured_focus_kw,
@@ -5704,7 +5724,28 @@ async def admin_sports_news_rewrite_section(
 
     match_facts_val = request.match_facts if request.match_facts is not None else request.matchFacts
     ctx_pkt_val = request.context_packet if request.context_packet is not None else request.contextPacket
-    topic_intent_val = _resolve_request_topic_intent(request, ctx_pkt_val)
+    rw_extra = getattr(request, "model_extra", None) or {}
+    freeform_rw = _resolve_bool_alias(request, "freeform_mode", "freeformMode", default=False)
+    if (
+        not freeform_rw
+        and isinstance(ctx_pkt_val, dict)
+        and "freeform_mode" not in (getattr(request, "model_fields_set", set()) or set())
+        and "freeformMode" not in (getattr(request, "model_fields_set", set()) or set())
+    ):
+        freeform_rw = bool(ctx_pkt_val.get("freeform_mode", False))
+    deep_reasoning_rw = _resolve_bool_alias(request, "deep_reasoning", "deepReasoning", default=False)
+    ctx_pkt_rw = dict(ctx_pkt_val) if isinstance(ctx_pkt_val, dict) else ({} if freeform_rw else None)
+    topic_intent_val = _resolve_request_topic_intent(request, ctx_pkt_rw)
+    if not topic_intent_val and freeform_rw:
+        topic_intent_val = "GENERAL_EDITORIAL"
+    if ctx_pkt_rw is not None:
+        ctx_pkt_rw = _apply_stage4_packet_overrides(ctx_pkt_rw, freeform_mode=freeform_rw)
+        if topic_intent_val and not ctx_pkt_rw.get("topic_intent"):
+            ctx_pkt_rw["topic_intent"] = topic_intent_val
+    editorial_angle_rw = _normalize_editorial_angle(
+        rw_extra.get("editorial_angle") or rw_extra.get("editorialAngle") or ((ctx_pkt_rw or {}).get("editorial_angle"))
+    )
+    temporal_focus_rw = str(rw_extra.get("temporal_focus") or (ctx_pkt_rw or {}).get("temporal_focus") or "").strip() or None
     allow_scores_val = (
         request.allow_score_claims
         if request.allow_score_claims is not None
@@ -5749,14 +5790,18 @@ async def admin_sports_news_rewrite_section(
                 "tone": str(request.tone or "magazine").strip().lower(),
                 "model_override": configured_model,
                 "match_facts": match_facts_val,
-                "context_packet": ctx_pkt_val,
+                "context_packet": ctx_pkt_rw,
                 "topic_intent": topic_intent_val,
+                "editorial_angle": editorial_angle_rw,
+                "temporal_focus": temporal_focus_rw,
                 "allow_score_claims": allow_scores_val,
                 "mandatory_points": mp_list,
                 "recent_articles": recent_articles,
                 "min_pass_score": min_pass,
                 "target_words": target_words_val,
                 "length": resolved_rw_length,
+                "freeform_mode": freeform_rw,
+                "deep_reasoning": deep_reasoning_rw,
             },
         )
     )
@@ -5767,6 +5812,8 @@ async def admin_sports_news_rewrite_section(
         "body": res["body"],
         "section": {"heading": res["heading"], "body": res["body"]},
         "audit": res["audit"],
+        "freeform_mode": freeform_rw,
+        "deep_reasoning": deep_reasoning_rw,
         "used_ollama": bool(res.get("used_ollama")),
         "ai_model_used": res.get("ai_model_used"),
         "elapsed_ms": float(res.get("elapsed_ms") or 0.0),
@@ -6766,6 +6813,29 @@ async def admin_sports_news_generate_progress(
         "section_index": 0,
         "total_sections": 0,
     }
+    raw_pt = progress.get("partial_title")
+    partial_title = str(raw_pt).strip()[:260] if raw_pt is not None else ""
+    raw_pb = progress.get("partial_summary_bullets")
+    partial_summary_bullets: List[str] = [
+        str(b).strip()
+        for b in (raw_pb if isinstance(raw_pb, (list, tuple)) else [])
+        if str(b or "").strip()
+    ][:5]
+    raw_ps = progress.get("partial_sections")
+    partial_sections: List[Dict[str, str]] = []
+    if isinstance(raw_ps, (list, tuple)):
+        for sec in raw_ps[:8]:
+            if not isinstance(sec, dict):
+                continue
+            h_txt = str(sec.get("heading") or sec.get("title") or "").strip()
+            b_txt = str(sec.get("body") or sec.get("content") or "").strip()
+            if h_txt or b_txt:
+                partial_sections.append({"heading": h_txt, "body": b_txt})
+
+    progress["partial_title"] = partial_title
+    progress["partial_summary_bullets"] = partial_summary_bullets
+    progress["partial_sections"] = partial_sections
+
     return {
         "success": True,
         "request_id": clean_id,
@@ -6773,6 +6843,9 @@ async def admin_sports_news_generate_progress(
         "section_index": int(progress.get("section_index") or 0),
         "total_sections": int(progress.get("total_sections") or 0),
         "message": str(progress.get("message") or ""),
+        "partial_title": partial_title,
+        "partial_summary_bullets": partial_summary_bullets,
+        "partial_sections": partial_sections,
         "progress": progress,
     }
 

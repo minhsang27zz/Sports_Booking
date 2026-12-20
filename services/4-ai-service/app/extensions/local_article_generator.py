@@ -78,11 +78,26 @@ _PROGRESS_STAGE_LABELS: Dict[str, str] = {
 }
 
 
+def _copy_partial_sections(items: Any) -> List[Dict[str, str]]:
+    """Sao chép an toàn danh sách các mục H2 đang sinh dần cho progress polling."""
+    if not isinstance(items, (list, tuple)):
+        return []
+    copied: List[Dict[str, str]] = []
+    for item in items[:10]:
+        if isinstance(item, dict):
+            copied.append({
+                "heading": str(item.get("heading") or item.get("title") or "")[:140],
+                "body": str(item.get("body") or item.get("content") or "")[:4000],
+            })
+    return copied
+
+
 def report_progress(request_id: Optional[str], state: Dict[str, Any]) -> None:
-    """Cập nhật trạng thái tiến trình sinh bài theo từng mục cho `request_id` (Contract C)."""
+    """Cập nhật trạng thái tiến trình sinh bài theo từng mục cho `request_id` (Contract C + live partial preview)."""
     rid = str(request_id or "").strip()
     if not rid:
         return
+    prev = _PROGRESS_REGISTRY.get(rid) if isinstance(_PROGRESS_REGISTRY.get(rid), dict) else {}
     stage = str(state.get("stage") or "OUTLINE").strip().upper()
     if stage not in _PROGRESS_STAGE_LABELS:
         stage = "OUTLINE"
@@ -92,6 +107,26 @@ def report_progress(request_id: Optional[str], state: Dict[str, Any]) -> None:
     if not msg:
         tpl = _PROGRESS_STAGE_LABELS[stage]
         msg = tpl.format(section_index=sec_idx, total_sections=max(1, total_sec))
+
+    if "partial_title" in state and state.get("partial_title") is not None:
+        partial_title = " ".join(str(state.get("partial_title") or "").split())[:140]
+    else:
+        partial_title = str(prev.get("partial_title") or "")
+
+    if "partial_summary_bullets" in state and isinstance(state.get("partial_summary_bullets"), (list, tuple)):
+        partial_bullets = [
+            " ".join(str(b or "").split())[:360]
+            for b in state["partial_summary_bullets"]
+            if str(b or "").strip()
+        ][:3]
+    else:
+        partial_bullets = list(prev.get("partial_summary_bullets") or [])
+
+    if "partial_sections" in state and isinstance(state.get("partial_sections"), (list, tuple)):
+        partial_sections = _copy_partial_sections(state["partial_sections"])
+    else:
+        partial_sections = _copy_partial_sections(prev.get("partial_sections"))
+
     if len(_PROGRESS_REGISTRY) >= _PROGRESS_MAX_ENTRIES and rid not in _PROGRESS_REGISTRY:
         oldest_key = min(_PROGRESS_REGISTRY.keys(), key=lambda k: float(_PROGRESS_REGISTRY[k].get("updated_at") or 0.0))
         _PROGRESS_REGISTRY.pop(oldest_key, None)
@@ -102,15 +137,23 @@ def report_progress(request_id: Optional[str], state: Dict[str, Any]) -> None:
         "total_sections": total_sec,
         "message": msg,
         "updated_at": round(time.time(), 3),
+        "partial_title": partial_title,
+        "partial_summary_bullets": partial_bullets,
+        "partial_sections": partial_sections,
     }
 
 
 def get_progress(request_id: Optional[str]) -> Optional[Dict[str, Any]]:
-    """Đọc trạng thái tiến trình sinh bài của `request_id` (trả về None nếu không có)."""
+    """Đọc trạng thái tiến trình sinh bài của `request_id` (trả bản sao cô lập an toàn, None nếu không có)."""
     rid = str(request_id or "").strip()
     if not rid or rid not in _PROGRESS_REGISTRY:
         return None
-    return dict(_PROGRESS_REGISTRY[rid])
+    snap = _PROGRESS_REGISTRY[rid]
+    return {
+        **snap,
+        "partial_summary_bullets": list(snap.get("partial_summary_bullets") or []),
+        "partial_sections": _copy_partial_sections(snap.get("partial_sections")),
+    }
 
 DEFAULT_EDITORIAL_MODEL = "sporty-editorial-writer:latest"
 DEFAULT_AUTHOR_LABEL = "Ban Biên Tập SPORTY"
@@ -354,6 +397,7 @@ _EXPLICIT_DATE_RE = re.compile(r"(?<!\d)(\d{1,2})/(\d{1,2})(?:/(\d{2,4}))?(?!\d)
 
 _DANGLING_CONNECTORS: Set[str] = {
     "va", "cua", "voi", "de", "tai", "nhung", "hoac", "vi", "khi", "neu", "ma", "cho", "trong", "tren",
+    "khong", "chua", "chi", "luon", "day", "rat", "qua", "dang",
 }
 
 # Stage 2/3 Anti-Score-Fabrication Lock detectors (used ONLY when allow_score_claims is False)
@@ -2351,14 +2395,50 @@ _TITLE_DANGLING_TAIL_WORDS: Set[str] = {
     "khiến", "tạo", "nên", "nhằm", "ở", "vào", "ra", "các", "những", "một", "mọi", "nhiều",
     "ít", "và", "hay", "hoặc", "nhưng", "mà", "thì", "để", "qua", "trong", "ngoài", "sau",
     "trước", "khi", "nếu", "tuy", "dù", "bởi", "vì", "do", "theo", "như",
+    "không", "chưa", "chỉ", "luôn", "đầy", "rất", "quá", "từng", "vẫn", "còn", "cũng", "hơn", "nhất",
+    "khởi", "bảo", "chăm", "cải", "phòng", "kiểm", "nâng", "tối", "tăng", "chất", "hiệu", "điều", "chuẩn", "vượt",
+    "chấn", "tổn", "tránh", "giảm", "duy",
     "chiến", "định", "thành", "tuyệt", "bất", "người", "old", "thực", "chuyên",
     "rèn", "luyện", "thể", "giáo", "dinh", "phát", "vận", "cộng", "quốc", "bền", "toàn", "tài", "năng",
+}
+
+_COMPLETE_TAIL_BIGRAMS_KEEP: Set[Tuple[str, str]] = {
+    ("buổi", "tối"),
+    ("ban", "tối"),
+    ("thể", "chất"),
+    ("tố", "chất"),
+    ("thực", "chất"),
+    ("vật", "chất"),
+    ("danh", "hiệu"),
+    ("thương", "hiệu"),
+    ("tín", "hiệu"),
+    ("dấu", "hiệu"),
+    ("tiêu", "chuẩn"),
+    ("đạt", "chuẩn"),
+    ("đúng", "chuẩn"),
+    ("kỹ thuật", "chuẩn"),
+    ("tư thế", "chuẩn"),
+    ("hướng dẫn", "chuẩn"),
+    ("độ", "bền"),
+    ("sức", "bền"),
+    ("an", "toàn"),
+    ("tài", "năng"),
+    ("tiềm", "năng"),
+    ("khả", "năng"),
+    ("kỹ", "năng"),
+    ("hiện", "tại"),
+    ("tập", "thể"),
+    ("cơ", "thể"),
+    ("ổn", "định"),
+    ("trưởng", "thành"),
+    ("toàn", "quốc"),
+    ("tư", "duy"),
 }
 
 _TITLE_CLAUSE_SPLIT_MARKERS: Tuple[str, ...] = (
     " — ", " – ", " | ", ", ",
     " dẫn đến ", " hướng đến ", " hướng tới ", " tạo nên ", " góp phần ",
-    " với ", " qua ", " để ", " nhằm ", " cùng ", " khiến ", " giúp ", " cho ",
+    " với ", " qua ", " để ", " nhằm ", " cùng ", " khiến ", " giúp ", " cho ", " và ",
     " tại ", " từ ", " trong ", " trước ", " sau ",
 )
 
@@ -2373,6 +2453,13 @@ _TITLE_FILLER_REPLACEMENTS: Tuple[Tuple[str, str], ...] = (
     ("đơn giản cho người mới", "cho người mới"),
     ("hướng dẫn thực chiến ", "hướng dẫn "),
     ("hướng dẫn thực hành ", "cẩm nang "),
+    ("bản lĩnh không khuất phục", "bản lĩnh kiên cường"),
+    ("tinh thần không khuất phục", "tinh thần kiên cường"),
+    ("ý chí không khuất phục", "ý chí kiên cường"),
+    ("bản lĩnh không ngừng", "bản lĩnh bền bỉ"),
+    ("hành trình thách thức và ", "thử thách và "),
+    ("hành trình thử thách và ", "thử thách và "),
+    ("không khuất phục", "kiên cường"),
     ("tạo nên sức mạnh", "củng cố bản lĩnh"),
     ("tinh thần không ngừng nghỉ", "tinh thần bền bỉ"),
     ("tinh thần không ngừng", "tinh thần bền bỉ"),
@@ -2401,10 +2488,21 @@ def _title_has_keyword_tokens(title: str, focus_keyword: Optional[str]) -> bool:
     return False
 
 
+_TAIL_PUNCT_STRIP = " ,;:-–—|\"'"
+
+
 def _strip_dangling_title_tail(text: str) -> str:
     clean = _clean_text(text).rstrip(" ,;:-–—|")
     words = clean.split()
-    while len(words) > 5 and words[-1].strip(" ,;:-–—|\"'").lower() in _TITLE_DANGLING_TAIL_WORDS:
+    while len(words) > 5:
+        last_tok = words[-1].strip(_TAIL_PUNCT_STRIP).lower()
+        if last_tok not in _TITLE_DANGLING_TAIL_WORDS:
+            break
+        prev1 = words[-2].strip(_TAIL_PUNCT_STRIP).lower()
+        prev2_word = words[-3].strip(_TAIL_PUNCT_STRIP).lower() if len(words) >= 3 else ""
+        prev2 = f"{prev2_word} {prev1}" if prev2_word else ""
+        if (prev1, last_tok) in _COMPLETE_TAIL_BIGRAMS_KEEP or (prev2, last_tok) in _COMPLETE_TAIL_BIGRAMS_KEEP:
+            break
         words.pop()
     return " ".join(words).rstrip(" ,;:-–—|")
 
@@ -2486,10 +2584,10 @@ def _compress_headline_cleanly(
 
     stripped_init = _finalize_h1(clean)
     if len(clean) <= max_len:
-        base_init = stripped_init if len(stripped_init) >= 24 else clean
-        return _enrich_if_too_short(base_init)
+        base_init = stripped_init if len(stripped_init) >= 18 else _strip_dangling_title_tail(clean)
+        return _strip_dangling_title_tail(_enrich_if_too_short(base_init))
     if _valid_cand(stripped_init, min_len=34):
-        return _enrich_if_too_short(stripped_init)
+        return _strip_dangling_title_tail(_enrich_if_too_short(stripped_init))
 
     # Stage 1: condense verbose Vietnamese filler phrases while preserving meaning
     condensed = clean
@@ -2502,7 +2600,7 @@ def _compress_headline_cleanly(
     condensed = re.sub(r":\s+([a-zà-ỹ])", lambda m: f": {m.group(1).upper()}", condensed)
     condensed_tail = _strip_dangling_title_tail(condensed)
     if _valid_cand(condensed_tail, min_len=34):
-        return _enrich_if_too_short(condensed_tail)
+        return _strip_dangling_title_tail(_enrich_if_too_short(condensed_tail))
 
     # Stage 2: find longest complete clause <= max_len split at natural Vietnamese boundaries (prefer >= 40 chars)
     best_clause = ""
@@ -2522,7 +2620,7 @@ def _compress_headline_cleanly(
         if best_clause:
             break
     if best_clause:
-        return _enrich_if_too_short(best_clause)
+        return _strip_dangling_title_tail(_enrich_if_too_short(best_clause))
 
     # Stage 3: pop whole trailing words cleanly and strip dangling connectors (NEVER mid-word slice!)
     for src_text in (condensed, clean):
@@ -2531,7 +2629,7 @@ def _compress_headline_cleanly(
             words.pop()
         rebuilt = _strip_dangling_title_tail(" ".join(words))
         if _valid_cand(rebuilt, min_len=28):
-            return _enrich_if_too_short(rebuilt)
+            return _strip_dangling_title_tail(_enrich_if_too_short(rebuilt))
 
     if score_pair and ht and at:
         return f"{ht} {score_pair} {at}: Bước ngoặt định đoạt trận cầu"
@@ -2539,12 +2637,12 @@ def _compress_headline_cleanly(
         kw_c = _clean_text(focus_keyword)
         kw_c = kw_c[0].upper() + kw_c[1:] if kw_c else ""
         if str(topic_intent or "").upper() == "CLUB_STORY":
-            return f"{kw_c}: Bản sắc và khát vọng vươn tầm"[:max_len].strip()
-        return f"{kw_c}: Điểm nhấn chuyên môn đáng chú ý"[:max_len].strip()
+            return _strip_dangling_title_tail(f"{kw_c}: Bản sắc và khát vọng vươn tầm"[:max_len].strip())
+        return _strip_dangling_title_tail(f"{kw_c}: Điểm nhấn chuyên môn đáng chú ý"[:max_len].strip())
     words = condensed.split()
     while len(words) > 4 and len(" ".join(words)) > max_len:
         words.pop()
-    return _finalize_h1(" ".join(words)) or clean[:max_len].rsplit(" ", 1)[0]
+    return _strip_dangling_title_tail(_finalize_h1(" ".join(words)) or clean[:max_len].rsplit(" ", 1)[0])
 
 
 _HANGING_FRAGMENT_MERGE_RE = re.compile(
@@ -2785,12 +2883,20 @@ _VI_PHRASE_ALTERNATIVES: Dict[str, Tuple[str, ...]] = {
     "truyền cảm hứng": ("thắp lửa đam mê", "tạo động lực tích cực", "lan tỏa tinh thần lạc quan"),
     "giá trị cốt lõi": ("ý nghĩa nền tảng", "tinh hoa bền vững", "nền móng tinh thần"),
     "sức khỏe cộng đồng": ("thể chất xã hội", "đời sống khỏe mạnh của người dân", "nền tảng thể lực chung"),
-    "môn thể thao": ("bộ môn vận động", "bộ môn thi đấu", "lĩnh vực thi đấu"),
+    "môn thể thao": ("bộ môn vận động", "bộ môn thi đấu", "lĩnh vực thi đấu", "môn rèn luyện"),
     "hoạt động thể chất": ("rèn luyện cơ thể", "vận động lành mạnh", "rèn luyện sức khỏe"),
     "thành lập năm": ("ra đời năm", "khai sinh vào năm", "hình thành vào năm"),
     "đánh dấu bước": ("mở ra chặng", "tạo nên cột mốc", "khởi đầu giai đoạn"),
     "từ trò chơi": ("từ hình thức giải trí", "từ môn vận động dân gian", "từ nét sinh hoạt truyền thống"),
     "trò chơi": ("hình thức giải trí", "môn vận động", "loại hình vận động"),
+    "kỹ thuật footwork": ("nhịp di chuyển bộ chân", "bước chân linh hoạt trên sân", "động tác bước chân"),
+    "là minh chứng": ("thể hiện rõ nét", "cho thấy thuyết phục", "khẳng định dấu ấn"),
+    "cô gái kim cương": ("các nữ tuyển thủ", "tập thể áo đỏ", "những gương mặt tiêu biểu"),
+    "đầu thế kỷ": ("giai đoạn khai mở", "thời kỳ sơ khai", "những năm mở đầu"),
+    "đấu trường sea games": ("mặt trận thể thao khu vực", "giải đấu tầm khu vực", "đại hội lớn của vùng"),
+    "kỳ sea games": ("mùa đại hội khu vực", "lần dự sân chơi khu vực", "kỳ đại hội thể thao"),
+    "sea games": ("Đại hội Thể thao Đông Nam Á", "giải đấu khu vực", "sự kiện thể thao khu vực"),
+    "đông nam á": ("toàn khu vực", "các nước láng giềng", "bình diện khu vực"),
 }
 
 _VI_WORD_SYNONYMS: Dict[str, Tuple[str, ...]] = {
@@ -3004,6 +3110,7 @@ _VI_WORD_SYNONYMS: Dict[str, Tuple[str, ...]] = {
     "đồng lòng": ("chung sức", "gắn kết", "hòa nhịp"),
     "vị trí": ("tọa độ", "điểm đặt", "chỗ đặt"),
     "cảm hứng": ("động lực", "nhiệt huyết", "nguồn năng lượng tích cực"),
+    "footwork": ("nhịp bước chân", "khả năng di chuyển", "tốc độ chạy chỗ"),
 }
 
 _PROTECTED_ENTITY_PHRASES: Tuple[str, ...] = (
@@ -3181,14 +3288,14 @@ def _diversify_overused_ngrams(
 
         blob_now_low = " ".join(ftxt.lower() for _, ftxt in fields)
         changed = False
-        for _, gram_low in hot_grams:
+        for occ_cnt, gram_low in hot_grams:
             parts = gram_low.split()
             if sum(1 for w in parts if w not in _VN_STOPWORDS and len(w) >= 2) < 2:
                 continue
             g_no = _strip_accents_lower(gram_low)
             if re.search(r"(?:\d+-\d+|\d+['’%]|\bcm\b)", g_no):
                 continue
-            if focus_no and (g_no in focus_no or focus_no in g_no):
+            if focus_no and (g_no in focus_no or focus_no in g_no) and occ_cnt < 5:
                 continue
             if locked_no and g_no in locked_no:
                 continue
@@ -4195,6 +4302,7 @@ class LocalArticleGenerator:
         keep_alive: Optional[str],
         top_p: Optional[float] = None,
         top_k: Optional[int] = None,
+        think: Optional[bool] = None,
     ) -> Any:
         """
         KHÓA GPU LỊCH SỰ: Chỉ giữ `_article_gen_lock` trong đúng 1 lời gọi Ollama đơn lẻ
@@ -4204,44 +4312,43 @@ class LocalArticleGenerator:
         eff_top_p = float(EDITORIAL_DECODING_OPTIONS["top_p"] if top_p is None else top_p)
         eff_top_k = int(EDITORIAL_DECODING_OPTIONS["top_k"] if top_k is None else top_k)
         raw_json = None
+        kw_full: Dict[str, Any] = {
+            "prompt": prompt,
+            "system_prompt": system_prompt,
+            "temperature": temperature,
+            "top_p": eff_top_p,
+            "top_k": eff_top_k,
+            "num_ctx": safe_ctx,
+            "num_predict": int(num_predict),
+            "repeat_penalty": repeat_penalty,
+            "timeout_override": timeout_override,
+            "model_override": target_model,
+            "keep_alive": keep_alive,
+        }
+        if think is not None:
+            kw_full["think"] = bool(think)
+        kw_candidates = (
+            kw_full,
+            {k: v for k, v in kw_full.items() if k not in ("top_p", "top_k")},
+            {k: v for k, v in kw_full.items() if k not in ("top_p", "top_k", "think")},
+            {
+                "prompt": prompt,
+                "system_prompt": system_prompt,
+                "temperature": temperature,
+                "num_ctx": safe_ctx,
+                "num_predict": int(num_predict),
+                "repeat_penalty": repeat_penalty,
+                "timeout_override": timeout_override,
+            },
+        )
         async with self._lock:
             try:
-                raw_json = await self.client.generate_json(
-                    prompt=prompt,
-                    system_prompt=system_prompt,
-                    temperature=temperature,
-                    top_p=eff_top_p,
-                    top_k=eff_top_k,
-                    num_ctx=safe_ctx,
-                    num_predict=int(num_predict),
-                    repeat_penalty=repeat_penalty,
-                    timeout_override=timeout_override,
-                    model_override=target_model,
-                    keep_alive=keep_alive,
-                )
-            except TypeError:
-                try:
-                    raw_json = await self.client.generate_json(
-                        prompt=prompt,
-                        system_prompt=system_prompt,
-                        temperature=temperature,
-                        num_ctx=safe_ctx,
-                        num_predict=int(num_predict),
-                        repeat_penalty=repeat_penalty,
-                        timeout_override=timeout_override,
-                        model_override=target_model,
-                        keep_alive=keep_alive,
-                    )
-                except TypeError:
-                    raw_json = await self.client.generate_json(
-                        prompt=prompt,
-                        system_prompt=system_prompt,
-                        temperature=temperature,
-                        num_ctx=safe_ctx,
-                        num_predict=int(num_predict),
-                        repeat_penalty=repeat_penalty,
-                        timeout_override=timeout_override,
-                    )
+                for call_kw in kw_candidates:
+                    try:
+                        raw_json = await self.client.generate_json(**call_kw)
+                        break
+                    except TypeError:
+                        continue
             except Exception as exc:
                 logger.warning("[LocalArticleGenerator] Lỗi gọi Ollama: %s", exc)
                 raw_json = None
@@ -4448,6 +4555,7 @@ class LocalArticleGenerator:
         editorial_angle: Optional[str] = None,
         temporal_focus: Optional[str] = None,
         freeform_mode: Optional[bool] = None,
+        deep_reasoning: bool = False,
     ) -> Dict[str, Any]:
         """
         Bước 4a (Stage 4): Sinh dàn ý gọn (`num_predict=580`, `num_ctx=2560`):
@@ -4570,12 +4678,26 @@ class LocalArticleGenerator:
             for cf in corrective_feedback[:3]:
                 lines.append(f"- {cf}")
 
+        # Khi bật deep_reasoning, không dùng Ollama hidden `think=True` chung với `format="json"` (vì Qwen3-4B thường tiêu hết
+        # `num_predict` vào khối thinking ẩn và trả `response=""`); thay bằng CoT tiếng Việt ở khóa đầu `angle_reasoning` (< 11s).
         if attempt_idx == 0:
-            lines.append(
-                f"Hãy trả về DUY NHẤT 1 JSON object chứa nội dung thật (TUYỆT ĐỐI không viết dấu '...' thay cho chữ) "
-                f"gồm đúng 3 khóa: title (BẮT BUỘC 48-64 ký tự, <= 12 từ), summary_bullets (3 câu Sapo hoàn chỉnh) và outline (đúng {target_sec_count} mục có heading và 1 key_point ngắn <= 10 từ)."
-            )
-            outline_num_predict = 520
+            if deep_reasoning:
+                outline_sys += (
+                    "\n- SUY LUẬN SÂU TRONG JSON: Trước khi đặt `title` và `outline`, hãy viết trường `angle_reasoning` "
+                    "(1 chuỗi văn xuôi ngắn 30–45 từ phân tích góc tiếp cận đắt giá và trọng tâm độc giả, KHÔNG viết mảng)."
+                )
+                lines.append(
+                    f"Hãy trả về DUY NHẤT 1 JSON object chứa nội dung thật (TUYỆT ĐỐI không viết dấu '...' thay cho chữ) "
+                    f"gồm đúng 4 khóa theo thứ tự: angle_reasoning (1 chuỗi 30–45 từ), title (BẮT BUỘC 48-64 ký tự, <= 12 từ), "
+                    f"summary_bullets (3 câu Sapo hoàn chỉnh) và outline (đúng {target_sec_count} mục có heading và 1 key_point ngắn <= 10 từ)."
+                )
+                outline_num_predict = 680
+            else:
+                lines.append(
+                    f"Hãy trả về DUY NHẤT 1 JSON object chứa nội dung thật (TUYỆT ĐỐI không viết dấu '...' thay cho chữ) "
+                    f"gồm đúng 3 khóa: title (BẮT BUỘC 48-64 ký tự, <= 12 từ), summary_bullets (3 câu Sapo hoàn chỉnh) và outline (đúng {target_sec_count} mục có heading và 1 key_point ngắn <= 10 từ)."
+                )
+                outline_num_predict = 520
         else:
             # Retry with ultra-compact schema (no key_points)
             lines.append(
@@ -4592,9 +4714,10 @@ class LocalArticleGenerator:
             num_ctx=2560,
             num_predict=outline_num_predict,
             repeat_penalty=float(EDITORIAL_DECODING_OPTIONS["repeat_penalty"]),
-            timeout_override=85.0,
+            timeout_override=75.0 if deep_reasoning else 85.0,
             target_model=target_model,
             keep_alive=keep_alive,
+            think=False,
         )
 
         if raw_json is None:
@@ -5241,9 +5364,11 @@ class LocalArticleGenerator:
         sport_type: str = "",
         editorial_angle: str = "",
         model_override: Optional[str] = None,
+        deep_reasoning: bool = False,
     ) -> Optional[Dict[str, Any]]:
         """
-        NLU dự phòng nhẹ hoàn toàn Offline bằng Ollama (`num_predict=140`, `timeout_override=12.0`)
+        NLU dự phòng nhẹ hoàn toàn Offline bằng Ollama (`num_predict=140`, `timeout_override=18.0`,
+        hoặc `num_predict=420`, `timeout_override=24.0`, `think=True` khi `deep_reasoning=True`)
         khi bộ lọc rule-based phân loại chủ đề mở chưa chắc chắn. Trả về `None` an toàn nếu lỗi/timeout.
         """
         clean_prompt = _clean_text(prompt)
@@ -5288,19 +5413,26 @@ class LocalArticleGenerator:
             u_parts.append(f"BỘ MÔN GỢI Ý: {clean_sport}")
         if clean_angle:
             u_parts.append(f"GÓC VIẾT NGƯỜI DÙNG CHỌN: {clean_angle[:120]}")
-        u_parts.append("CHỈ xuất 1 JSON object hợp lệ với 4 khóa trên.")
+        if deep_reasoning:
+            u_parts.append(
+                "Hãy suy luận ngắn ý định thật của câu hỏi vào khóa đầu `reasoning` (<= 18 từ) trước 4 khóa trên (`intent_style`, `clean_focus_keyword`, `suggested_category`, `topic_angle`)."
+            )
+        else:
+            u_parts.append("CHỈ xuất 1 JSON object hợp lệ với 4 khóa trên.")
 
         try:
+            use_deep_cot_nlu = bool(deep_reasoning)
             raw = await self._call_ollama_json_polite(
                 prompt="\n".join(u_parts),
                 system_prompt=sys_prompt,
                 temperature=0.1,
                 num_ctx=2560,
-                num_predict=140,
+                num_predict=240 if use_deep_cot_nlu else 140,
                 repeat_penalty=1.1,
-                timeout_override=12.0,
+                timeout_override=22.0 if use_deep_cot_nlu else 18.0,
                 target_model=target_model,
                 keep_alive=keep_alive,
+                think=False,
             )
         except Exception as exc:
             logger.warning("[LocalArticleGenerator] infer_open_editorial_nlu_fast failed: %s", exc)
@@ -5810,6 +5942,7 @@ class LocalArticleGenerator:
         editorial_angle: Optional[str] = None,
         temporal_focus: Optional[str] = None,
         freeform_mode: Optional[bool] = None,
+        deep_reasoning: bool = False,
         request_id: Optional[str] = None,
     ) -> Dict[str, Any]:
         """
@@ -5891,6 +6024,7 @@ class LocalArticleGenerator:
                 editorial_angle=effective_editorial_angle,
                 temporal_focus=effective_temporal_focus,
                 freeform_mode=effective_freeform_mode,
+                deep_reasoning=bool(deep_reasoning),
             )
             if cand_out.get("ok") and "single_shot_payload" in cand_out:
                 norm_single = _normalize_article_payload(cand_out["single_shot_payload"])
@@ -6008,7 +6142,14 @@ class LocalArticleGenerator:
 
         report_progress(
             request_id,
-            {"stage": "DONE", "section_index": len(clean_outline), "total_sections": len(clean_outline) or target_sec_count},
+            {
+                "stage": "DONE",
+                "section_index": len(clean_outline),
+                "total_sections": len(clean_outline) or target_sec_count,
+                "partial_title": out_title,
+                "partial_summary_bullets": list(out_bullets),
+                "partial_sections": [],
+            },
         )
         eff_kw_str = str(effective_focus_keyword or "").strip()
         return {
@@ -6022,6 +6163,7 @@ class LocalArticleGenerator:
             "editorial_angle": effective_editorial_angle,
             "temporal_focus": effective_temporal_focus,
             "freeform_mode": effective_freeform_mode,
+            "deep_reasoning": bool(deep_reasoning),
             "focus_keyword": eff_kw_str,
             "effective_focus_keyword": eff_kw_str,
             "ai_model_used": ai_model_used,
@@ -6063,6 +6205,7 @@ class LocalArticleGenerator:
         editorial_angle: Optional[str] = None,
         temporal_focus: Optional[str] = None,
         freeform_mode: Optional[bool] = None,
+        deep_reasoning: bool = False,
         request_id: Optional[str] = None,
     ) -> Dict[str, Any]:
         prep = self._prepare_editorial_context(
@@ -6180,6 +6323,7 @@ class LocalArticleGenerator:
                     editorial_angle=effective_editorial_angle,
                     temporal_focus=effective_temporal_focus,
                     freeform_mode=effective_freeform_mode,
+                    deep_reasoning=bool(deep_reasoning),
                 )
                 if not cand_out.get("raw_is_none"):
                     any_outline_non_none = True
@@ -6337,6 +6481,17 @@ class LocalArticleGenerator:
                 else list(outline_res.get("outline") or [])
             )
             total_sec = len(outline_items)
+            report_progress(
+                request_id,
+                {
+                    "stage": "OUTLINE",
+                    "section_index": 0,
+                    "total_sections": total_sec,
+                    "partial_title": out_title,
+                    "partial_summary_bullets": list(out_bullets),
+                    "partial_sections": [],
+                },
+            )
 
             # Distribute facts across sections: separate locked query/source facts from supporting background RAG facts
             def _facts_for_section(s_i: int) -> Tuple[List[str], List[str]]:
@@ -6449,6 +6604,21 @@ class LocalArticleGenerator:
                     freeform_mode=effective_freeform_mode,
                 )
                 built_sections.append(sec_out)
+                report_progress(
+                    request_id,
+                    {
+                        "stage": "SECTION",
+                        "section_index": s_idx + 1,
+                        "total_sections": total_sec,
+                        "partial_title": out_title,
+                        "partial_summary_bullets": list(out_bullets),
+                        "partial_sections": [
+                            {"heading": str(bs.get("heading") or ""), "body": str(bs.get("body") or "")}
+                            for bs in built_sections
+                            if isinstance(bs, dict)
+                        ],
+                    },
+                )
                 sec_body_txt = sec_out.get("body") or ""
                 if sec_body_txt:
                     sec_sents = [s.strip() for s in re.split(r"(?<=[.!?])\s+", sec_body_txt.replace("\n\n", " ")) if s.strip()]
@@ -6577,6 +6747,9 @@ class LocalArticleGenerator:
                 "stage": "AUDIT",
                 "section_index": len(chosen_article.get("sections") or []),
                 "total_sections": len(chosen_article.get("sections") or []) or target_sec_count,
+                "partial_title": str(chosen_article.get("title") or ""),
+                "partial_summary_bullets": list(chosen_article.get("summary_bullets") or []),
+                "partial_sections": chosen_article.get("sections") or [],
             },
         )
         if not used_fallback and isinstance(chosen_article.get("sections"), list) and chosen_article["sections"]:
@@ -7071,7 +7244,14 @@ class LocalArticleGenerator:
 
         report_progress(
             request_id,
-            {"stage": "DONE", "section_index": len(sections), "total_sections": len(sections) or target_sec_count},
+            {
+                "stage": "DONE",
+                "section_index": len(sections),
+                "total_sections": len(sections) or target_sec_count,
+                "partial_title": title,
+                "partial_summary_bullets": list(bullets),
+                "partial_sections": sections,
+            },
         )
 
         return {
@@ -7089,6 +7269,7 @@ class LocalArticleGenerator:
             "editorial_angle": effective_editorial_angle,
             "temporal_focus": effective_temporal_focus,
             "freeform_mode": effective_freeform_mode,
+            "deep_reasoning": bool(deep_reasoning),
             "ai_model_used": ai_model_used,
             "used_fallback": used_fallback,
             "quality_score": gate_score,
@@ -7137,6 +7318,7 @@ class LocalArticleGenerator:
         target_words: Optional[int] = None,
         length: str = "standard",
         freeform_mode: Optional[bool] = None,
+        deep_reasoning: bool = False,
     ) -> Dict[str, Any]:
         """
         Stage 3/3 Surgical Single-H2 Section Rewriter (`num_predict=360`, polite `_article_gen_lock`):
@@ -7226,6 +7408,10 @@ class LocalArticleGenerator:
             "- TUYỆT ĐỐI CẤM: giọng chatbot CSKH, link http/https ngoài, ký tự CJK/Cyrillic, từ ghép dịch máy vô nghĩa ('kịch trạng', 'đáng ngưỡng chấp', 'ngưỡng chấp', 'cuộc so đấu', 'vị trí không thường trực').",
             'CHỈ trả về DUY NHẤT 1 JSON object hợp lệ (không markdown): {"heading": "...", "body": "Đoạn 1...\\n\\nĐoạn 2..."}',
         ]
+        if clean_instr:
+            sys_lines.append(
+                "- CHỈ THỊ BIÊN TẬP BẮT BUỘC: Thực hiện rõ nét, xuyên suốt và trực diện yêu cầu chỉnh sửa từ Biên tập viên trong từng đoạn văn mới."
+            )
         if is_pro_rw and eff_intent in ("MATCH_RECAP", "LAST_RESULT"):
             sys_lines.append(
                 "- TRẬN ĐẤU CHUYÊN NGHIỆP: Giữ góc nhìn bình luận chuyên nghiệp; KHÔNG gượng ép bài tập hay đặt sân phong trào SPORTY."
@@ -7247,6 +7433,12 @@ class LocalArticleGenerator:
         ]
         if clean_title:
             user_lines.append(f"TIÊU ĐỀ BÀI BÁO: {clean_title}")
+        if clean_instr:
+            user_lines.append(f"YÊU CẦU CHỈNH SỬA TRỰC TIẾP TỪ BIÊN TẬP VIÊN (ƯU TIÊN CAO NHẤT — BẮT BUỘC THỰC HIỆN): {clean_instr}")
+        if eff_freeform:
+            user_lines.append("CHẾ ĐỘ VIẾT TỰ DO (FREEFORM): Viết tự nhiên theo chủ đề & chỉ thị biên tập, KHÔNG gượng ép bài tập phong trào hay dữ kiện RAG.")
+        if eff_allow is False:
+            user_lines.append("KHÓA CHỐNG BỊA TỶ SỐ: TUYỆT ĐỐI KHÔNG tự thêm tỷ số hay mốc phút ghi bàn.")
         if eff_temporal:
             user_lines.append(f"MỐC THỜI GIAN / CHU KỲ TRỌNG TÂM: {eff_temporal}")
         if eff_angle:
@@ -7269,8 +7461,6 @@ class LocalArticleGenerator:
             if sapo_preview:
                 user_lines.append(f"SAPO ĐÃ VIẾT (KHÔNG chép lại nguyên văn): {sapo_preview}")
 
-        if clean_instr:
-            user_lines.append(f"YÊU CẦU BIÊN TẬP CỤ THỂ CHO MỤC NÀY: {clean_instr}")
         if eff_mandatory:
             user_lines.append(f"TRỌNG TÂM BẮT BUỘC PHÂN TÍCH: {', '.join(eff_mandatory)}")
         if cur_h:
@@ -7300,11 +7490,20 @@ class LocalArticleGenerator:
         # POLITE GPU LOCK: hold _article_gen_lock ONLY for a single compact call (num_ctx <= 2560),
         # yielding 1.5s if a retry is needed.
         for rw_attempt in range(2):
-            req_predict = 560 if rw_attempt == 0 else 640
+            use_cot_rw = bool(deep_reasoning) and rw_attempt == 0
+            eff_rw_sys = (
+                sec_sys_prompt.replace(
+                    '{"heading": "...", "body": "Đoạn 1...\\n\\nĐoạn 2..."}',
+                    '{"reasoning_note": "<1 câu ngắn <= 22 từ định hướng giọng văn trước khi viết>", "heading": "...", "body": "Đoạn 1...\\n\\nĐoạn 2..."}',
+                )
+                if use_cot_rw
+                else sec_sys_prompt
+            )
+            req_predict = (640 if use_cot_rw else 560) if rw_attempt == 0 else 640
             req_temp = float(EDITORIAL_DECODING_OPTIONS["temperature"]) if rw_attempt == 0 else 0.24
             raw_json = await self._call_ollama_json_polite(
                 prompt="\n".join(user_lines),
-                system_prompt=sec_sys_prompt,
+                system_prompt=eff_rw_sys,
                 temperature=req_temp,
                 num_ctx=2560,
                 num_predict=req_predict,
@@ -7312,6 +7511,7 @@ class LocalArticleGenerator:
                 timeout_override=55.0,
                 target_model=target_model,
                 keep_alive=keep_alive,
+                think=False,
             )
             if isinstance(raw_json, dict) and len(str(raw_json.get("body") or raw_json.get("content") or "").split()) >= 18:
                 break
@@ -7450,6 +7650,8 @@ class LocalArticleGenerator:
             "body": out_body,
             "audit": full_audit,
             "used_ollama": used_ollama,
+            "freeform_mode": eff_freeform,
+            "deep_reasoning": bool(deep_reasoning),
             "ai_model_used": target_model if used_ollama else "deterministic-section-fallback",
             "elapsed_ms": elapsed_ms,
         }

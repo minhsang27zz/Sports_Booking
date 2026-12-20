@@ -195,6 +195,7 @@ _LEADING_COMMAND_PREFIXES: Tuple[re.Pattern[str], ...] = (
     re.compile(r"^(?:hãy\s+)?chia\s+sẻ\s+(?:kinh\s+nghiệm|bí\s+quyết|chi\s+tiết)\s+(?:về\s+)?", re.IGNORECASE),
     re.compile(r"^(?:hãy\s+)?chia\s+sẻ\s+(?:về\s+)?", re.IGNORECASE),
     re.compile(r"^(?:hãy\s+)?hướng\s+dẫn\s+(?:chi\s+tiết\s+|cách\s+)?(?:về\s+)?", re.IGNORECASE),
+    re.compile(r"^(?:cho\s+(?:tôi|mình)\s+hỏi\s+|xin\s+hỏi\s+|làm\s+sao\s+(?:để\s+)?|làm\s+thế\s+nào\s+(?:để\s+)?|cách\s+nào\s+(?:để\s+)?|bằng\s+cách\s+nào\s+(?:để\s+)?)", re.IGNORECASE),
 )
 
 _TRAILING_FILLER_WORDS: frozenset[str] = frozenset({
@@ -224,8 +225,35 @@ _SPORT_INDICATORS: Tuple[Tuple[str, Tuple[str, ...]], ...] = (
     ("Cầu lông", ("cau long", "badminton", "badmiton", "bwf", "dap cau", "phong cau", "cang cuoc", "vot cau long", "tham pvc", "tham san bwf")),
     ("Tennis", ("tennis", "tenis", "quan vot", "topspin", "grand slam", "wimbledon", "roland garros", "us open", "australian open", "serve & volley", "serve and volley", "tie-break", "tiebreak", "baseline", "atp")),
     ("Bóng rổ", ("bong ro", "basketball", "basketbal", "pick and roll", "pick & roll", "fiba", "nba", "rebound", "layup", "nem 3 diem", "3x3", "5x5", "shot clock")),
-    ("Bóng đá", ("bong da", "football", "soccer", "futsal", "san 7", "san 5", "san phui", "co nhan tao", "gegenpressing", "viet vi", "dinh tf", "premier league", "premiere league", "primier league", "champions league", "europa league", "la liga", "serie a", "bundesliga", "v-league", "vleague", "asean cup")),
+    ("Bóng đá", ("bong da", "da bong", "da banh", "bong phui", "da phui", "san co nhan tao", "football", "soccer", "futsal", "san 7", "san 5", "san phui", "co nhan tao", "gegenpressing", "viet vi", "dinh tf", "premier league", "premiere league", "primier league", "champions league", "europa league", "la liga", "serie a", "bundesliga", "v-league", "vleague", "asean cup")),
 )
+
+_QUAN_VOT_NON_TENNIS_RAW_RE = re.compile(
+    r"(?:b[ảa]o\s+qu[ảa]n|qu[ảa]n\s+v[ợơ]t|c[áa]n\s+v[ợơ]t|b[ọo]c\s+v[ợơ]t|v[ệe]\s+sinh\s+v[ợơ]t|qu[ấa]n\s+c[áa]n\s+v[ợơ]t)",
+    re.IGNORECASE,
+)
+_QUAN_VOT_FOLLOWING_RACKET_SPORT_RE = re.compile(
+    r"\bquan\s+vot\s+(?:pickleball|picklebal|pickeball|cau\s+long|badminton|bong\s+ban|squash)\b",
+    re.IGNORECASE,
+)
+
+
+def is_valid_quan_vot_tennis_context(raw_text: str, start: int = 0, end: Optional[int] = None) -> bool:
+    """Reject 'quan vot' homonyms when raw text refers to racket care ('bảo quản vợt pickleball/cầu lông')."""
+    raw_nfc = unicodedata.normalize("NFC", str(raw_text or ""))
+    no_acc = _strip_accents_lower(raw_nfc)
+    if end is None:
+        m = re.search(r"\bquan\s+vot\b", no_acc)
+        if not m:
+            return False
+        start, end = m.start(), m.end()
+    win_raw = raw_nfc[max(0, start - 16):min(len(raw_nfc), end + 28)]
+    win_no = no_acc[max(0, start - 16):min(len(no_acc), end + 28)]
+    if _QUAN_VOT_NON_TENNIS_RAW_RE.search(win_raw):
+        return False
+    if _QUAN_VOT_FOLLOWING_RACKET_SPORT_RE.search(win_no):
+        return False
+    return True
 
 _SPORT_INDICATORS_RE: Tuple[Tuple[str, re.Pattern[str]], ...] = tuple(
     (
@@ -788,6 +816,8 @@ def _apply_entity_corrections(text: str, *, include_shorthands: bool = True) -> 
             if not entry:
                 return matched
             canon_name = entry[0]
+            if norm_k == "quan vot" and not is_valid_quan_vot_tennis_context(out, m.start(), m.end()):
+                return matched
             # Preserve Vietnamese lowercase sentence style for common unaccented sport typos when mid-sentence
             # unless canonical is a proper Latin/brand name (Liverpool, Pickleball, Premier League, etc.)
             if not canon_name.isascii() and matched.islower() and m.start() > 0:
@@ -868,6 +898,8 @@ def _match_kb_entities(text: str) -> List[Dict[str, Any]]:
 
     for m in alias_re.finditer(no_acc):
         key = re.sub(r"\s+", " ", m.group(0).lower()).strip()
+        if key == "quan vot" and not is_valid_quan_vot_tennis_context(raw_nfc, m.start(), m.end()):
+            continue
         if key == "real" and _REAL_NON_CLUB_RE.search(no_acc[max(0, m.start() - 2):m.end() + 10]):
             continue
         if key == "villa" and _VILLA_NON_CLUB_RE.search(no_acc[max(0, m.start() - 14):m.end() + 4]):
@@ -918,7 +950,9 @@ def _infer_sport_from_prompt(
     # 2. Scan explicit Vietnamese/English sport indicators (pre-compiled per sport)
     low_no = _strip_accents_lower(normalized_prompt)
     for canon_sport, pat in _SPORT_INDICATORS_RE:
-        if pat.search(low_no):
+        for m_ind in pat.finditer(low_no):
+            if m_ind.group(0) == "quan vot" and not is_valid_quan_vot_tennis_context(normalized_prompt, m_ind.start(), m_ind.end()):
+                continue
             return canon_sport, True
 
     # 3. Fallback to caller-provided sport_type dropdown if valid
@@ -1062,6 +1096,12 @@ def _extract_focus_keyword_from_prompt(
         if str(e.get("entity_type") or "").upper() in ("CLUB", "LEAGUE")
         or str(e.get("entity_kind") or "").lower() in ("club", "league")
     ]
+    club_only_names = [
+        str(e.get("canonical_name"))
+        for e in matched_entities
+        if str(e.get("entity_type") or "").upper() == "CLUB"
+        or str(e.get("entity_kind") or "").lower() == "club"
+    ]
     m_matchup = _MATCHUP_RE.search(stripped)
     if m_matchup:
         if len(club_names) >= 2:
@@ -1095,14 +1135,22 @@ def _extract_focus_keyword_from_prompt(
             lead_words.pop()
         return " ".join(lead_words)
 
-    # For 7+ word topic phrases (e.g. "kỹ thuật đánh Dink Pickleball không rúc lưới"):
-    # Preserve paired club/league entities cleanly and avoid splitting 2-word Vietnamese compound verbs.
+    # For 7+ word topic phrases: retain primary club + year/season BEFORE collapsing club + league pairs
     entity_pairs = [
         str(e.get("canonical_name"))
         for e in matched_entities
         if str(e.get("entity_type") or "").upper() in ("CLUB", "LEAGUE")
         or str(e.get("entity_kind") or "").lower() in ("club", "league")
     ]
+    m_yr_stripped = _YEAR_SEASON_TOKEN_RE.search(stripped)
+    if m_yr_stripped and len(club_only_names) == 1:
+        yr_only_m = re.search(r"20[2-3]\d(?:\s*[-/]\s*(?:20)?[2-3]\d)?", m_yr_stripped.group(0))
+        yr_tok = _clean_spaces(yr_only_m.group(0) if yr_only_m else m_yr_stripped.group(0))
+        ent_words = club_only_names[0].split()
+        yr_words = yr_tok.split()
+        if yr_words and len(ent_words) + len(yr_words) <= 7:
+            return " ".join(ent_words + yr_words)
+
     if len(entity_pairs) >= 2:
         joined_pair = f"{entity_pairs[0]} {entity_pairs[1]}"
         if 2 <= len(joined_pair.split()) <= 6:
@@ -1114,16 +1162,46 @@ def _extract_focus_keyword_from_prompt(
         ("cau", "long"), ("bong", "ro"), ("the", "thao"), ("hien", "nay"),
         ("buoi", "sang"), ("phat", "trien"), ("quoc", "te"), ("tinh", "than"),
         ("ban", "sac"), ("ky", "thuat"), ("chien", "thuat"), ("lich", "su"),
+        ("bong", "phui"), ("da", "bong"), ("trai", "tay"), ("thuan", "tay"),
+        ("cu", "danh"), ("dung", "cach"), ("cai", "thien"), ("buoi", "toi"),
     })
     _dangling_aux_tails: frozenset[str] = frozenset({
         "se", "la", "dang", "van", "sap", "can", "phai", "nen", "vi", "de",
         "rat", "qua", "tai", "ve", "cua", "cho", "voi", "va", "ma", "nhung",
-        "duoc", "nhieu", "hon", "cung", "trong", "tren",
+        "duoc", "nhieu", "hon", "cung", "trong", "tren", "truoc", "sau", "khi",
     })
 
     base_words = lead_words if len(lead_words) >= 2 else words
     selected = list(base_words[:6])
-    if len(base_words) > 6 and selected[-1].lower() in ("chuẩn", "trình", "đối", "phối", "chuyển", "kiểm", "phòng"):
+    # Extend clean multi-word topic clauses containing "trước và sau khi <subject>" up to 8-9 words without dangling tail
+    if (
+        len(base_words) > 6
+        and (
+            _strip_accents_lower(selected[-1]) in ("truoc", "sau", "khi", "va", "cua", "trong", "cho", "da", "bong", "tay")
+            or _strip_accents_lower(selected[-2]) in ("truoc", "sau", "khi", "va")
+        )
+    ):
+        for w in base_words[6:10]:
+            selected.append(w)
+            wf = _strip_accents_lower(w)
+            if wf in ("phui", "toi", "ngay", "tap", "dau", "san", "nam"):
+                break
+        if (
+            len(selected) > 8
+            and _strip_accents_lower(selected[2]) == "truoc"
+            and _strip_accents_lower(selected[3]) == "va"
+            and _strip_accents_lower(selected[4]) == "sau"
+        ):
+            # Condense "dinh dưỡng trước và sau khi đá bóng phủi" (9w) -> "dinh dưỡng khi đá bóng phủi" (6w, clean & accurate)
+            selected = list(selected[:2]) + list(selected[5:])
+        while len(selected) > 4 and _strip_accents_lower(selected[-1]) in ("buoi", "trong", "tai", "cua", "va", "khi"):
+            selected.pop()
+        # Keep open technique/health focus keywords concise (<= 8 words) by omitting optional location preposition "trong"
+        if len(selected) > 8:
+            compact_prep = [w for w in selected if _strip_accents_lower(w) != "trong"]
+            if 5 <= len(compact_prep) <= 8:
+                selected = compact_prep
+    elif len(base_words) > 6 and selected[-1].lower() in ("chuẩn", "trình", "đối", "phối", "chuyển", "kiểm", "phòng"):
         selected.pop()
 
     # Prevent clipping inside 2-syllable Vietnamese compounds or ending on dangling auxiliaries

@@ -139,11 +139,13 @@ export default defineConfig({
         changeOrigin: true,
         secure: false,
       },
-      // Fallback sang API Gateway (Port 5000)
+      // Fallback sang API Gateway (Port 5000) — đồng bộ timeout rộng cho các tác vụ AI Newsroom chạy Local Ollama
       '/api': {
         target: 'http://127.0.0.1:5000',
         changeOrigin: true,
         secure: false,
+        timeout: 600000,
+        proxyTimeout: 600000,
       },
       '/socket.io': {
         target: 'http://127.0.0.1:5002',

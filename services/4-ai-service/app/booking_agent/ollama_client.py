@@ -139,6 +139,44 @@ class OllamaClient:
         self._thinking_cache[cache_key] = (detected, now)
         return detected
 
+    @staticmethod
+    def _looks_like_untagged_thinking(text: str) -> bool:
+        """Nhận diện phản hồi bị tràn CoT tiếng Anh không thẻ <think> khi bật think=True."""
+        s = str(text or "").strip()
+        if not s:
+            return False
+        if s.startswith("{") and s.endswith("}"):
+            return False
+        return bool(
+            re.match(
+                r"^(?:Okay[,\s]|Let me think|Let's think|First[,\s]+the user|Hmm[,\s]|Wait[,\s]+the user|"
+                r"The user wants|I need to\b|To answer\b|Step\s+\d+:|Thinking Process:)",
+                s,
+                re.IGNORECASE,
+            )
+        )
+
+    @staticmethod
+    def _parse_json_payload(raw_text: Optional[str]) -> Optional[Dict[str, Any]]:
+        """Phân tích JSON an toàn từ văn bản đã tách bỏ <think>."""
+        if not raw_text:
+            return None
+        try:
+            parsed = json.loads(raw_text)
+            return parsed if isinstance(parsed, dict) else None
+        except json.JSONDecodeError:
+            start_idx = raw_text.find("{")
+            end_idx = raw_text.rfind("}")
+            if start_idx != -1 and end_idx > start_idx:
+                try:
+                    parsed = json.loads(raw_text[start_idx:end_idx + 1])
+                    return parsed if isinstance(parsed, dict) else None
+                except Exception:
+                    return None
+        except Exception:
+            pass
+        return None
+
     async def _execute_generate(
         self,
         *,
@@ -155,11 +193,13 @@ class OllamaClient:
         model_override: Optional[str],
         keep_alive: Optional[str],
         response_format: Optional[str] = None,
+        think: Optional[bool] = None,
     ) -> Optional[str]:
         url = assert_internal_only_url(f"{self.base_url}/api/generate")
         ctx = int(num_ctx) if num_ctx is not None else self.num_ctx
         predict = int(num_predict) if num_predict is not None else 512
         req_timeout = float(timeout_override) if timeout_override is not None else self.timeout
+        want_think = bool(think is True)
         target_model = (str(model_override).strip() if model_override else "") or self.model
         target_low = target_model.lower()
         # Editorial / secondary models must never inherit OLLAMA_KEEP_ALIVE=-1 ("Forever") on 4GB VRAM
@@ -184,7 +224,7 @@ class OllamaClient:
         if repeat_penalty is not None:
             options["repeat_penalty"] = float(repeat_penalty)
 
-        payload: Dict[str, Any] = {
+        base_payload: Dict[str, Any] = {
             "model": target_model,
             "prompt": prompt,
             "stream": False,
@@ -192,33 +232,65 @@ class OllamaClient:
             "options": options,
         }
         if response_format:
-            payload["format"] = response_format
+            base_payload["format"] = response_format
         if system_prompt:
-            payload["system"] = system_prompt
+            base_payload["system"] = system_prompt
+
+        async def _send_attempt(
+            client: httpx.AsyncClient,
+            *,
+            supports_thinking: bool,
+            use_think: bool,
+            attempt_timeout: float,
+        ) -> Tuple[Optional[str], bool]:
+            """Gửi 1 request tới Ollama; trả về `(cleaned_text, retry_without_think_recommended)`."""
+            payload = dict(base_payload)
+            if supports_thinking:
+                payload["think"] = bool(use_think)
+            try:
+                res = await client.post(url, json=payload, timeout=attempt_timeout)
+                if res.status_code == 400 and "think" in payload and "think" in (res.text or "").lower():
+                    self._thinking_cache[target_model.lower()] = (False, time.time())
+                    retry_payload = dict(payload)
+                    retry_payload.pop("think", None)
+                    res = await client.post(url, json=retry_payload, timeout=attempt_timeout)
+                if res.status_code == 200:
+                    data = res.json()
+                    raw_resp = data.get("response", "") if isinstance(data, dict) else ""
+                    cleaned = self._strip_think_tags(raw_resp)
+                    if use_think and supports_thinking and (
+                        not cleaned or self._looks_like_untagged_thinking(cleaned)
+                    ):
+                        return None, True
+                    return cleaned, False
+                print(f"[OllamaClient Warning] HTTP {res.status_code}: {res.text}")
+                return None, False
+            except httpx.ConnectError:
+                return None, False
+            except httpx.TimeoutException:
+                print(f"[OllamaClient Warning] Quá thời gian chờ ({attempt_timeout}s) từ máy chủ Ollama.")
+                return None, bool(use_think and supports_thinking)
 
         async with self._semaphore:
             self._active_requests += 1
             try:
                 async with httpx.AsyncClient(timeout=req_timeout, trust_env=False) as client:
-                    if await self._supports_thinking(client, target_model, timeout=min(2.5, req_timeout)):
-                        payload["think"] = False
-                    res = await client.post(url, json=payload)
-                    if res.status_code == 400 and "think" in payload and "think" in (res.text or "").lower():
-                        self._thinking_cache[target_model.lower()] = (False, time.time())
-                        retry_payload = dict(payload)
-                        retry_payload.pop("think", None)
-                        res = await client.post(url, json=retry_payload)
-                    if res.status_code == 200:
-                        data = res.json()
-                        raw_resp = data.get("response", "") if isinstance(data, dict) else ""
-                        return self._strip_think_tags(raw_resp)
-                    print(f"[OllamaClient Warning] HTTP {res.status_code}: {res.text}")
-                    return None
-            except httpx.ConnectError:
-                return None
-            except httpx.TimeoutException:
-                print(f"[OllamaClient Warning] Quá thời gian chờ ({req_timeout}s) từ máy chủ Ollama.")
-                return None
+                    supports_thinking = await self._supports_thinking(client, target_model, timeout=min(2.5, req_timeout))
+                    cleaned_out, should_fallback = await _send_attempt(
+                        client,
+                        supports_thinking=supports_thinking,
+                        use_think=want_think,
+                        attempt_timeout=req_timeout,
+                    )
+                    if should_fallback:
+                        fallback_timeout = max(12.0, min(req_timeout, 45.0))
+                        cleaned_out, _ = await _send_attempt(
+                            client,
+                            supports_thinking=supports_thinking,
+                            use_think=False,
+                            attempt_timeout=fallback_timeout,
+                        )
+                    return cleaned_out
             except Exception as e:
                 print(f"[OllamaClient Error]: {e}")
                 return None
@@ -238,11 +310,12 @@ class OllamaClient:
         timeout_override: Optional[float] = None,
         model_override: Optional[str] = None,
         keep_alive: Optional[str] = None,
+        think: Optional[bool] = None,
     ) -> str:
         """
         Sinh phản hồi văn bản tự nhiên từ Ollama LLM (Không stream, trả chuỗi hoàn chỉnh).
         Hỗ trợ các tham số tùy chọn tối ưu cho RTX 3050 4GB (VD: num_ctx=2048, num_predict=768,
-        repeat_penalty=1.15, temperature=0.45, top_p=0.85, top_k=30, model_override, keep_alive) đồng thời tương thích ngược 100%.
+        repeat_penalty=1.15, temperature=0.45, top_p=0.85, top_k=30, model_override, keep_alive, think) đồng thời tương thích ngược 100%.
         """
         temp = float(temperature) if temperature is not None else float(self.temperature)
         text = await self._execute_generate(
@@ -259,6 +332,7 @@ class OllamaClient:
             model_override=model_override,
             keep_alive=keep_alive,
             response_format=None,
+            think=think,
         )
         return text or ""
 
@@ -275,12 +349,13 @@ class OllamaClient:
         timeout_override: Optional[float] = None,
         model_override: Optional[str] = None,
         keep_alive: Optional[str] = None,
+        think: Optional[bool] = None,
     ) -> Optional[Dict[str, Any]]:
         """
         Yêu cầu Ollama xuất định dạng JSON có cấu trúc (Structured Output).
         Mặc định nhiệt độ thấp 0.1 để đảm bảo cú pháp JSON tuân thủ schema;
         cho phép ghi đè temperature, num_ctx, num_predict, repeat_penalty, top_p, top_k,
-        timeout_override, model_override, keep_alive.
+        timeout_override, model_override, keep_alive, think (tự động fallback think=False nếu timeout/rỗng/JSON lỗi).
         """
         temp = float(temperature) if temperature is not None else 0.1
         raw_text = await self._execute_generate(
@@ -297,22 +372,30 @@ class OllamaClient:
             model_override=model_override,
             keep_alive=keep_alive,
             response_format="json",
+            think=think,
         )
-        if not raw_text:
-            return None
-        try:
-            return json.loads(raw_text)
-        except json.JSONDecodeError:
-            start_idx = raw_text.find("{")
-            end_idx = raw_text.rfind("}")
-            if start_idx != -1 and end_idx > start_idx:
-                try:
-                    return json.loads(raw_text[start_idx:end_idx + 1])
-                except Exception:
-                    return None
-        except Exception:
-            pass
-        return None
+        parsed = self._parse_json_payload(raw_text)
+        if parsed is None and think is True:
+            eff_to = float(timeout_override) if timeout_override is not None else self.timeout
+            fallback_to = max(12.0, min(eff_to, 45.0))
+            retry_text = await self._execute_generate(
+                prompt=prompt,
+                system_prompt=system_prompt,
+                temperature=temp,
+                default_top_p=0.8,
+                top_p=top_p,
+                top_k=top_k,
+                num_ctx=num_ctx,
+                num_predict=num_predict,
+                repeat_penalty=repeat_penalty,
+                timeout_override=fallback_to,
+                model_override=model_override,
+                keep_alive=keep_alive,
+                response_format="json",
+                think=False,
+            )
+            parsed = self._parse_json_payload(retry_text)
+        return parsed
 
     async def generate_stream(
         self,

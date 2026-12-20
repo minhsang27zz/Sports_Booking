@@ -276,6 +276,28 @@ if (rabbitListening) {
 }
 
 // 1.6. Tự động kiểm tra và bật máy chủ Local LLM Ollama (127.0.0.1:11434) nếu có (tùy chọn)
+function resolveValidOllamaModelsDir() {
+  const configured = String(process.env.OLLAMA_MODELS || '').trim();
+  if (configured && fs.existsSync(configured)) {
+    return { modelsDir: configured, fallbackFrom: null };
+  }
+  const winFallbackDir = 'D:\\OllamaModels';
+  if (isWin && fs.existsSync(winFallbackDir)) {
+    return {
+      modelsDir: winFallbackDir,
+      fallbackFrom: configured || '(chưa thiết lập)',
+    };
+  }
+  const homeModelsDir = path.join(os.homedir(), '.ollama', 'models');
+  if (fs.existsSync(homeModelsDir)) {
+    return {
+      modelsDir: homeModelsDir,
+      fallbackFrom: configured || null,
+    };
+  }
+  return { modelsDir: null, fallbackFrom: configured || null };
+}
+
 const ollamaListening = await checkPortListening(11434, '127.0.0.1', 400);
 if (!ollamaListening) {
   const defaultOllamaExe = isWin
@@ -292,22 +314,59 @@ if (!ollamaListening) {
   }
 
   if (ollamaCmd) {
+    const { modelsDir, fallbackFrom } = resolveValidOllamaModelsDir();
+    const ollamaEnv = { ...process.env, OLLAMA_HOST: '127.0.0.1:11434', OLLAMA_NOPRUNE: '1' };
+    if (modelsDir) {
+      ollamaEnv.OLLAMA_MODELS = modelsDir;
+    } else {
+      delete ollamaEnv.OLLAMA_MODELS;
+    }
+    if (fallbackFrom && modelsDir) {
+      console.log(
+        `${COLORS.YELLOW}[OLLAMA ] ⚠️ OLLAMA_MODELS=${fallbackFrom} không hợp lệ/chưa có — dùng thư mục models: ${modelsDir}${COLORS.RESET}`
+      );
+    } else if (modelsDir) {
+      console.log(`${COLORS.AISRV}[OLLAMA ] ℹ️ Thư mục OLLAMA_MODELS đã chọn: ${modelsDir}${COLORS.RESET}`);
+    }
     console.log(`${COLORS.AISRV}[OLLAMA ] Đang khởi động máy chủ Local LLM Ollama nền (127.0.0.1:11434, tùy chọn)...${COLORS.RESET}`);
     try {
       const ollamaChild = spawn(ollamaCmd, ['serve'], {
         detached: true,
         stdio: 'ignore',
         windowsHide: true,
-        env: { ...process.env, OLLAMA_HOST: '127.0.0.1:11434', OLLAMA_NOPRUNE: '1' },
+        env: ollamaEnv,
       });
       ollamaChild.on('error', () => {});
       ollamaChild.unref();
+
+      let ollamaReady = false;
+      for (let attempt = 0; attempt < 10; attempt += 1) {
+        if (await checkPortListening(11434, '127.0.0.1', 300)) {
+          ollamaReady = true;
+          break;
+        }
+        await new Promise((r) => setTimeout(r, 250));
+      }
+      if (ollamaReady) {
+        console.log(
+          `${COLORS.AISRV}[OLLAMA ] ✅ Máy chủ Local LLM Ollama đã sẵn sàng trên 127.0.0.1:11434` +
+            `${modelsDir ? ` (OLLAMA_MODELS=${modelsDir})` : ''}${COLORS.RESET}`
+        );
+      } else {
+        console.log(
+          `${COLORS.YELLOW}[OLLAMA ] ⏳ Ollama đã được khởi chạy nền (127.0.0.1:11434${modelsDir ? `, OLLAMA_MODELS=${modelsDir}` : ''}), tiếp tục khởi động dịch vụ...${COLORS.RESET}`
+        );
+      }
     } catch {}
   } else {
     console.log(`${COLORS.AISRV}[OLLAMA ] ℹ️ Không phát hiện Ollama (AI Service sẽ chạy chế độ Rule-based / ML nội bộ — không bắt buộc).${COLORS.RESET}`);
   }
 } else {
-  console.log(`${COLORS.AISRV}[OLLAMA ] ✅ Máy chủ Local LLM Ollama đang hoạt động sẵn sàng trên 127.0.0.1:11434${COLORS.RESET}`);
+  const { modelsDir } = resolveValidOllamaModelsDir();
+  console.log(
+    `${COLORS.AISRV}[OLLAMA ] ✅ Máy chủ Local LLM Ollama đang hoạt động sẵn sàng trên 127.0.0.1:11434` +
+      `${modelsDir ? ` (OLLAMA_MODELS=${modelsDir})` : ''}${COLORS.RESET}`
+  );
 }
 
 // 1.7. Tự động kiểm tra node_modules và bản build dist/main.js (tự động build lại nếu src/ mới hơn dist/)
