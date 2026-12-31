@@ -66,6 +66,7 @@ import TabMatchmakingAdmin from '../components/Admin/TabMatchmakingAdmin';
 import ProfileModal from '../components/Admin/ProfileModal';
 import { API_BASE_URL } from '../utils/apiConfig';
 import { calendarDateKey, dateTimeParts, formatBookingDateTime, formatDateOnly, formatTime } from '../utils/dateTime';
+import { subscribeBookingUpdates } from '../utils/pricingSocket';
 
 const COLORS = ['#10b981', '#3b82f6', '#8b5cf6', '#f59e0b', '#f43f5e'];
 
@@ -529,9 +530,9 @@ export default function Dashboard() {
       const token = localStorage.getItem('token') || '';
       const authHeaders = token ? { Authorization: `Bearer ${token}` } : {};
       const [fr, br, bkr, ur, sr, liveBannerRes, aiCampRes] = await Promise.all([
-        fetch(`${API_BASE_URL}/api/admin/fields`).catch(() => ({ json: () => [] })),
-        fetch(`${API_BASE_URL}/api/admin/branches`).catch(() => ({ json: () => [] })),
-        fetch(`${API_BASE_URL}/api/admin/bookings`).catch(() => ({ json: () => [] })),
+        fetch(`${API_BASE_URL}/api/admin/fields`, { headers: authHeaders }).catch(() => ({ json: () => [] })),
+        fetch(`${API_BASE_URL}/api/admin/branches`, { headers: authHeaders }).catch(() => ({ json: () => [] })),
+        fetch(`${API_BASE_URL}/api/admin/bookings`, { headers: authHeaders }).catch(() => ({ json: () => [] })),
         user.role_id === 1
           ? fetch(`${API_BASE_URL}/api/admin/users`).catch(() => ({ json: () => [] }))
           : Promise.resolve({ json: () => [] }),
@@ -618,16 +619,63 @@ export default function Dashboard() {
     loadAllData();
   }, [loadAllData]);
 
+  // Real-time Socket.IO sync cho đơn đặt sân mới / hủy / thanh toán / check-in từ Mobile & Web khác
+  useEffect(() => {
+    if (!user) return;
+    let active = true;
+    let refreshTimer = null;
+    const refreshBookingsOnly = async () => {
+      try {
+        const token = localStorage.getItem('token') || '';
+        const res = await fetch(`${API_BASE_URL}/api/admin/bookings`, {
+          headers: token ? { Authorization: `Bearer ${token}` } : {},
+        });
+        const data = await res.json();
+        if (active && Array.isArray(data)) {
+          setBookings(data);
+        }
+      } catch {
+        // ignore transient sync error
+      }
+    };
+    const unsubscribe = subscribeBookingUpdates(() => {
+      if (refreshTimer) clearTimeout(refreshTimer);
+      refreshTimer = setTimeout(refreshBookingsOnly, 300);
+    });
+    return () => {
+      active = false;
+      if (refreshTimer) clearTimeout(refreshTimer);
+      unsubscribe();
+    };
+  }, [user]);
+
   // Quick status update for recent bookings in Overview
   const handleQuickBookingStatus = async (id, status) => {
     try {
+      const token = localStorage.getItem('token') || '';
       const res = await fetch(`${API_BASE_URL}/api/admin/bookings/${id}`, {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
         body: JSON.stringify({ status }),
       });
       if (res.ok) {
-        setBookings((prev) => prev.map((b) => (b.id === id ? { ...b, status } : b)));
+        const lower = String(status || '').toLowerCase();
+        const isCancel = lower.includes('huỷ') || lower.includes('hủy') || lower.includes('cancel');
+        setBookings((prev) =>
+          prev.map((b) =>
+            b.id === id
+              ? {
+                  ...b,
+                  status,
+                  booking_status: status,
+                  payment_status: isCancel ? 'cancelled' : 'paid',
+                }
+              : b
+          )
+        );
       }
     } catch (e) {
       console.error(e);

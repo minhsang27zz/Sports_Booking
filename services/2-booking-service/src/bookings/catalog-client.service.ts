@@ -6,8 +6,12 @@ export interface FieldInfo {
   name: string;
   type: string;
   price_per_hour: number;
+  image_url?: string;
   branch_id?: number;
   branch_name?: string;
+  address?: string;
+  branch_lat?: number;
+  branch_lng?: number;
   status?: string;
 }
 

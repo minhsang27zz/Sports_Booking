@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="widget_bg">#FF12211B</color>
+    <color name="widget_border">#FF284237</color>
+    <color name="widget_title">#FFF0F7F4</color>
+    <color name="widget_subtitle">#FF9CB4AA</color>
+    <color name="widget_brand">#FF2ECC71</color>
+    <color name="widget_badge_bg">#FF0E452E</color>
+    <color name="widget_badge_text">#FFA7F3D0</color>
+    <color name="widget_warn_bg">#FF3E2D0D</color>
+    <color name="widget_warn_text">#FFFCD34D</color>
+</resources>

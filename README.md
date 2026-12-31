@@ -338,12 +338,21 @@ cd api-gateway; npm run start:dev
 cd frontend; npm run dev
 ```
 
-#### Hoặc khởi chạy đồng bộ 1 lệnh (Môi trường phát triển cục bộ)
+#### Khởi chạy web và máy ảo Android trên cùng máy tính
 
 ```powershell
-# Khởi chạy đồng bộ cả 6 thành phần trong 1 cửa sổ terminal
-node run.mjs
+# Mở web
+.\run.cmd
+
+# Mở máy ảo Android, có thể chạy lệnh này trước hoặc chạy riêng
+.\run-mobile.cmd
 ```
+
+Trong Git Bash dùng `./run` và `./run-mobile`. Khi dùng cả hai, chạy mỗi lệnh trong một terminal. Lệnh đầu khởi động các dịch vụ SPORTY còn thiếu trên cổng 5000–5004. Lệnh sau chờ và dùng lại các dịch vụ đó cùng cấu hình SQL Server. Chỉ lệnh web cần Vite trên cổng 5173.
+
+Giữ mở terminal đã khởi động backend. `Ctrl+C` chỉ dừng các dịch vụ do terminal đó bật. Nếu cần chạy riêng backend, dùng `.\run.cmd --backend-only`. Khi cổng đang được ứng dụng khác sử dụng, chương trình báo lỗi và giữ nguyên tiến trình đó.
+
+Máy ảo truy cập Gateway qua `http://10.0.2.2:5000`. Dùng `.\run-mobile.cmd -SkipBuild` khi đã có APK debug đúng địa chỉ máy chủ và chưa thay đổi mã Android. Xem các dịch vụ được dùng lại và trạng thái đọc danh sách sân trong terminal.
 
 #### Hoặc triển khai bằng Docker Compose
 

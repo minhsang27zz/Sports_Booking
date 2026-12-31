@@ -25,6 +25,7 @@ import {
   subscribePricingUpdates,
   subscribeMarketingUpdates,
   subscribeTournamentUpdates,
+  subscribeSlotUpdates,
   getLocalDateString,
   formatVNDate,
   formatVND,
@@ -805,10 +806,23 @@ const BookingModal = ({
       fetchSlotData({ silent: true });
     });
 
+    let slotRefreshTimer = null;
+    const unsubSlots = subscribeSlotUpdates((payload) => {
+      const fieldOk = !payload?.fieldId || Number(payload.fieldId) === Number(field.id);
+      const dateOk = !payload?.date || payload.date === selectedDate;
+      if (!fieldOk || !dateOk) return;
+      if (slotRefreshTimer) clearTimeout(slotRefreshTimer);
+      slotRefreshTimer = setTimeout(() => {
+        fetchSlotData({ silent: true });
+      }, 200);
+    });
+
     return () => {
       if (hideTimer) clearTimeout(hideTimer);
+      if (slotRefreshTimer) clearTimeout(slotRefreshTimer);
       unsubscribe();
       if (typeof unsubTournament === 'function') unsubTournament();
+      if (typeof unsubSlots === 'function') unsubSlots();
     };
   }, [field.id, selectedDate, fetchSlotData]);
 

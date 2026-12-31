@@ -9,9 +9,17 @@ export class FieldsService {
    */
   async getAllFields() {
     return executeQuery(`
-      SELECT f.*, b.name as branch_name, b.address, f.price_per_hour as price
+      SELECT f.*, b.name as branch_name, b.address, b.lat as branch_lat, b.lng as branch_lng,
+             f.price_per_hour as price,
+             ISNULL(rv.review_count, 0) as review_count,
+             rv.avg_rating as rating
       FROM fields f
       LEFT JOIN branches b ON f.branch_id = b.id
+      LEFT JOIN (
+        SELECT field_id, COUNT(*) AS review_count, CAST(AVG(CAST(rating AS FLOAT)) AS DECIMAL(3,2)) AS avg_rating
+        FROM reviews
+        GROUP BY field_id
+      ) rv ON rv.field_id = f.id
       ORDER BY f.id DESC
     `);
   }
@@ -21,9 +29,19 @@ export class FieldsService {
    */
   async getFieldById(id: number) {
     const list = await executeQuery(`
-      SELECT f.*, b.name as branch_name, b.address, b.phone as branch_phone, f.price_per_hour as price
+      SELECT f.*, b.name as branch_name, b.address, b.phone as branch_phone,
+             b.lat as branch_lat, b.lng as branch_lng,
+             f.price_per_hour as price,
+             ISNULL(rv.review_count, 0) as review_count,
+             rv.avg_rating as rating
       FROM fields f
       LEFT JOIN branches b ON f.branch_id = b.id
+      LEFT JOIN (
+        SELECT field_id, COUNT(*) AS review_count, CAST(AVG(CAST(rating AS FLOAT)) AS DECIMAL(3,2)) AS avg_rating
+        FROM reviews
+        WHERE field_id = @id
+        GROUP BY field_id
+      ) rv ON rv.field_id = f.id
       WHERE f.id = @id
     `, { id: { type: sql.Int, value: id } });
 
@@ -160,9 +178,17 @@ export class FieldsService {
     }
 
     const query = `
-      SELECT f.*, b.name as branch_name, b.address, f.price_per_hour as price
+      SELECT f.*, b.name as branch_name, b.address, b.lat as branch_lat, b.lng as branch_lng,
+             f.price_per_hour as price,
+             ISNULL(rv.review_count, 0) as review_count,
+             rv.avg_rating as rating
       FROM fields f
       LEFT JOIN branches b ON f.branch_id = b.id
+      LEFT JOIN (
+        SELECT field_id, COUNT(*) AS review_count, CAST(AVG(CAST(rating AS FLOAT)) AS DECIMAL(3,2)) AS avg_rating
+        FROM reviews
+        GROUP BY field_id
+      ) rv ON rv.field_id = f.id
       WHERE ${whereClauses.join(' AND ')}
       ORDER BY f.price_per_hour ASC
     `;

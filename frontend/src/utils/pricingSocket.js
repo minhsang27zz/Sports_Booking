@@ -6,9 +6,13 @@ let sharedSocket = null;
 const pricingListeners = new Set();
 const marketingListeners = new Set();
 const tournamentListeners = new Set();
+const bookingListeners = new Set();
+const slotListeners = new Set();
 const recentEventCache = new Map();
 const recentMarketingEventCache = new Map();
 const recentTournamentEventCache = new Map();
+const recentBookingEventCache = new Map();
+const recentSlotEventCache = new Map();
 const DEDUPE_WINDOW_MS = 450;
 
 /**
@@ -345,6 +349,130 @@ function dispatchTournamentEvent(raw, eventName) {
   });
 }
 
+export const BOOKING_SOCKET_EVENTS = [
+  'booking:created',
+  'booking:updated',
+  'booking:cancelled',
+  'payment:confirmed',
+  'checkin:completed',
+  'booking_confirmed',
+];
+
+export const SLOT_SOCKET_EVENTS = [
+  'slot_held',
+  'slot_released',
+  'booking_confirmed',
+];
+
+function dispatchBookingEvent(raw = {}, eventName = 'booking:updated') {
+  const now = Date.now();
+  const bookingId = raw.bookingId ?? raw.booking_id ?? null;
+  const fieldId = raw.fieldId ?? raw.field_id ?? null;
+  const dateStr = raw.bookingDate || raw.booking_date || raw.date || null;
+  const statusVal = raw.bookingStatus || raw.booking_status || raw.paymentStatus || raw.payment_status || raw.status || '';
+
+  const normalized = {
+    ...raw,
+    eventName,
+    bookingId: bookingId !== null && bookingId !== undefined ? Number(bookingId) : null,
+    bookingCode: raw.bookingCode || raw.booking_code || null,
+    userId: raw.userId ?? raw.user_id ?? null,
+    fieldId: fieldId !== null && fieldId !== undefined ? Number(fieldId) : null,
+    date: dateStr ? String(dateStr).slice(0, 10) : null,
+    timestamp: raw.timestamp || new Date().toISOString(),
+  };
+
+  const dedupeKey = [eventName, normalized.bookingId || '', normalized.bookingCode || '', statusVal].join('|');
+  const lastSeen = recentBookingEventCache.get(dedupeKey);
+  if (lastSeen && now - lastSeen < DEDUPE_WINDOW_MS) return;
+  recentBookingEventCache.set(dedupeKey, now);
+  if (recentBookingEventCache.size > 60) {
+    for (const [k, ts] of recentBookingEventCache.entries()) {
+      if (now - ts > DEDUPE_WINDOW_MS * 4) recentBookingEventCache.delete(k);
+    }
+  }
+
+  bookingListeners.forEach((cb) => {
+    try {
+      cb(normalized);
+    } catch (err) {
+      console.error('[pricingSocket] Lỗi callback booking update:', err);
+    }
+  });
+}
+
+function dispatchSlotEvent(raw = {}, eventName = 'slot_held') {
+  const now = Date.now();
+  const fieldId = raw.fieldId ?? raw.field_id ?? null;
+  const dateStr = raw.date || raw.bookingDate || raw.booking_date || null;
+  const startTime = normalizeHourKey(raw.startTime || raw.start_time || '');
+  const endTime = normalizeHourKey(raw.endTime || raw.end_time || '');
+
+  const normalized = {
+    ...raw,
+    eventName,
+    fieldId: fieldId !== null && fieldId !== undefined ? Number(fieldId) : null,
+    date: dateStr ? String(dateStr).slice(0, 10) : null,
+    startTime,
+    endTime,
+    timestamp: raw.timestamp || new Date().toISOString(),
+  };
+
+  const dedupeKey = [eventName, normalized.fieldId || '', normalized.date || '', startTime, endTime].join('|');
+  const lastSeen = recentSlotEventCache.get(dedupeKey);
+  if (lastSeen && now - lastSeen < DEDUPE_WINDOW_MS) return;
+  recentSlotEventCache.set(dedupeKey, now);
+  if (recentSlotEventCache.size > 60) {
+    for (const [k, ts] of recentSlotEventCache.entries()) {
+      if (now - ts > DEDUPE_WINDOW_MS * 4) recentSlotEventCache.delete(k);
+    }
+  }
+
+  slotListeners.forEach((cb) => {
+    try {
+      cb(normalized);
+    } catch (err) {
+      console.error('[pricingSocket] Lỗi callback slot update:', err);
+    }
+  });
+}
+
+function getStoredJwtToken() {
+  try {
+    const raw = (localStorage.getItem('token') || '').trim();
+    if (raw) return raw;
+    const uStr = localStorage.getItem('user');
+    if (uStr) {
+      const u = JSON.parse(uStr);
+      return String(u?.token || u?.accessToken || '').trim();
+    }
+  } catch {
+    // ignore
+  }
+  return '';
+}
+
+function emitSocketSubscription(sock) {
+  if (!sock || !sock.connected) return;
+  const token = getStoredJwtToken();
+  if (!token) return;
+  let favSports = '';
+  try {
+    const u = JSON.parse(localStorage.getItem('user') || 'null');
+    favSports = u?.favorite_sports || u?.favoriteSports || '';
+  } catch {
+    // ignore
+  }
+  sock.emit('notifications:subscribe', { token, favoriteSports: favSports });
+}
+
+export function refreshSocketAuth() {
+  if (!sharedSocket) return;
+  const token = getStoredJwtToken();
+  sharedSocket.auth = token ? { token } : {};
+  emitSocketSubscription(sharedSocket);
+}
+
 /**
  * Khởi tạo Singleton Socket.io client kết nối cùng origin (/socket.io)
  */
@@ -352,14 +480,21 @@ export function getPricingSocket() {
   if (typeof window === 'undefined') return null;
 
   if (!sharedSocket) {
+    const initialToken = getStoredJwtToken();
     sharedSocket = io(SOCKET_URL || undefined, {
       path: '/socket.io',
       transports: ['websocket', 'polling'],
+      auth: (cb) => cb({ token: getStoredJwtToken() }),
+      query: initialToken ? { token: initialToken } : undefined,
       reconnection: true,
       reconnectionAttempts: Infinity,
       reconnectionDelay: 1500,
       reconnectionDelayMax: 8000,
       withCredentials: true,
+    });
+
+    sharedSocket.on('connect', () => {
+      emitSocketSubscription(sharedSocket);
     });
 
     sharedSocket.on('pricing:updated', (payload) => {
@@ -381,9 +516,55 @@ export function getPricingSocket() {
         dispatchTournamentEvent(payload, evtName);
       });
     });
+
+    BOOKING_SOCKET_EVENTS.forEach((evtName) => {
+      sharedSocket.on(evtName, (payload) => {
+        dispatchBookingEvent(payload, evtName);
+      });
+    });
+
+    SLOT_SOCKET_EVENTS.forEach((evtName) => {
+      sharedSocket.on(evtName, (payload) => {
+        dispatchSlotEvent(payload, evtName);
+      });
+    });
+  } else {
+    emitSocketSubscription(sharedSocket);
   }
 
   return sharedSocket;
+}
+
+export function subscribeBookingUpdates(callback, options = {}) {
+  if (typeof callback !== 'function') return () => {};
+  getPricingSocket();
+  const allowed =
+    Array.isArray(options?.events) && options.events.length > 0 ? new Set(options.events) : null;
+  const wrapped = allowed
+    ? (evt) => {
+        if (allowed.has(evt?.eventName)) callback(evt);
+      }
+    : callback;
+  bookingListeners.add(wrapped);
+  return () => {
+    bookingListeners.delete(wrapped);
+  };
+}
+
+export function subscribeSlotUpdates(callback, options = {}) {
+  if (typeof callback !== 'function') return () => {};
+  getPricingSocket();
+  const allowed =
+    Array.isArray(options?.events) && options.events.length > 0 ? new Set(options.events) : null;
+  const wrapped = allowed
+    ? (evt) => {
+        if (allowed.has(evt?.eventName)) callback(evt);
+      }
+    : callback;
+  slotListeners.add(wrapped);
+  return () => {
+    slotListeners.delete(wrapped);
+  };
 }
 
 /**

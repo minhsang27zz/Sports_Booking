@@ -1,6 +1,7 @@
 import { Controller, Post, Get, Patch, Body, Param, Headers, HttpCode } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiResponse } from '@nestjs/swagger';
 import { CheckInsService } from './check-ins.service';
+import { assertAuthenticatedUser } from '../common/internal-auth';
 
 @ApiTags('Check-Ins')
 @Controller('api/check-ins')
@@ -11,8 +12,17 @@ export class CheckInsController {
   @HttpCode(200)
   @ApiOperation({ summary: 'Sinh mã QR check-in một lần cho đơn đặt sân (kế thừa campaign & bonus perks)' })
   @ApiResponse({ status: 200, description: 'Trả về token, qrPayload và bonusPerks' })
-  async generateCheckInToken(@Param('bookingId') bookingId: string) {
-    return this.checkInsService.generateCheckInToken(parseInt(bookingId, 10));
+  async generateCheckInToken(
+    @Param('bookingId') bookingId: string,
+    @Headers('authorization') authorization?: string,
+    @Headers('x-user-id') userId?: string,
+    @Headers('x-user-role') userRole?: string,
+  ) {
+    const caller = assertAuthenticatedUser(authorization, userId, userRole);
+    return this.checkInsService.generateCheckInToken(parseInt(bookingId, 10), {
+      userId: caller.userId,
+      isStaff: caller.isStaff,
+    });
   }
 
   @Post('scan')
@@ -67,8 +77,17 @@ export class CheckInsController {
 
   @Get('booking/:bookingId')
   @ApiOperation({ summary: 'Tra cứu thông tin check-in theo ID đơn đặt sân' })
-  async getCheckInByBooking(@Param('bookingId') bookingId: string) {
-    return this.checkInsService.getCheckInByBooking(parseInt(bookingId, 10));
+  async getCheckInByBooking(
+    @Param('bookingId') bookingId: string,
+    @Headers('authorization') authorization?: string,
+    @Headers('x-user-id') userId?: string,
+    @Headers('x-user-role') userRole?: string,
+  ) {
+    const caller = assertAuthenticatedUser(authorization, userId, userRole);
+    return this.checkInsService.getCheckInByBooking(parseInt(bookingId, 10), {
+      userId: caller.userId,
+      isStaff: caller.isStaff,
+    });
   }
 
   @Get()

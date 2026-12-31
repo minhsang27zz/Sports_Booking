@@ -4,7 +4,7 @@ import { useTheme } from '../context/ThemeContext';
 import { useLanguage } from '../context/LanguageContext';
 import { API_BASE_URL } from '../utils/apiConfig';
 import { formatBookingDateTime } from '../utils/dateTime';
-import { formatVND } from '../utils/pricingSocket';
+import { formatVND, subscribeBookingUpdates } from '../utils/pricingSocket';
 import { buildReferralShareUrl } from '../utils/referralTracker';
 import CustomerQRModal from '../components/CustomerQRModal';
 
@@ -326,87 +326,109 @@ const Profile = () => {
     }
   }, [navigate]);
 
+  const fetchBookings = useCallback(async (isMountedCheck = () => true, { silent = false } = {}) => {
+    if (!user) return;
+    if (!silent) setLoadingBookings(true);
+    try {
+      const token = localStorage.getItem('token');
+      const authHeaders = token ? { Authorization: `Bearer ${token}` } : {};
+      let res = await fetch(`${API_BASE_URL}/api/bookings/me`, { headers: authHeaders });
+      if (res.status === 404) {
+        res = await fetch(
+          `${API_BASE_URL}/api/auth/bookings?username=${encodeURIComponent(user.username || '')}&name=${encodeURIComponent(user.name || '')}`,
+          { headers: authHeaders }
+        );
+      }
+      const data = await res.json();
+      if (data.success && Array.isArray(data.data)) {
+        const initialList = data.data.map((b) => ({
+          ...b,
+          bonusPerks: parseBonusPerks(b.bonusPerks ?? b.bonus_perks_json),
+        }));
+        if (isMountedCheck()) setBookings(initialList);
+
+        const toEnrich = initialList
+          .filter(
+            (b) =>
+              b.id &&
+              b.bonusPerks.length === 0 &&
+              (b.payment_status === 'paid' ||
+                b.status === 'Đã duyệt' ||
+                b.status === 'confirmed' ||
+                b.booking_status === 'Đã duyệt')
+          )
+          .slice(0, 25);
+
+        if (toEnrich.length > 0) {
+          const settled = await Promise.allSettled(
+            toEnrich.map((b) =>
+              fetch(`${API_BASE_URL}/api/bookings/${b.id}/payment-status`, { headers: authHeaders })
+                .then((r) => (r.ok ? r.json() : null))
+                .then((d) => ({ id: b.id, detail: d }))
+                .catch(() => null)
+            )
+          );
+
+          if (isMountedCheck()) {
+            const detailById = new Map();
+            for (const item of settled) {
+              if (item.status === 'fulfilled' && item.value?.detail?.success) {
+                detailById.set(item.value.id, item.value.detail);
+              }
+            }
+            if (detailById.size > 0) {
+              setBookings((prev) =>
+                prev.map((b) => {
+                  const d = detailById.get(b.id);
+                  if (!d) return b;
+                  const perks = parseBonusPerks(d.bonusPerks ?? d.bonus_perks_json);
+                  return {
+                    ...b,
+                    bonusPerks: perks,
+                    bonus_perks_json: d.bonus_perks_json || b.bonus_perks_json || null,
+                    applied_campaign_code: d.applied_campaign_code || b.applied_campaign_code || null,
+                    applied_voucher_code: d.applied_voucher_code || d.promo_code || b.applied_voucher_code || null,
+                    floor_clamped: Boolean(d.floor_clamped),
+                  };
+                })
+              );
+            }
+          }
+        }
+      }
+    } catch (e) {
+      console.error('Error fetching bookings', e);
+    }
+    if (isMountedCheck() && !silent) setLoadingBookings(false);
+  }, [user]);
+
   useEffect(() => {
     if (user && activeTab === 'history') {
       let active = true;
-      const fetchBookings = async () => {
-        setLoadingBookings(true);
-        try {
-          const token = localStorage.getItem('token');
-          const authHeaders = token ? { Authorization: `Bearer ${token}` } : {};
-          const res = await fetch(
-            `${API_BASE_URL}/api/auth/bookings?username=${encodeURIComponent(user.username)}&name=${encodeURIComponent(user.name)}`,
-            { headers: authHeaders }
-          );
-          const data = await res.json();
-          if (data.success && Array.isArray(data.data)) {
-            const initialList = data.data.map((b) => ({
-              ...b,
-              bonusPerks: parseBonusPerks(b.bonusPerks ?? b.bonus_perks_json),
-            }));
-            if (active) setBookings(initialList);
-
-            // Bổ sung thông tin quà tặng chiến dịch (bonusPerks, applied_campaign_code) cho các đơn đã thanh toán / đã duyệt
-            const toEnrich = initialList
-              .filter(
-                (b) =>
-                  b.id &&
-                  b.bonusPerks.length === 0 &&
-                  (b.payment_status === 'paid' ||
-                    b.status === 'Đã duyệt' ||
-                    b.status === 'confirmed' ||
-                    b.booking_status === 'Đã duyệt')
-              )
-              .slice(0, 25);
-
-            if (toEnrich.length > 0) {
-              const settled = await Promise.allSettled(
-                toEnrich.map((b) =>
-                  fetch(`${API_BASE_URL}/api/bookings/${b.id}/payment-status`, { headers: authHeaders })
-                    .then((r) => (r.ok ? r.json() : null))
-                    .then((d) => ({ id: b.id, detail: d }))
-                    .catch(() => null)
-                )
-              );
-
-              if (active) {
-                const detailById = new Map();
-                for (const item of settled) {
-                  if (item.status === 'fulfilled' && item.value?.detail?.success) {
-                    detailById.set(item.value.id, item.value.detail);
-                  }
-                }
-                if (detailById.size > 0) {
-                  setBookings((prev) =>
-                    prev.map((b) => {
-                      const d = detailById.get(b.id);
-                      if (!d) return b;
-                      const perks = parseBonusPerks(d.bonusPerks ?? d.bonus_perks_json);
-                      return {
-                        ...b,
-                        bonusPerks: perks,
-                        bonus_perks_json: d.bonus_perks_json || b.bonus_perks_json || null,
-                        applied_campaign_code: d.applied_campaign_code || b.applied_campaign_code || null,
-                        applied_voucher_code: d.applied_voucher_code || d.promo_code || b.applied_voucher_code || null,
-                        floor_clamped: Boolean(d.floor_clamped),
-                      };
-                    })
-                  );
-                }
-              }
-            }
-          }
-        } catch(e) {
-          console.error('Error fetching bookings', e);
-        }
-        if (active) setLoadingBookings(false);
-      };
-      fetchBookings();
+      fetchBookings(() => active, { silent: false });
       return () => {
         active = false;
       };
     }
-  }, [user, activeTab]);
+  }, [user, activeTab, fetchBookings]);
+
+  useEffect(() => {
+    if (!user?.id) return;
+    let active = true;
+    let syncTimer = null;
+    const unsubBooking = subscribeBookingUpdates((payload) => {
+      if (payload?.userId && Number(payload.userId) !== Number(user.id)) return;
+      if (syncTimer) clearTimeout(syncTimer);
+      syncTimer = setTimeout(() => {
+        fetchBookings(() => active, { silent: true });
+      }, 250);
+    });
+    return () => {
+      active = false;
+      if (syncTimer) clearTimeout(syncTimer);
+      unsubBooking();
+    };
+  }, [user?.id, fetchBookings]);
 
   const updateSetting = (key, value) => {
     if (key === 'theme') {
@@ -426,9 +448,13 @@ const Profile = () => {
 
   const handleSaveProfile = async () => {
     try {
+      const token = localStorage.getItem('token');
       const res = await fetch(`${API_BASE_URL}/api/auth/profile`, {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
         body: JSON.stringify({ id: user.id, ...editData })
       });
       const data = await res.json();

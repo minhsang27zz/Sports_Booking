@@ -1,18 +1,8 @@
 /**
- * SPORTY SYSTEM - ALL-IN-ONE SINGLE TERMINAL RUNNER
- * File: run.mjs
- *
- * Chạy đồng bộ toàn bộ 6 dịch vụ trong DUY NHẤT 1 CỬA SỔ TERMINAL:
- * - 1-Identity-Catalog-Service (Port 5001)
- * - 2-Booking-Service (Port 5002)
- * - 3-Payment-Service (Port 5003)
- * - 4-AI-Service (Port 5004)
- * - API Gateway (Port 5000)
- * - Frontend Web UI (Port 5173)
- *
- * Khi nhấn Ctrl + C, toàn bộ tiến trình sẽ tự động dừng sạch sẽ.
+ * SPORTY local launcher. Web and Android share the same backend processes.
+ * Ctrl+C only stops the services started by this terminal.
  */
-
+import { acquireStartupLock, canReadFields, isSportyService, planServices, targetPorts } from './launcher/services.mjs';
 import { spawn, spawnSync, execSync } from 'child_process';
 import fs from 'fs';
 import net from 'net';
@@ -30,9 +20,12 @@ if (cliArgs.includes('--help') || cliArgs.includes('-h')) {
 Usage: ./run [options]
 
 Options:
-  --no-open    Do not automatically open http://localhost:5173 in the browser
-  --rebuild    Force rebuild all NestJS services (dist/main.js) before starting
-  -h, --help   Show this help message and exit
+  --no-open       Do not open the browser
+  --backend-only  Start only the shared API gateway and backend services
+  --mobile        Start the shared backend and launch Android without Vite
+  --skip-build    Reuse the existing Android debug APK with --mobile
+  --rebuild       Rebuild NestJS services that need to be started
+  -h, --help      Show this help message and exit
 
 Services:
   5173  Frontend Web UI (Vite)
@@ -45,7 +38,9 @@ Services:
   process.exit(0);
 }
 
-const noOpen = cliArgs.includes('--no-open') || process.env.NO_OPEN === '1';
+const mobile = cliArgs.includes('--mobile');
+const includeFrontend = !mobile && !cliArgs.includes('--backend-only');
+const noOpen = !includeFrontend || cliArgs.includes('--no-open') || process.env.NO_OPEN === '1';
 const forceRebuild = cliArgs.includes('--rebuild') || process.env.FORCE_REBUILD === '1';
 
 // Màu sắc ANSI cho từng dịch vụ
@@ -64,52 +59,14 @@ const COLORS = {
   SYSTEM: '\x1b[96m',   // Light Cyan
 };
 
-console.log(`${COLORS.BOLD}${COLORS.SYSTEM}========================================================================${COLORS.RESET}`);
-console.log(`${COLORS.BOLD}${COLORS.SYSTEM} 🚀 SPORTY ALL-IN-ONE LAUNCHER (CHẠY TOÀN BỘ DỰ ÁN TRONG 1 LỆNH ./run)  ${COLORS.RESET}`);
-console.log(`${COLORS.BOLD}${COLORS.SYSTEM}========================================================================${COLORS.RESET}\n`);
-
-const TARGET_PORTS = [5000, 5001, 5002, 5003, 5004, 5173];
+const TARGET_PORTS = targetPorts(includeFrontend);
+console.log(`${COLORS.SYSTEM}[SPORTY] ${mobile ? 'Android' : includeFrontend ? 'Web' : 'Backend'} • Dùng chung backend và SQL Server${COLORS.RESET}`);
 
 function resolvePowerShellExe() {
   const sysRoot = process.env.SystemRoot || 'C:\\Windows';
   const fullPath = path.join(sysRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
   return fs.existsSync(fullPath) ? fullPath : 'powershell.exe';
 }
-
-function freePorts(ports, stopOtherRunners = false) {
-  if (isWin) {
-    const portList = ports.join(',');
-    const excludePids = [process.pid, process.ppid].filter((id) => Number.isInteger(id) && id > 0);
-    const excludeExpr = excludePids.map((id) => `$_.ProcessId -ne ${id}`).join(' -and ');
-    const excludePortExpr = excludePids.map((id) => `$_ -ne ${id}`).join(' -and ');
-    const runnerSnippet = stopOtherRunners
-      ? `Get-CimInstance Win32_Process -Filter "Name = 'node.exe'" -ErrorAction SilentlyContinue | Where-Object { ${excludeExpr} -and $_.CommandLine -match '(?:\\s|^|["\\\\/])run\\.mjs(?:\\s|$|")' } | ForEach-Object { taskkill /PID $_.ProcessId /T /F 2>&1 | Out-Null }; `
-      : '';
-    const portSnippet = `@(${portList}) | ForEach-Object { (Get-NetTCPConnection -LocalPort $_ -State Listen -ErrorAction SilentlyContinue).OwningProcess } | Sort-Object -Unique | Where-Object { $_ -gt 4 -and ${excludePortExpr} } | ForEach-Object { taskkill /PID $_ /T /F 2>&1 | Out-Null }`;
-    try {
-      spawnSync(
-        resolvePowerShellExe(),
-        ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', `${runnerSnippet}${portSnippet}`],
-        { stdio: 'ignore', windowsHide: true }
-      );
-    } catch {}
-  } else {
-    if (stopOtherRunners) {
-      try {
-        execSync(`pkill -f "node.*run\\.mjs"`, { stdio: 'ignore' });
-      } catch {}
-    }
-    for (const p of ports) {
-      try {
-        execSync(`fuser -k ${p}/tcp`, { stdio: 'ignore' });
-      } catch {}
-    }
-  }
-}
-
-// 1. Giải phóng tiến trình ./run cũ và các cổng cũ nếu có
-console.log(`${COLORS.SYSTEM}[SYSTEM] Đang kiểm tra và giải phóng các cổng ${TARGET_PORTS.join(', ')}...${COLORS.RESET}`);
-freePorts(TARGET_PORTS, true);
 
 // 1.2. Tự động đồng bộ DB_SERVER trong các file .env nếu đang trỏ sang tên máy tính khác
 // Bảo toàn nguyên vẹn DB_SERVER=LAPTOP-89PPR49Q (so khớp hostname không phân biệt hoa thường) và các địa chỉ local
@@ -159,8 +116,6 @@ function ensureValidDbServerInEnvFiles() {
     } catch {}
   }
 }
-ensureValidDbServerInEnvFiles();
-
 // 1.3. Kiểm tra một cổng TCP đang lắng nghe hay chưa (kiểm tra cả IPv4 127.0.0.1 và IPv6 ::1)
 function checkTcpConnect(port, host, timeoutMs = 500) {
   return new Promise((resolve) => {
@@ -191,18 +146,18 @@ async function checkPortListening(port, host = '127.0.0.1', timeoutMs = 500) {
   return false;
 }
 
-async function waitForPortsFree(ports, timeoutMs = 4000) {
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
-    const busy = await Promise.all(ports.map((p) => checkPortListening(p, '127.0.0.1', 200)));
-    if (busy.every((isUp) => !isUp)) {
-      return;
-    }
-    await new Promise((r) => setTimeout(r, 200));
-  }
+// Take the lock before probing ports: the other launcher may still be compiling.
+const releaseStartup = await acquireStartupLock();
+const { running, reservations } = await planServices(TARGET_PORTS, checkPortListening).catch(error => {
+  console.error(`[SPORTY] ${error.message}`);
+  process.exit(1);
+});
+const needsStart = port => reservations.has(port);
+const needsBackend = TARGET_PORTS.some(port => port !== 5173 && needsStart(port));
+if (running.size) {
+  console.log(`[SPORTY] Dùng lại dịch vụ trên cổng ${[...running].sort().join(', ')}. Giữ mở terminal đã chạy các dịch vụ này.`);
 }
-
-await waitForPortsFree(TARGET_PORTS, 4000);
+if (needsBackend && running.size === 0) ensureValidDbServerInEnvFiles();
 
 // 1.4. Kiểm tra SQL Server (bắt buộc cho các dịch vụ Backend)
 function getConfiguredDbConfig() {
@@ -233,47 +188,50 @@ function getConfiguredDbConfig() {
   return cfg;
 }
 
-const dbCfg = getConfiguredDbConfig();
-const dbPort = dbCfg.port;
-const dbServerHost = dbCfg.server.split('\\')[0].split(',')[0].trim() || '127.0.0.1';
-let mssqlListening =
-  (await checkPortListening(dbPort, '127.0.0.1', 500)) ||
-  (dbServerHost.toLowerCase() !== 'localhost' && dbServerHost !== '127.0.0.1'
-    ? await checkPortListening(dbPort, dbServerHost, 500)
-    : false);
+async function checkBackendDependencies() {
+  const dbCfg = getConfiguredDbConfig();
+  const dbPort = dbCfg.port;
+  const dbServerHost = dbCfg.server.split('\\')[0].split(',')[0].trim() || '127.0.0.1';
+  let mssqlListening =
+    (await checkPortListening(dbPort, '127.0.0.1', 500)) ||
+    (dbServerHost.toLowerCase() !== 'localhost' && dbServerHost !== '127.0.0.1'
+      ? await checkPortListening(dbPort, dbServerHost, 500)
+      : false);
 
-if (!mssqlListening && isWin) {
-  try {
-    const svcRes = spawnSync('sc.exe', ['query', 'MSSQLSERVER'], {
-      encoding: 'utf-8',
-      stdio: ['ignore', 'pipe', 'ignore'],
-      windowsHide: true,
-    });
-    if (svcRes.stdout && /STOPPED/i.test(svcRes.stdout)) {
-      console.log(`${COLORS.SYSTEM}[MSSQL  ] Dịch vụ MSSQLSERVER đang tắt, thử khởi động...${COLORS.RESET}`);
-      spawnSync('net.exe', ['start', 'MSSQLSERVER'], { stdio: 'ignore', windowsHide: true });
-      mssqlListening = await checkPortListening(dbPort, '127.0.0.1', 1000);
-    }
-  } catch {}
-}
+  if (!mssqlListening && isWin) {
+    try {
+      const svcRes = spawnSync('sc.exe', ['query', 'MSSQLSERVER'], {
+        encoding: 'utf-8',
+        stdio: ['ignore', 'pipe', 'ignore'],
+        windowsHide: true,
+      });
+      if (svcRes.stdout && /STOPPED/i.test(svcRes.stdout)) {
+        console.log(`${COLORS.SYSTEM}[MSSQL  ] Dịch vụ MSSQLSERVER đang tắt, thử khởi động...${COLORS.RESET}`);
+        spawnSync('net.exe', ['start', 'MSSQLSERVER'], { stdio: 'ignore', windowsHide: true });
+        mssqlListening = await checkPortListening(dbPort, '127.0.0.1', 1000);
+      }
+    } catch {}
+  }
 
-if (mssqlListening) {
-  console.log(
-    `${COLORS.SYSTEM}[MSSQL  ] ✅ SQL Server đang hoạt động (${dbCfg.server}:${dbPort}, Encrypt=${dbCfg.encrypt})${COLORS.RESET}`
-  );
-} else {
-  console.log(
-    `${COLORS.YELLOW}[MSSQL  ] ⚠️ Không phát hiện SQL Server (${dbCfg.server}:${dbPort}) — hãy bật dịch vụ SQL Server (services.msc / net start MSSQLSERVER) hoặc Docker (docker compose up -d sqlserver).${COLORS.RESET}`
-  );
-}
+  if (mssqlListening) {
+    console.log(
+      `${COLORS.SYSTEM}[MSSQL  ] ✅ SQL Server đang hoạt động (${dbCfg.server}:${dbPort}, Encrypt=${dbCfg.encrypt})${COLORS.RESET}`
+    );
+  } else {
+    console.log(
+      `${COLORS.YELLOW}[MSSQL  ] ⚠️ Không phát hiện SQL Server (${dbCfg.server}:${dbPort}) — hãy bật dịch vụ SQL Server (services.msc / net start MSSQLSERVER) hoặc Docker (docker compose up -d sqlserver).${COLORS.RESET}`
+    );
+  }
 
-// 1.5. Kiểm tra RabbitMQ (tùy chọn - Booking & Payment có cơ chế Fallback REST nội bộ)
-const rabbitListening = await checkPortListening(5672, '127.0.0.1', 400);
-if (rabbitListening) {
-  console.log(`${COLORS.SYSTEM}[RABBIT ] ✅ RabbitMQ đang hoạt động trên 127.0.0.1:5672${COLORS.RESET}`);
-} else {
-  console.log(`${COLORS.SYSTEM}[RABBIT ] ℹ️ Không phát hiện RabbitMQ trên 127.0.0.1:5672 (Booking/Payment sẽ chạy chế độ Fallback REST nội bộ — không bắt buộc).${COLORS.RESET}`);
+  // 1.5. Kiểm tra RabbitMQ (tùy chọn - Booking & Payment có cơ chế Fallback REST nội bộ)
+  const rabbitListening = await checkPortListening(5672, '127.0.0.1', 400);
+  if (rabbitListening) {
+    console.log(`${COLORS.SYSTEM}[RABBIT ] ✅ RabbitMQ đang hoạt động trên 127.0.0.1:5672${COLORS.RESET}`);
+  } else {
+    console.log(`${COLORS.SYSTEM}[RABBIT ] ℹ️ Không phát hiện RabbitMQ trên 127.0.0.1:5672 (Booking/Payment sẽ chạy chế độ Fallback REST nội bộ — không bắt buộc).${COLORS.RESET}`);
+  }
 }
+if (needsBackend) await checkBackendDependencies();
 
 // 1.6. Tự động kiểm tra và bật máy chủ Local LLM Ollama (127.0.0.1:11434) nếu có (tùy chọn)
 function resolveValidOllamaModelsDir() {
@@ -298,76 +256,79 @@ function resolveValidOllamaModelsDir() {
   return { modelsDir: null, fallbackFrom: configured || null };
 }
 
-const ollamaListening = await checkPortListening(11434, '127.0.0.1', 400);
-if (!ollamaListening) {
-  const defaultOllamaExe = isWin
-    ? path.join(os.homedir(), 'AppData', 'Local', 'Programs', 'Ollama', 'ollama.exe')
-    : '/usr/local/bin/ollama';
-  let ollamaCmd = null;
-  if (fs.existsSync(defaultOllamaExe)) {
-    ollamaCmd = defaultOllamaExe;
-  } else {
-    try {
-      execSync(isWin ? 'where.exe ollama' : 'which ollama', { stdio: 'ignore' });
-      ollamaCmd = 'ollama';
-    } catch {}
-  }
-
-  if (ollamaCmd) {
-    const { modelsDir, fallbackFrom } = resolveValidOllamaModelsDir();
-    const ollamaEnv = { ...process.env, OLLAMA_HOST: '127.0.0.1:11434', OLLAMA_NOPRUNE: '1' };
-    if (modelsDir) {
-      ollamaEnv.OLLAMA_MODELS = modelsDir;
+async function ensureOllama() {
+  const ollamaListening = await checkPortListening(11434, '127.0.0.1', 400);
+  if (!ollamaListening) {
+    const defaultOllamaExe = isWin
+      ? path.join(os.homedir(), 'AppData', 'Local', 'Programs', 'Ollama', 'ollama.exe')
+      : '/usr/local/bin/ollama';
+    let ollamaCmd = null;
+    if (fs.existsSync(defaultOllamaExe)) {
+      ollamaCmd = defaultOllamaExe;
     } else {
-      delete ollamaEnv.OLLAMA_MODELS;
+      try {
+        execSync(isWin ? 'where.exe ollama' : 'which ollama', { stdio: 'ignore' });
+        ollamaCmd = 'ollama';
+      } catch {}
     }
-    if (fallbackFrom && modelsDir) {
-      console.log(
-        `${COLORS.YELLOW}[OLLAMA ] ⚠️ OLLAMA_MODELS=${fallbackFrom} không hợp lệ/chưa có — dùng thư mục models: ${modelsDir}${COLORS.RESET}`
-      );
-    } else if (modelsDir) {
-      console.log(`${COLORS.AISRV}[OLLAMA ] ℹ️ Thư mục OLLAMA_MODELS đã chọn: ${modelsDir}${COLORS.RESET}`);
-    }
-    console.log(`${COLORS.AISRV}[OLLAMA ] Đang khởi động máy chủ Local LLM Ollama nền (127.0.0.1:11434, tùy chọn)...${COLORS.RESET}`);
-    try {
-      const ollamaChild = spawn(ollamaCmd, ['serve'], {
-        detached: true,
-        stdio: 'ignore',
-        windowsHide: true,
-        env: ollamaEnv,
-      });
-      ollamaChild.on('error', () => {});
-      ollamaChild.unref();
 
-      let ollamaReady = false;
-      for (let attempt = 0; attempt < 10; attempt += 1) {
-        if (await checkPortListening(11434, '127.0.0.1', 300)) {
-          ollamaReady = true;
-          break;
-        }
-        await new Promise((r) => setTimeout(r, 250));
-      }
-      if (ollamaReady) {
-        console.log(
-          `${COLORS.AISRV}[OLLAMA ] ✅ Máy chủ Local LLM Ollama đã sẵn sàng trên 127.0.0.1:11434` +
-            `${modelsDir ? ` (OLLAMA_MODELS=${modelsDir})` : ''}${COLORS.RESET}`
-        );
+    if (ollamaCmd) {
+      const { modelsDir, fallbackFrom } = resolveValidOllamaModelsDir();
+      const ollamaEnv = { ...process.env, OLLAMA_HOST: '127.0.0.1:11434', OLLAMA_NOPRUNE: '1' };
+      if (modelsDir) {
+        ollamaEnv.OLLAMA_MODELS = modelsDir;
       } else {
-        console.log(
-          `${COLORS.YELLOW}[OLLAMA ] ⏳ Ollama đã được khởi chạy nền (127.0.0.1:11434${modelsDir ? `, OLLAMA_MODELS=${modelsDir}` : ''}), tiếp tục khởi động dịch vụ...${COLORS.RESET}`
-        );
+        delete ollamaEnv.OLLAMA_MODELS;
       }
-    } catch {}
+      if (fallbackFrom && modelsDir) {
+        console.log(
+          `${COLORS.YELLOW}[OLLAMA ] ⚠️ OLLAMA_MODELS=${fallbackFrom} không hợp lệ/chưa có — dùng thư mục models: ${modelsDir}${COLORS.RESET}`
+        );
+      } else if (modelsDir) {
+        console.log(`${COLORS.AISRV}[OLLAMA ] ℹ️ Thư mục OLLAMA_MODELS đã chọn: ${modelsDir}${COLORS.RESET}`);
+      }
+      console.log(`${COLORS.AISRV}[OLLAMA ] Đang khởi động máy chủ Local LLM Ollama nền (127.0.0.1:11434, tùy chọn)...${COLORS.RESET}`);
+      try {
+        const ollamaChild = spawn(ollamaCmd, ['serve'], {
+          detached: true,
+          stdio: 'ignore',
+          windowsHide: true,
+          env: ollamaEnv,
+        });
+        ollamaChild.on('error', () => {});
+        ollamaChild.unref();
+
+        let ollamaReady = false;
+        for (let attempt = 0; attempt < 10; attempt += 1) {
+          if (await checkPortListening(11434, '127.0.0.1', 300)) {
+            ollamaReady = true;
+            break;
+          }
+          await new Promise((r) => setTimeout(r, 250));
+        }
+        if (ollamaReady) {
+          console.log(
+            `${COLORS.AISRV}[OLLAMA ] ✅ Máy chủ Local LLM Ollama đã sẵn sàng trên 127.0.0.1:11434` +
+              `${modelsDir ? ` (OLLAMA_MODELS=${modelsDir})` : ''}${COLORS.RESET}`
+          );
+        } else {
+          console.log(
+            `${COLORS.YELLOW}[OLLAMA ] ⏳ Ollama đã được khởi chạy nền (127.0.0.1:11434${modelsDir ? `, OLLAMA_MODELS=${modelsDir}` : ''}), tiếp tục khởi động dịch vụ...${COLORS.RESET}`
+          );
+        }
+      } catch {}
+    } else {
+      console.log(`${COLORS.AISRV}[OLLAMA ] ℹ️ Không phát hiện Ollama (AI Service sẽ chạy chế độ Rule-based / ML nội bộ — không bắt buộc).${COLORS.RESET}`);
+    }
   } else {
-    console.log(`${COLORS.AISRV}[OLLAMA ] ℹ️ Không phát hiện Ollama (AI Service sẽ chạy chế độ Rule-based / ML nội bộ — không bắt buộc).${COLORS.RESET}`);
+    const { modelsDir } = resolveValidOllamaModelsDir();
+    console.log(
+      `${COLORS.AISRV}[OLLAMA ] ✅ Máy chủ Local LLM Ollama đang hoạt động sẵn sàng trên 127.0.0.1:11434` +
+        `${modelsDir ? ` (OLLAMA_MODELS=${modelsDir})` : ''}${COLORS.RESET}`
+    );
   }
-} else {
-  const { modelsDir } = resolveValidOllamaModelsDir();
-  console.log(
-    `${COLORS.AISRV}[OLLAMA ] ✅ Máy chủ Local LLM Ollama đang hoạt động sẵn sàng trên 127.0.0.1:11434` +
-      `${modelsDir ? ` (OLLAMA_MODELS=${modelsDir})` : ''}${COLORS.RESET}`
-  );
 }
+if (needsStart(5004)) await ensureOllama();
 
 // 1.7. Tự động kiểm tra node_modules và bản build dist/main.js (tự động build lại nếu src/ mới hơn dist/)
 function getNewestMtimeMs(targetPath, ignoreDirs = new Set(['node_modules', '.git']), includeDirMtime = false) {
@@ -473,11 +434,11 @@ function ensureNodeServiceReady(serviceName, serviceDir, needsDistBuild = false)
   }
 }
 
-ensureNodeServiceReady('1-identity-catalog-service', path.join(__dirname, 'services', '1-identity-catalog-service'), true);
-ensureNodeServiceReady('2-booking-service', path.join(__dirname, 'services', '2-booking-service'), true);
-ensureNodeServiceReady('3-payment-service', path.join(__dirname, 'services', '3-payment-service'), true);
-ensureNodeServiceReady('api-gateway', path.join(__dirname, 'api-gateway'), true);
-ensureNodeServiceReady('frontend', path.join(__dirname, 'frontend'), false);
+if (needsStart(5001)) ensureNodeServiceReady('1-identity-catalog-service', path.join(__dirname, 'services', '1-identity-catalog-service'), true);
+if (needsStart(5002)) ensureNodeServiceReady('2-booking-service', path.join(__dirname, 'services', '2-booking-service'), true);
+if (needsStart(5003)) ensureNodeServiceReady('3-payment-service', path.join(__dirname, 'services', '3-payment-service'), true);
+if (needsStart(5000)) ensureNodeServiceReady('api-gateway', path.join(__dirname, 'api-gateway'), true);
+if (needsStart(5173)) ensureNodeServiceReady('frontend', path.join(__dirname, 'frontend'));
 
 // 1.8. Tự động tìm kiếm trình thông dịch Python phù hợp và kiểm tra gói thư viện cho 4-ai-service
 const aiServiceDir = path.join(__dirname, 'services', '4-ai-service');
@@ -664,9 +625,11 @@ except Exception:
   }
 }
 
-const pythonCmd = resolvePythonCmd();
-console.log(`${COLORS.AISRV}[AI-SRV  ] Sử dụng Python: ${pythonCmd}${COLORS.RESET}`);
-ensurePythonServiceReady(pythonCmd, aiServiceDir);
+const pythonCmd = needsStart(5004) ? resolvePythonCmd() : null;
+if (pythonCmd) {
+  console.log(`${COLORS.AISRV}[AI-SRV  ] Sử dụng Python: ${pythonCmd}${COLORS.RESET}`);
+  ensurePythonServiceReady(pythonCmd, aiServiceDir);
+}
 
 // Đường dẫn Vite CLI trực tiếp giúp khởi chạy nhanh và dừng sạch không qua cmd.exe hay vite.ps1
 const frontendDir = path.join(__dirname, 'frontend');
@@ -737,7 +700,7 @@ const SERVICES = [
         port: 5173,
         color: COLORS.FRONTEND,
         cmd: process.execPath,
-        args: [viteBinJs],
+        args: [viteBinJs, '--strictPort'],
         cwd: frontendDir,
         shell: false,
       }
@@ -748,13 +711,17 @@ const SERVICES = [
         port: 5173,
         color: COLORS.FRONTEND,
         cmd: isWin ? 'cmd.exe' : 'npm',
-        args: isWin ? ['/c', 'npm run dev'] : ['run', 'dev'],
+        args: isWin ? ['/c', 'npm run dev -- --strictPort'] : ['run', 'dev', '--', '--strictPort'],
         cwd: frontendDir,
         shell: false,
       },
-];
+].filter(service => TARGET_PORTS.includes(service.port));
 
 const activeProcesses = new Map();
+function releaseService(port) {
+  reservations.get(port)?.();
+  reservations.delete(port);
+}
 const serviceState = new Map();
 let isShuttingDown = false;
 const MAX_FAST_CRASHES = 3;
@@ -833,15 +800,21 @@ function startService(s) {
     attachStream(child.stderr, s.tag, s.color);
 
     child.on('error', (err) => {
+      activeProcesses.delete(s.port);
+      releaseService(s.port);
       state.failedPermanently = true;
       state.lastExitCode = err.message;
       console.error(`${COLORS.RED}[${s.tag}] ❌ Lỗi khởi chạy: ${err.message}${COLORS.RESET}`);
     });
 
     child.on('exit', (code) => {
+      activeProcesses.delete(s.port);
       if (isShuttingDown) return;
       state.lastExitCode = code;
-      if (code !== 0 && code !== null) {
+      if (code === 0 || code === null) {
+        state.failedPermanently = true;
+        releaseService(s.port);
+      } else {
         const ranMs = Date.now() - startedAt;
         if (ranMs < FAST_CRASH_WINDOW_MS) {
           state.fastCrashes += 1;
@@ -851,6 +824,7 @@ function startService(s) {
 
         if (state.fastCrashes >= MAX_FAST_CRASHES) {
           state.failedPermanently = true;
+          releaseService(s.port);
           console.error(
             `${COLORS.RED}[${s.tag}] ❌ Tiến trình liên tục dừng (code ${code}) ${state.fastCrashes} lần liên tiếp. Ngừng tự khởi động lại — vui lòng kiểm tra log phía trên.${COLORS.RESET}`
           );
@@ -860,122 +834,114 @@ function startService(s) {
         console.warn(
           `${s.color}[${s.tag}] Tiến trình dừng (code ${code}), tự động khởi động lại sau 2s (${state.fastCrashes}/${MAX_FAST_CRASHES})...${COLORS.RESET}`
         );
-        setTimeout(() => {
+        setTimeout(async () => {
+          if (isShuttingDown) return;
+          if (await checkPortListening(s.port)) {
+            releaseService(s.port);
+            console.warn(`[${s.tag}] Cổng ${s.port} đã được sử dụng, bỏ qua khởi động lại.`);
+            return;
+          }
           if (!isShuttingDown) startService(s);
         }, 2000);
       }
     });
   } catch (err) {
     state.failedPermanently = true;
+    releaseService(s.port);
     state.lastExitCode = err.message;
     console.error(`${COLORS.RED}[${s.tag}] ❌ Lỗi: ${err.message}${COLORS.RESET}`);
   }
 }
 
-for (const s of SERVICES) {
-  startService(s);
-}
-
-// 3. Chờ tất cả cổng thực sự lắng nghe rồi báo cáo chính xác trạng thái từng dịch vụ
-async function waitForAllServicesAndNotify() {
-  const deadline = Date.now() + 120000;
-  let readyMap = new Map();
-
-  while (!isShuttingDown && Date.now() < deadline) {
-    const checks = await Promise.all(
-      SERVICES.map(async (s) => [s.port, await checkPortListening(s.port, '127.0.0.1', 400)])
-    );
-    readyMap = new Map(checks);
-
-    const allReady = SERVICES.every((s) => readyMap.get(s.port));
-    if (allReady) {
-      break;
-    }
-
-    const anyStillStarting = SERVICES.some((s) => {
-      const st = serviceState.get(s.port);
-      return !readyMap.get(s.port) && !(st && st.failedPermanently);
-    });
-    if (!anyStillStarting) {
-      break;
-    }
-
-    await new Promise((r) => setTimeout(r, 500));
-  }
-
-  if (isShuttingDown) return;
-
-  const readyCount = SERVICES.filter((s) => readyMap.get(s.port)).length;
-  const allReady = readyCount === SERVICES.length;
-
-  console.log(`\n${COLORS.BOLD}${COLORS.SYSTEM}========================================================================${COLORS.RESET}`);
-  if (allReady) {
-    console.log(`${COLORS.BOLD}${COLORS.GREEN} ✅ TẤT CẢ ${readyCount}/${SERVICES.length} DỊCH VỤ ĐÃ SẴN SÀNG TRONG 1 CỬA SỔ DUY NHẤT!             ${COLORS.RESET}`);
-  } else {
-    const failedList = SERVICES.filter((s) => !readyMap.get(s.port))
-      .map((s) => `${s.name} (:${s.port})`)
-      .join(', ');
-    console.log(`${COLORS.BOLD}${COLORS.YELLOW} ⚠️ CẢNH BÁO: CHỈ ${readyCount}/${SERVICES.length} DỊCH VỤ SẴN SÀNG! CHƯA LÊN: ${failedList}${COLORS.RESET}`);
-  }
-  console.log(`${COLORS.BOLD}${COLORS.SYSTEM}========================================================================${COLORS.RESET}`);
-
-  const displayOrder = [5173, 5000, 5001, 5002, 5003, 5004];
-  for (const port of displayOrder) {
-    const svc = SERVICES.find((s) => s.port === port);
-    if (!svc) continue;
-    const isUp = Boolean(readyMap.get(port));
-    const st = serviceState.get(port);
-    const badge = isUp
-      ? `${COLORS.GREEN}✅ READY${COLORS.RESET}`
-      : `${COLORS.RED}❌ NOT LISTENING${st && st.failedPermanently ? ` (exit: ${st.lastExitCode})` : ' (timeout)'}${COLORS.RESET}`;
-    console.log(` ${badge}  ${COLORS.BOLD}${svc.name.padEnd(22)}${COLORS.RESET} ${svc.url}`);
-  }
-
-  console.log(` 💡 ${COLORS.BOLD}Nhấn Ctrl + C để dừng tất cả dịch vụ.${COLORS.RESET}`);
-  console.log(`${COLORS.BOLD}${COLORS.SYSTEM}========================================================================${COLORS.RESET}\n`);
-
-  if (!noOpen && allReady) {
-    try {
-      if (isWin) {
-        execSync('cmd /c start "" "http://localhost:5173"', { stdio: 'ignore' });
-      } else if (process.platform === 'darwin') {
-        execSync('open http://localhost:5173', { stdio: 'ignore' });
-      } else {
-        execSync('xdg-open http://localhost:5173', { stdio: 'ignore' });
+// Wait for the actual SPORTY responses, including the database-backed gateway route.
+async function waitForServices() {
+  const deadline = Date.now() + 180_000;
+  // The AI model may take a minute to load. It is independent of booking and SQL access.
+  const pending = new Set(TARGET_PORTS.filter(port => port !== 5004));
+  while (Date.now() < deadline) {
+    await Promise.all([...pending].map(async port => {
+      if (serviceState.get(port)?.failedPermanently) {
+        throw new Error(`Không khởi động được dịch vụ :${port}. Xem lỗi phía trên.`);
       }
-    } catch {}
+      if (await isSportyService(port)) pending.delete(port);
+    }));
+    if (!pending.size && await canReadFields()) return;
+    await new Promise(resolve => setTimeout(resolve, 750));
   }
+  if (pending.size) throw new Error(`Chờ quá lâu trên cổng ${[...pending].join(', ')}.`);
+  throw new Error('Gateway chưa đọc được /api/fields. Kiểm tra Identity và SQL Server.');
 }
 
-waitForAllServicesAndNotify();
+function openBrowser() {
+  try {
+    if (isWin) {
+      execSync('cmd /c start "" "http://localhost:5173"', { stdio: 'ignore' });
+    } else if (process.platform === 'darwin') {
+      execSync('open http://localhost:5173', { stdio: 'ignore' });
+    } else {
+      execSync('xdg-open http://localhost:5173', { stdio: 'ignore' });
+    }
+  } catch {}
+}
 
-// 4. Xử lý dừng sạch khi người dùng nhấn Ctrl + C / SIGTERM / SIGBREAK
-function cleanupAndExit() {
+function launchAndroid() {
+  const args = [
+    '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(__dirname, 'mobile', 'start-android.ps1'),
+    '-ServerUrl', 'http://10.0.2.2:5000',
+  ];
+  if (cliArgs.includes('--skip-build')) args.push('-SkipBuild');
+  const android = spawn(resolvePowerShellExe(), args, { cwd: __dirname, stdio: 'inherit' });
+  android.on('error', error => {
+    console.error(`[SPORTY] Không thể chạy PowerShell: ${error.message}`);
+    cleanupAndExit(1);
+  });
+  android.on('exit', code => {
+    if (code !== 0) cleanupAndExit(code || 1);
+  });
+}
+
+// Only stop children owned by this launcher. Never terminate a listener by port.
+function cleanupAndExit(code = 0) {
   if (isShuttingDown) return;
   isShuttingDown = true;
-  console.log(`\n${COLORS.SYSTEM}[SYSTEM] Đang dừng tất cả dịch vụ...${COLORS.RESET}`);
-  for (const [, p] of activeProcesses.entries()) {
-    try {
-      if (p.process && p.process.pid) {
-        if (isWin) {
-          spawnSync('taskkill', ['/PID', String(p.process.pid), '/T', '/F'], {
-            stdio: 'ignore',
-            windowsHide: true,
-          });
-        } else {
-          p.process.kill('SIGTERM');
-        }
-      }
-    } catch {}
+  for (const { process: child } of activeProcesses.values()) {
+    if (!child.pid || child.exitCode !== null || child.signalCode !== null) continue;
+    if (isWin) {
+      spawnSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true });
+    } else {
+      child.kill('SIGTERM');
+    }
   }
-
-  freePorts(TARGET_PORTS, false);
-
-  console.log(`${COLORS.SYSTEM}[SYSTEM] ✅ Đã dừng toàn bộ dịch vụ và giải phóng các cổng.${COLORS.RESET}`);
-  process.exit(0);
+  process.exit(code);
 }
 
-process.on('SIGINT', cleanupAndExit);
-process.on('SIGTERM', cleanupAndExit);
-process.on('SIGBREAK', cleanupAndExit);
-process.on('SIGHUP', cleanupAndExit);
+for (const signal of ['SIGINT', 'SIGTERM', 'SIGBREAK', 'SIGHUP']) {
+  process.on(signal, () => cleanupAndExit());
+}
+
+try {
+  for (const service of SERVICES) {
+    if (needsStart(service.port)) startService(service);
+  }
+  await waitForServices();
+} catch (error) {
+  console.error(`[SPORTY] ${error.message}`);
+  cleanupAndExit(1);
+}
+releaseStartup();
+
+for (const service of SERVICES) {
+  if (service.port === 5004 && !await isSportyService(service.port)) {
+    console.log('[SPORTY] AI :5004 chưa sẵn sàng. Vẫn có thể xem và đặt sân.');
+    continue;
+  }
+  const label = running.has(service.port) ? 'DÙNG CHUNG' : 'ĐÃ BẬT';
+  console.log(`${COLORS.GREEN}[${label}]${COLORS.RESET} ${service.name}  ${service.url}`);
+}
+console.log('[SPORTY] Gateway đã đọc được dữ liệu sân từ SQL Server.');
+if (activeProcesses.size) {
+  console.log(`[SPORTY] Giữ mở terminal này. Ctrl+C dừng các dịch vụ do terminal này chạy (${[...activeProcesses.keys()].join(', ')}).`);
+}
+
+if (mobile) launchAndroid();
+if (!noOpen) openBrowser();

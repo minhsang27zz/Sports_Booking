@@ -95,10 +95,15 @@ export class CourtStatusGateway implements OnGatewayConnection, OnGatewayDisconn
       if (claims?.userId) {
         client.data.userId = claims.userId;
         client.data.role = claims.role;
+        client.data.isAdmin = claims.isAdmin;
+        client.data.isStaff = claims.isStaff;
         const userRoom = `user:${claims.userId}`;
         client.join(userRoom);
+        if (claims.isStaff || claims.isAdmin) {
+          client.join('admin');
+        }
         this.logger.log(
-          `[Socket.io - CourtStatusGateway] Client ${client.id} authenticated -> joined ${userRoom}`,
+          `[Socket.io - CourtStatusGateway] Client ${client.id} authenticated -> joined ${userRoom}${claims.isStaff || claims.isAdmin ? ', admin' : ''}`,
         );
       } else {
         this.logger.log(`[Socket.io - CourtStatusGateway] Client connected (guest): ${client.id}`);
@@ -192,8 +197,17 @@ export class CourtStatusGateway implements OnGatewayConnection, OnGatewayDisconn
     this.logger.log(`[Socket.io - CourtStatusGateway] Client disconnected: ${client.id}`);
   }
 
+  private emitUserAndAdmin(event: string, userId: number | null | undefined, userPayload: any, adminPayload?: any) {
+    if (!this.server) return;
+    if (Number.isSafeInteger(Number(userId)) && Number(userId) > 0) {
+      this.server.to(`user:${Number(userId)}`).emit(event, userPayload);
+    }
+    this.server.to('admin').emit(event, adminPayload ?? userPayload);
+  }
+
   /**
    * Phát sự kiện khi một khung giờ được giữ chỗ tạm thời (5-10 phút)
+   * Lọc bỏ holdToken / lockToken khỏi broadcast công khai để không rò rỉ token giữ chỗ.
    */
   broadcastSlotHold(data: {
     fieldId: number;
@@ -202,10 +216,12 @@ export class CourtStatusGateway implements OnGatewayConnection, OnGatewayDisconn
     endTime: string;
     expiresAt: string;
     holdToken?: string;
+    lockToken?: string;
   }) {
     if (this.server) {
-      this.logger.log(`[Socket.io] Emitting 'slot_held' for Field ${data.fieldId} on ${data.date} (${data.startTime}-${data.endTime})`);
-      this.server.emit('slot_held', data);
+      const { holdToken: _ht, lockToken: _lt, ...publicPayload } = data;
+      this.logger.log(`[Socket.io] Emitting 'slot_held' for Field ${publicPayload.fieldId} on ${publicPayload.date} (${publicPayload.startTime}-${publicPayload.endTime})`);
+      this.server.emit('slot_held', publicPayload);
     }
   }
 
@@ -239,6 +255,157 @@ export class CourtStatusGateway implements OnGatewayConnection, OnGatewayDisconn
       this.logger.log(`[Socket.io] Emitting 'booking_confirmed' for Code ${data.bookingCode}`);
       this.server.emit('booking_confirmed', data);
     }
+  }
+
+  broadcastBookingCreated(data: {
+    bookingId: number;
+    bookingCode: string;
+    userId?: number | null;
+    fieldId: number;
+    fieldName?: string | null;
+    branchName?: string | null;
+    customerName?: string | null;
+    customerPhone?: string | null;
+    date: string;
+    startTime?: string;
+    endTime?: string;
+    timeSlots?: string | null;
+    totalPrice?: number;
+    bookingStatus?: string;
+    status?: string;
+    paymentStatus?: string;
+  }) {
+    const timestamp = new Date().toISOString();
+    const userPayload = {
+      bookingId: data.bookingId,
+      bookingCode: data.bookingCode,
+      userId: data.userId ?? null,
+      fieldId: data.fieldId,
+      fieldName: data.fieldName || `Sân #${data.fieldId}`,
+      branchName: data.branchName || null,
+      date: data.date,
+      booking_date: data.date,
+      startTime: data.startTime || null,
+      endTime: data.endTime || null,
+      timeSlots: data.timeSlots || null,
+      totalPrice: Number(data.totalPrice ?? 0),
+      bookingStatus: data.bookingStatus || 'Chờ thanh toán',
+      status: data.status || 'pending',
+      paymentStatus: data.paymentStatus || 'pending_payment',
+      timestamp,
+    };
+    const adminPayload = {
+      ...userPayload,
+      customerName: data.customerName || null,
+      customerPhone: data.customerPhone || null,
+    };
+    this.logger.log(`[Socket.io] Emitting 'booking:created' for #${data.bookingId} (${data.bookingCode})`);
+    this.emitUserAndAdmin('booking:created', data.userId, userPayload, adminPayload);
+  }
+
+  broadcastBookingUpdated(data: {
+    bookingId: number;
+    bookingCode?: string | null;
+    userId?: number | null;
+    fieldId?: number | null;
+    fieldName?: string | null;
+    branchName?: string | null;
+    date?: string | null;
+    startTime?: string | null;
+    endTime?: string | null;
+    totalPrice?: number | null;
+    bookingStatus?: string | null;
+    status?: string | null;
+    paymentStatus?: string | null;
+    action?: string | null;
+  }) {
+    const payload = {
+      ...data,
+      timestamp: new Date().toISOString(),
+    };
+    this.logger.log(`[Socket.io] Emitting 'booking:updated' (${data.action || data.status || 'update'}) for #${data.bookingId}`);
+    this.emitUserAndAdmin('booking:updated', data.userId, payload, payload);
+  }
+
+  broadcastBookingCancelled(data: {
+    bookingId: number;
+    bookingCode?: string | null;
+    userId?: number | null;
+    fieldId?: number | null;
+    date?: string | null;
+    startTime?: string | null;
+    endTime?: string | null;
+    deleted?: boolean;
+  }) {
+    const payload = {
+      ...data,
+      bookingStatus: 'Đã huỷ',
+      status: 'cancelled',
+      paymentStatus: 'cancelled',
+      deleted: Boolean(data.deleted),
+      timestamp: new Date().toISOString(),
+    };
+    this.logger.log(`[Socket.io] Emitting 'booking:cancelled' for #${data.bookingId}`);
+    this.emitUserAndAdmin('booking:cancelled', data.userId, payload, payload);
+  }
+
+  broadcastPaymentConfirmed(data: {
+    bookingId: number;
+    bookingCode?: string | null;
+    userId?: number | null;
+    fieldId?: number | null;
+    fieldName?: string | null;
+    date?: string | null;
+    startTime?: string | null;
+    endTime?: string | null;
+    paidAmount?: number | null;
+    paymentMethod?: string | null;
+  }) {
+    const payload = {
+      bookingId: data.bookingId,
+      bookingCode: data.bookingCode || null,
+      userId: data.userId ?? null,
+      fieldId: data.fieldId ?? null,
+      fieldName: data.fieldName || null,
+      date: data.date || null,
+      startTime: data.startTime || null,
+      endTime: data.endTime || null,
+      paidAmount: data.paidAmount !== undefined && data.paidAmount !== null ? Number(data.paidAmount) : null,
+      paymentMethod: data.paymentMethod || 'QR_BANKING',
+      paymentStatus: 'paid',
+      bookingStatus: 'Đã duyệt',
+      status: 'confirmed',
+      timestamp: new Date().toISOString(),
+    };
+    this.logger.log(`[Socket.io] Emitting 'payment:confirmed' for #${data.bookingId} (${data.bookingCode || '-'})`);
+    this.emitUserAndAdmin('payment:confirmed', data.userId, payload, payload);
+  }
+
+  broadcastCheckInCompleted(data: {
+    bookingId: number;
+    bookingCode?: string | null;
+    checkInId: number;
+    userId?: number | null;
+    fieldId?: number | null;
+    fieldName?: string | null;
+    checkInTime?: string | null;
+    perksDelivered?: boolean;
+  }) {
+    const payload = {
+      bookingId: data.bookingId,
+      bookingCode: data.bookingCode || null,
+      checkInId: data.checkInId,
+      userId: data.userId ?? null,
+      fieldId: data.fieldId ?? null,
+      fieldName: data.fieldName || null,
+      status: 'checked_in',
+      isUsed: true,
+      checkInTime: data.checkInTime || new Date().toISOString(),
+      perksDelivered: Boolean(data.perksDelivered),
+      timestamp: new Date().toISOString(),
+    };
+    this.logger.log(`[Socket.io] Emitting 'checkin:completed' for #${data.bookingId}`);
+    this.emitUserAndAdmin('checkin:completed', data.userId, payload, payload);
   }
 
   /**
@@ -561,14 +728,25 @@ export class CourtStatusGateway implements OnGatewayConnection, OnGatewayDisconn
    */
   @SubscribeMessage('join_field_room')
   handleJoinFieldRoom(@MessageBody() data: { fieldId: number }, @ConnectedSocket() client: Socket) {
-    const room = `field_${data.fieldId}`;
-    client.join(room);
-    this.logger.log(`Client ${client.id} joined room ${room}`);
+    const room = `field_${data?.fieldId}`;
+    if (data?.fieldId) {
+      client.join(room);
+      this.logger.log(`Client ${client.id} joined room ${room}`);
+    }
     return { event: 'joined_field_room', room };
   }
 
+  @SubscribeMessage('leave_field_room')
+  handleLeaveFieldRoom(@MessageBody() data: { fieldId: number }, @ConnectedSocket() client: Socket) {
+    const room = `field_${data?.fieldId}`;
+    if (data?.fieldId) {
+      client.leave(room);
+    }
+    return { event: 'left_field_room', room };
+  }
+
   /**
-   * Phase 4: Cho phép client đăng ký/cập nhật room user:{userId} và sport:{sportSlug} sau khi đăng nhập hoặc đổi sở thích
+   * Phase 4: Cho phép client đăng ký/cập nhật room user:{userId}, admin và sport:{sportSlug} sau khi đăng nhập hoặc đổi sở thích
    */
   @SubscribeMessage('notifications:subscribe')
   handleNotificationsSubscribe(
@@ -587,12 +765,18 @@ export class CourtStatusGateway implements OnGatewayConnection, OnGatewayDisconn
       if (claims?.userId) {
         client.data.userId = claims.userId;
         client.data.role = claims.role;
+        client.data.isAdmin = claims.isAdmin;
+        client.data.isStaff = claims.isStaff;
       }
     }
     if (client.data?.userId) {
       const userRoom = `user:${client.data.userId}`;
       client.join(userRoom);
       joinedRooms.push(userRoom);
+    }
+    if (client.data?.isStaff || client.data?.isAdmin) {
+      client.join('admin');
+      joinedRooms.push('admin');
     }
     const sportRooms = this.joinSportRooms(
       client,

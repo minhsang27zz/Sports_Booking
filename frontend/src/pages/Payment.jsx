@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { API_BASE_URL } from '../utils/apiConfig';
 import { formatDateOnly, formatTimeRange } from '../utils/dateTime';
+import { subscribeBookingUpdates } from '../utils/pricingSocket';
 
 const POLL_INTERVAL = 3000; // ms
 const EXPIRE_SEC = 300; // 5 phút mặc định
@@ -345,11 +346,21 @@ const Payment = () => {
     };
   }, [bookingId, syncPaymentStatus, refreshVietQR]);
 
-  // 2. Poll trạng thái booking mỗi 3s
+  // 2. Poll trạng thái booking mỗi 3s + lắng nghe Socket.IO payment:confirmed / booking:cancelled / booking:updated
   useEffect(() => {
     if (!bookingId || status !== 'waiting') return;
     pollRef.current = setInterval(syncPaymentStatus, POLL_INTERVAL);
-    return () => clearInterval(pollRef.current);
+    const unsubBooking = subscribeBookingUpdates(
+      (payload) => {
+        if (payload?.bookingId && Number(payload.bookingId) !== Number(bookingId)) return;
+        syncPaymentStatus();
+      },
+      { events: ['payment:confirmed', 'booking:cancelled', 'booking:updated'] },
+    );
+    return () => {
+      clearInterval(pollRef.current);
+      unsubBooking();
+    };
   }, [bookingId, status, syncPaymentStatus]);
 
   // 3. Countdown cho luồng đặt sân thông thường. Checkout chatbot theo trạng thái từ Booking Service.

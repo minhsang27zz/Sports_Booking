@@ -826,6 +826,40 @@ export class BookingsService {
         });
       }
 
+      this.courtStatusGateway.broadcastBookingCreated({
+        bookingId,
+        bookingCode,
+        userId,
+        fieldId,
+        fieldName,
+        branchName,
+        customerName: customerName || null,
+        customerPhone: customerPhone || null,
+        date,
+        startTime: earliestStart.slice(0, 5),
+        endTime: latestEnd.slice(0, 5),
+        timeSlots: timeSlotsStr,
+        totalPrice: finalPrice,
+        bookingStatus: isZeroAmountCreditPaid ? 'Đã duyệt' : 'Chờ thanh toán',
+        status: isZeroAmountCreditPaid ? 'confirmed' : 'pending',
+        paymentStatus: isZeroAmountCreditPaid ? 'paid' : 'pending_payment',
+      });
+
+      if (isZeroAmountCreditPaid) {
+        this.courtStatusGateway.broadcastPaymentConfirmed({
+          bookingId,
+          bookingCode,
+          userId,
+          fieldId,
+          fieldName,
+          date,
+          startTime: earliestStart.slice(0, 5),
+          endTime: latestEnd.slice(0, 5),
+          paidAmount: finalPrice,
+          paymentMethod: 'COURT_CREDIT',
+        });
+      }
+
       return {
         success: true,
         message: isZeroAmountCreditPaid
@@ -1334,28 +1368,286 @@ export class BookingsService {
   }
 
   /**
-   * Lịch sử đặt sân của người dùng (phục vụ Profile.jsx)
+   * Lịch sử đặt sân của chính tài khoản đang đăng nhập (bảo vệ qua JWT user_id)
    */
-  async getUserBookings(username?: string, _name?: string) {
-    const list = await executeQuery(`
-      SELECT b.id, b.booking_code, b.booking_date, b.start_time, b.end_time, b.total_price,
-             b.booking_status, b.status, b.payment_status, b.payment_method, b.paid_at,
-             ISNULL(b.field_name, N'Sân #' + CAST(b.field_id AS NVARCHAR)) as fieldName,
-             b.field_name, b.branch_name, b.created_at
-      FROM bookings b
-      ORDER BY b.created_at DESC
-    `);
+  async getMyBookings(
+    userId: number,
+    options?: { status?: string; page?: string | number; limit?: string | number },
+  ) {
+    if (!Number.isSafeInteger(userId) || userId <= 0) {
+      return { success: true, data: [], count: 0, total: 0 };
+    }
 
-    const formatted = list.map((b) => ({
-      ...b,
-      fieldName: b.fieldName || b.field_name || `Sân #${b.field_id}`,
-      status: b.booking_status || (b.status === 'confirmed' ? 'Đã duyệt' : 'Chờ thanh toán'),
-    }));
+    const rows = await executeQuery(
+      `
+      SELECT b.id, b.user_id, b.field_id, b.booking_code, b.booking_date, b.start_time, b.end_time,
+             b.time_slots, b.total_hours, b.original_price, b.discount_amount, b.voucher_discount_amount,
+             b.total_price, b.booking_status, b.status, b.payment_status, b.payment_method, b.paid_at,
+             b.applied_voucher_code, b.promo_code, b.applied_campaign_code, b.bonus_perks_json,
+             b.floor_clamped, b.is_price_locked, b.notes,
+             ISNULL(b.field_name, N'Sân #' + CAST(b.field_id AS NVARCHAR)) as fieldName,
+             b.field_name, b.branch_name, b.created_at, b.updated_at,
+             c.status as checkin_status, c.is_used as checkin_is_used, c.checkin_time
+      FROM bookings b
+      OUTER APPLY (
+        SELECT TOP 1 status, is_used, checkin_time, perks_delivered, perks_delivered_at
+        FROM check_ins
+        WHERE booking_id = b.id
+        ORDER BY id DESC
+      ) c
+      WHERE b.user_id = @userId
+      ORDER BY b.created_at DESC, b.id DESC
+      `,
+      { userId: { type: sql.Int, value: userId } },
+    );
+
+    const fields = await this.catalogClient.getAllFields();
+    const fieldMap = new Map<number, FieldInfo>();
+    for (const f of fields) {
+      fieldMap.set(Number(f.id), f);
+    }
+
+    const bookingIds = rows.map((r: any) => Number(r.id)).filter((id) => Number.isSafeInteger(id) && id > 0);
+    const itemsByBooking = new Map<number, string[]>();
+    if (bookingIds.length > 0) {
+      const idCsv = bookingIds.join(',');
+      const itemRows = await executeQuery(
+        `
+        SELECT booking_id, start_time, end_time
+        FROM booking_items
+        WHERE booking_id IN (${idCsv})
+        ORDER BY booking_id DESC, start_time ASC
+        `,
+      );
+      for (const item of itemRows) {
+        const bid = Number(item.booking_id);
+        const label = `${formatDbTime(item.start_time)} - ${formatDbTime(item.end_time)}`;
+        const arr = itemsByBooking.get(bid) || [];
+        arr.push(label);
+        itemsByBooking.set(bid, arr);
+      }
+    }
+
+    const formatted = rows.map((b: any) => {
+      const catalogField = fieldMap.get(Number(b.field_id));
+      const bonusPerks = safeParseJson<string[]>(b.bonus_perks_json, []);
+      const startTime = formatDbTime(b.start_time);
+      const endTime = formatDbTime(b.end_time);
+      const bookingDate = formatDbDate(b.booking_date);
+      const slotsList = itemsByBooking.get(Number(b.id)) || [];
+      const fallbackSlots = b.time_slots
+        ? String(b.time_slots)
+            .split(',')
+            .map((s: string) => s.trim())
+            .filter(Boolean)
+        : [`${startTime} - ${endTime}`];
+      const normalizedSlots = slotsList.length > 0 ? slotsList : fallbackSlots;
+      const isCheckedIn =
+        Boolean(b.checkin_is_used === 1 || b.checkin_is_used === true || b.checkin_status === 'checked_in');
+      const totalPrice = Number(b.total_price ?? 0);
+      const originalPrice =
+        b.original_price !== null && b.original_price !== undefined
+          ? Number(b.original_price)
+          : totalPrice + Number(b.discount_amount ?? 0);
+      const discountAmount = Number(b.discount_amount ?? b.voucher_discount_amount ?? 0);
+
+      return {
+        ...b,
+        id: Number(b.id),
+        user_id: Number(b.user_id),
+        field_id: Number(b.field_id),
+        branch_id: catalogField?.branch_id !== undefined ? Number(catalogField.branch_id) : null,
+        fieldName: b.fieldName || b.field_name || catalogField?.name || `Sân #${b.field_id}`,
+        field_name: b.field_name || catalogField?.name || `Sân #${b.field_id}`,
+        field_type: catalogField?.type || null,
+        field_image_url: catalogField?.image_url || null,
+        branch_name: b.branch_name || catalogField?.branch_name || null,
+        branch_address: catalogField?.address || null,
+        branch_lat: catalogField?.branch_lat ?? null,
+        branch_lng: catalogField?.branch_lng ?? null,
+        booking_date: bookingDate,
+        start_time: startTime,
+        end_time: endTime,
+        time_slots: b.time_slots || normalizedSlots.join(', '),
+        slots: normalizedSlots,
+        total_hours: Number(b.total_hours || normalizedSlots.length || 1),
+        original_price: originalPrice,
+        discount_amount: discountAmount,
+        total_price: totalPrice,
+        booking_status: b.booking_status || (b.status === 'confirmed' ? 'Đã duyệt' : 'Chờ thanh toán'),
+        status: b.booking_status || (b.status === 'confirmed' ? 'Đã duyệt' : 'Chờ thanh toán'),
+        raw_status: b.status,
+        payment_status: b.payment_status || 'pending_payment',
+        applied_voucher_code: b.applied_voucher_code || b.promo_code || null,
+        bonusPerks,
+        checkin_status: isCheckedIn ? 'checked_in' : b.checkin_status || null,
+        is_checked_in: isCheckedIn,
+      };
+    });
+
+    const filterStatus = String(options?.status || '').trim().toLowerCase();
+    const todayStr = getLocalTodayDateStr();
+    const filtered =
+      !filterStatus || filterStatus === 'all'
+        ? formatted
+        : formatted.filter((b: any) => {
+            const pStatus = String(b.payment_status || '').toLowerCase();
+            const bStatus = String(b.booking_status || '').toLowerCase();
+            const isCancelled =
+              pStatus === 'cancelled' ||
+              pStatus === 'failed' ||
+              pStatus === 'expired' ||
+              bStatus.includes('huỷ') ||
+              bStatus.includes('hủy');
+            if (filterStatus === 'cancelled') return isCancelled;
+            if (isCancelled) return false;
+            if (filterStatus === 'pending_payment' || filterStatus === 'pending') {
+              return pStatus === 'pending_payment';
+            }
+            if (filterStatus === 'completed') {
+              return Boolean(b.is_checked_in) || (pStatus === 'paid' && String(b.booking_date || '') < todayStr);
+            }
+            if (filterStatus === 'upcoming') {
+              return (
+                pStatus === 'paid' &&
+                !b.is_checked_in &&
+                String(b.booking_date || '') >= todayStr
+              );
+            }
+            return true;
+          });
+
+    const rawPage = options?.page !== undefined ? Number(options.page) : NaN;
+    const rawLimit = options?.limit !== undefined ? Number(options.limit) : NaN;
+    const usePaging = Number.isSafeInteger(rawPage) && rawPage > 0 && Number.isSafeInteger(rawLimit) && rawLimit > 0;
+    const paged = usePaging
+      ? filtered.slice((rawPage - 1) * rawLimit, rawPage * rawLimit)
+      : filtered;
 
     return {
       success: true,
-      data: formatted,
+      count: paged.length,
+      total: filtered.length,
+      data: paged,
+      pagination: usePaging
+        ? {
+            page: rawPage,
+            limit: rawLimit,
+            total: filtered.length,
+            totalPages: Math.max(1, Math.ceil(filtered.length / rawLimit)),
+          }
+        : undefined,
     };
+  }
+
+  /**
+   * Xem chi tiết một đơn đặt sân (chỉ chủ sở hữu hoặc Staff/Admin)
+   */
+  async getBookingDetailForUser(bookingId: number, caller: { userId: number; isStaff: boolean }) {
+    if (!Number.isSafeInteger(bookingId) || bookingId <= 0) {
+      throw new BadRequestException('Mã đơn đặt sân không hợp lệ');
+    }
+
+    const rows = await executeQuery(
+      `
+      SELECT b.id, b.user_id, b.field_id, b.booking_code, b.booking_date, b.start_time, b.end_time,
+             b.time_slots, b.total_hours, b.original_price, b.discount_amount, b.voucher_discount_amount,
+             b.total_price, b.booking_status, b.status, b.payment_status, b.payment_method, b.paid_at,
+             b.applied_voucher_code, b.promo_code, b.applied_campaign_code, b.bonus_perks_json,
+             b.floor_clamped, b.is_price_locked, b.slot_breakdown, b.notes,
+             b.customer_name, b.customer_phone,
+             ISNULL(b.field_name, N'Sân #' + CAST(b.field_id AS NVARCHAR)) as fieldName,
+             b.field_name, b.branch_name, b.created_at, b.updated_at,
+             c.status as checkin_status, c.is_used as checkin_is_used, c.checkin_time,
+             c.perks_delivered, c.perks_delivered_at
+      FROM bookings b
+      OUTER APPLY (
+        SELECT TOP 1 status, is_used, checkin_time, perks_delivered, perks_delivered_at
+        FROM check_ins
+        WHERE booking_id = b.id
+        ORDER BY id DESC
+      ) c
+      WHERE b.id = @id
+      `,
+      { id: { type: sql.Int, value: bookingId } },
+    );
+
+    if (!rows.length) {
+      throw new NotFoundException('Không tìm thấy đơn đặt sân');
+    }
+
+    const b = rows[0];
+    if (!caller.isStaff && Number(b.user_id) !== caller.userId) {
+      throw new ForbiddenException('Bạn không có quyền xem đơn đặt sân này.');
+    }
+
+    const items = await executeQuery(
+      `
+      SELECT id, start_time, end_time, slot_label, price
+      FROM booking_items
+      WHERE booking_id = @id
+      ORDER BY start_time ASC
+      `,
+      { id: { type: sql.Int, value: bookingId } },
+    );
+
+    const fields = await this.catalogClient.getAllFields();
+    const catalogField = fields.find((f) => Number(f.id) === Number(b.field_id));
+    const bonusPerks = safeParseJson<string[]>(b.bonus_perks_json, []);
+    const slotBreakdown = safeParseJson<any[]>(b.slot_breakdown, []);
+    const startTime = formatDbTime(b.start_time);
+    const endTime = formatDbTime(b.end_time);
+    const isCheckedIn =
+      Boolean(b.checkin_is_used === 1 || b.checkin_is_used === true || b.checkin_status === 'checked_in');
+
+    return {
+      success: true,
+      data: {
+        ...b,
+        id: Number(b.id),
+        user_id: Number(b.user_id),
+        field_id: Number(b.field_id),
+        branch_id: catalogField?.branch_id !== undefined ? Number(catalogField.branch_id) : null,
+        fieldName: b.fieldName || b.field_name || catalogField?.name || `Sân #${b.field_id}`,
+        field_name: b.field_name || catalogField?.name || `Sân #${b.field_id}`,
+        field_type: catalogField?.type || null,
+        field_image_url: catalogField?.image_url || null,
+        branch_name: b.branch_name || catalogField?.branch_name || null,
+        branch_address: catalogField?.address || null,
+        branch_lat: catalogField?.branch_lat ?? null,
+        branch_lng: catalogField?.branch_lng ?? null,
+        booking_date: formatDbDate(b.booking_date),
+        start_time: startTime,
+        end_time: endTime,
+        time_slots: b.time_slots || items.map((it: any) => `${formatDbTime(it.start_time)} - ${formatDbTime(it.end_time)}`).join(', ') || `${startTime} - ${endTime}`,
+        total_hours: Number(b.total_hours || items.length || 1),
+        original_price: b.original_price !== null && b.original_price !== undefined ? Number(b.original_price) : Number(b.total_price ?? 0),
+        discount_amount: Number(b.discount_amount ?? b.voucher_discount_amount ?? 0),
+        total_price: Number(b.total_price ?? 0),
+        applied_voucher_code: b.applied_voucher_code || b.promo_code || null,
+        bonusPerks,
+        slotBreakdown,
+        is_checked_in: isCheckedIn,
+        checkin_status: isCheckedIn ? 'checked_in' : b.checkin_status || null,
+        items: items.map((it: any) => ({
+          id: it.id,
+          startTime: formatDbTime(it.start_time),
+          endTime: formatDbTime(it.end_time),
+          label: it.slot_label || `${formatDbTime(it.start_time)} - ${formatDbTime(it.end_time)}`,
+          price: Number(it.price),
+        })),
+      },
+    };
+  }
+
+  /**
+   * Wrapper tương thích ngược (Profile.jsx) - luôn lọc theo userId đã xác thực JWT
+   */
+  async getUserBookings(_username?: string, _name?: string, userId?: number) {
+    if (!userId) {
+      throw new BadRequestException('Thiếu danh tính tài khoản đã xác thực');
+    }
+    return this.getMyBookings(userId);
   }
 
   /**
@@ -1718,6 +2010,35 @@ export class BookingsService {
       }
     }
 
+    this.courtStatusGateway.broadcastBookingUpdated({
+      bookingId: b.id,
+      bookingCode: b.booking_code,
+      userId,
+      fieldId,
+      date: bookingDate,
+      startTime: formatDbTime(b.start_time),
+      endTime: formatDbTime(b.end_time),
+      totalPrice: finalPrice,
+      bookingStatus: isZeroPaid ? 'Đã duyệt' : 'Chờ thanh toán',
+      status: isZeroPaid ? 'confirmed' : 'pending',
+      paymentStatus: isZeroPaid ? 'paid' : 'pending_payment',
+      action: 'apply_promotion',
+    });
+
+    if (isZeroPaid) {
+      this.courtStatusGateway.broadcastPaymentConfirmed({
+        bookingId: b.id,
+        bookingCode: b.booking_code,
+        userId,
+        fieldId,
+        date: bookingDate,
+        startTime: formatDbTime(b.start_time),
+        endTime: formatDbTime(b.end_time),
+        paidAmount: finalPrice,
+        paymentMethod: 'COURT_CREDIT',
+      });
+    }
+
     return {
       success: true,
       paid: isZeroPaid,
@@ -1808,6 +2129,17 @@ export class BookingsService {
       },
     );
 
+    this.courtStatusGateway.broadcastBookingUpdated({
+      bookingId: b.id,
+      bookingCode: b.booking_code,
+      userId,
+      totalPrice: baseSubtotal,
+      bookingStatus: 'Chờ thanh toán',
+      status: 'pending',
+      paymentStatus: b.payment_status || 'pending_payment',
+      action: 'remove_promotion',
+    });
+
     return {
       success: true,
       bookingId: b.id,
@@ -1831,18 +2163,64 @@ export class BookingsService {
         payment_status = 'paid',
         paid_at = ISNULL(paid_at, GETDATE()),
         updated_at = GETDATE()
-      OUTPUT INSERTED.id, INSERTED.user_id, INSERTED.total_price, INSERTED.booking_code, DELETED.payment_status AS prev_payment_status
+      OUTPUT INSERTED.id, INSERTED.user_id, INSERTED.field_id, INSERTED.booking_date,
+             INSERTED.start_time, INSERTED.end_time, INSERTED.field_name, INSERTED.branch_name,
+             INSERTED.total_price, INSERTED.booking_code, DELETED.payment_status AS prev_payment_status
       WHERE id = @id
       `,
       { id: { type: sql.Int, value: id } },
     );
 
-    if (updated.length > 0 && String(updated[0].prev_payment_status || '').toLowerCase() !== 'paid') {
-      await this.paymentEventConsumer.triggerBookingPaidPostActions({
-        bookingId: Number(updated[0].id),
-        userId: Number(updated[0].user_id || 0),
-        paidAmount: Number(updated[0].total_price || 0),
-        bookingCode: updated[0].booking_code || null,
+    if (updated.length > 0) {
+      const row = updated[0];
+      const uid = Number(row.user_id || 0) || null;
+      const dateStr = formatDbDate(row.booking_date);
+      const startStr = formatDbTime(row.start_time);
+      const endStr = formatDbTime(row.end_time);
+
+      try {
+        await this.checkInsService.generateCheckInToken(Number(row.id));
+      } catch (qrErr: any) {
+        this.logger.warn(`[ApproveBooking] Sinh QR cho đơn #${row.id} cảnh báo: ${qrErr.message}`);
+      }
+
+      if (String(row.prev_payment_status || '').toLowerCase() !== 'paid') {
+        await this.paymentEventConsumer.triggerBookingPaidPostActions({
+          bookingId: Number(row.id),
+          userId: Number(row.user_id || 0),
+          paidAmount: Number(row.total_price || 0),
+          bookingCode: row.booking_code || null,
+        });
+
+        this.courtStatusGateway.broadcastPaymentConfirmed({
+          bookingId: Number(row.id),
+          bookingCode: row.booking_code,
+          userId: uid,
+          fieldId: Number(row.field_id),
+          fieldName: row.field_name || null,
+          date: dateStr,
+          startTime: startStr,
+          endTime: endStr,
+          paidAmount: Number(row.total_price || 0),
+          paymentMethod: 'ADMIN_APPROVED',
+        });
+      }
+
+      this.courtStatusGateway.broadcastBookingUpdated({
+        bookingId: Number(row.id),
+        bookingCode: row.booking_code,
+        userId: uid,
+        fieldId: Number(row.field_id),
+        fieldName: row.field_name || null,
+        branchName: row.branch_name || null,
+        date: dateStr,
+        startTime: startStr,
+        endTime: endStr,
+        totalPrice: Number(row.total_price || 0),
+        bookingStatus: 'Đã duyệt',
+        status: 'confirmed',
+        paymentStatus: 'paid',
+        action: 'approved',
       });
     }
 
@@ -1862,8 +2240,8 @@ export class BookingsService {
         status = 'cancelled',
         payment_status = 'cancelled',
         updated_at = GETDATE()
-      OUTPUT DELETED.field_id, DELETED.promotion_id, DELETED.payment_status, DELETED.promo_metrics_counted,
-             DELETED.booking_date, DELETED.start_time, DELETED.end_time
+      OUTPUT DELETED.user_id, DELETED.booking_code, DELETED.field_id, DELETED.promotion_id, DELETED.payment_status, DELETED.promo_metrics_counted,
+             DELETED.booking_date, DELETED.start_time, DELETED.end_time, DELETED.hold_token, DELETED.lock_token
       WHERE id = @id
         AND (@customerId IS NULL OR (user_id = @customerId AND payment_status = 'pending_payment'))
       `,
@@ -1887,6 +2265,25 @@ export class BookingsService {
       const startStr = formatDbTime(b.start_time);
       const endStr = formatDbTime(b.end_time);
 
+      // Giải phóng hold đính kèm nếu còn đang holding
+      if (b.hold_token || b.lock_token) {
+        await executeQuery(
+          `
+          UPDATE booking_holds SET status = 'released'
+          WHERE status = 'holding'
+            AND (
+              (@holdToken IS NOT NULL AND (hold_token = @holdToken OR hold_token LIKE @holdTokenPrefix))
+              OR (@lockToken IS NOT NULL AND lock_token = @lockToken)
+            )
+          `,
+          {
+            holdToken: { type: sql.NVarChar, value: b.hold_token || null },
+            holdTokenPrefix: { type: sql.NVarChar, value: b.hold_token ? `${b.hold_token}#%` : null },
+            lockToken: { type: sql.NVarChar, value: b.lock_token || null },
+          },
+        );
+      }
+
       const items = await executeQuery(`SELECT start_time, end_time FROM booking_items WHERE booking_id = @id`, {
         id: { type: sql.Int, value: id },
       });
@@ -1908,6 +2305,16 @@ export class BookingsService {
           endTime: endStr,
         });
       }
+
+      this.courtStatusGateway.broadcastBookingCancelled({
+        bookingId: id,
+        bookingCode: b.booking_code,
+        userId: Number(b.user_id || 0) || null,
+        fieldId: Number(b.field_id),
+        date: dateStr,
+        startTime: startStr,
+        endTime: endStr,
+      });
     }
 
     await this.rabbitMQService.publish('booking.cancelled', { bookingId: id });
@@ -1918,9 +2325,55 @@ export class BookingsService {
    * Xóa vĩnh viễn đơn đặt sân (Admin)
    */
   async deleteBooking(id: number) {
+    const existingRows = await executeQuery(
+      `SELECT id, user_id, booking_code, field_id, booking_date, start_time, end_time, hold_token, lock_token
+       FROM bookings WHERE id = @id`,
+      { id: { type: sql.Int, value: id } },
+    );
+    const items = await executeQuery(`SELECT start_time, end_time FROM booking_items WHERE booking_id = @id`, {
+      id: { type: sql.Int, value: id },
+    });
+
     await executeQuery('DELETE FROM bookings WHERE id = @id', {
       id: { type: sql.Int, value: id },
     });
+
+    if (existingRows.length > 0) {
+      const b = existingRows[0];
+      const dateStr = formatDbDate(b.booking_date);
+      const startStr = formatDbTime(b.start_time);
+      const endStr = formatDbTime(b.end_time);
+
+      if (items.length > 0) {
+        for (const it of items) {
+          this.courtStatusGateway.broadcastSlotReleased({
+            fieldId: Number(b.field_id),
+            date: dateStr,
+            startTime: formatDbTime(it.start_time),
+            endTime: formatDbTime(it.end_time),
+          });
+        }
+      } else {
+        this.courtStatusGateway.broadcastSlotReleased({
+          fieldId: Number(b.field_id),
+          date: dateStr,
+          startTime: startStr,
+          endTime: endStr,
+        });
+      }
+
+      this.courtStatusGateway.broadcastBookingCancelled({
+        bookingId: id,
+        bookingCode: b.booking_code,
+        userId: Number(b.user_id || 0) || null,
+        fieldId: Number(b.field_id),
+        date: dateStr,
+        startTime: startStr,
+        endTime: endStr,
+        deleted: true,
+      });
+    }
+
     return { success: true, message: 'Đã xóa đơn đặt sân thành công!' };
   }
 
@@ -1957,8 +2410,33 @@ export class BookingsService {
     return this.concurrencyLockService.quoteRange(fieldId, date, startTime, endTime, voucherCode);
   }
 
-  createHoldForAI(userId: number, body: any, proof?: string) {
-    return this.concurrencyLockService.acquireChatHold(userId, body, proof);
+  async createHoldForAI(userId: number, body: any, proof?: string) {
+    const res = await this.concurrencyLockService.acquireChatHold(userId, body, proof);
+    if (res && body?.fieldId && body?.date) {
+      const dateStr = String(body.date).slice(0, 10);
+      const fieldId = Number(body.fieldId);
+      const expiresAt = res.expiresAt || new Date(Date.now() + 10 * 60 * 1000).toISOString();
+      if (Array.isArray(res.slotBreakdown) && res.slotBreakdown.length > 0) {
+        for (const s of res.slotBreakdown) {
+          this.courtStatusGateway.broadcastSlotHold({
+            fieldId,
+            date: dateStr,
+            startTime: s.startTime,
+            endTime: s.endTime,
+            expiresAt,
+          });
+        }
+      } else if (body.startTime && body.endTime) {
+        this.courtStatusGateway.broadcastSlotHold({
+          fieldId,
+          date: dateStr,
+          startTime: String(body.startTime).slice(0, 5),
+          endTime: String(body.endTime).slice(0, 5),
+          expiresAt,
+        });
+      }
+    }
+    return res;
   }
 
   async checkoutChatHold(userId: number, holdToken: string) {

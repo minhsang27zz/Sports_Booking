@@ -435,6 +435,34 @@ export class PaymentEventConsumer implements OnModuleInit, OnModuleDestroy {
       startTime: startStr,
       endTime: endStr,
     });
+    this.courtStatusGateway.broadcastPaymentConfirmed({
+      bookingId: booking.id,
+      bookingCode: booking.booking_code,
+      userId: Number(booking.user_id || 0) || null,
+      fieldId: booking.field_id,
+      fieldName: booking.field_name || null,
+      date: dateStr,
+      startTime: startStr,
+      endTime: endStr,
+      paidAmount,
+      paymentMethod: paymentMethod || 'QR_BANKING',
+    });
+    this.courtStatusGateway.broadcastBookingUpdated({
+      bookingId: booking.id,
+      bookingCode: booking.booking_code,
+      userId: Number(booking.user_id || 0) || null,
+      fieldId: booking.field_id,
+      fieldName: booking.field_name || null,
+      branchName: booking.branch_name || null,
+      date: dateStr,
+      startTime: startStr,
+      endTime: endStr,
+      totalPrice: paidAmount,
+      bookingStatus: 'Đã duyệt',
+      status: 'confirmed',
+      paymentStatus: 'paid',
+      action: 'payment_confirmed',
+    });
 
     // 7. Phase 4: Tích điểm Loyalty + Kích hoạt thưởng đôi Referral cho đơn thanh toán đầu tiên (> 0đ)
     await this.triggerBookingPaidPostActions({
@@ -531,6 +559,15 @@ export class PaymentEventConsumer implements OnModuleInit, OnModuleDestroy {
     }
 
     this.courtStatusGateway.broadcastSlotReleased({
+      fieldId: booking.field_id,
+      date: dateStr,
+      startTime: startStr,
+      endTime: endStr,
+    });
+    this.courtStatusGateway.broadcastBookingCancelled({
+      bookingId: booking.id,
+      bookingCode: booking.booking_code,
+      userId: Number(booking.user_id || 0) || null,
       fieldId: booking.field_id,
       date: dateStr,
       startTime: startStr,

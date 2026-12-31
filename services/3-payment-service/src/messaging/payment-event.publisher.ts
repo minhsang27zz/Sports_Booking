@@ -62,14 +62,21 @@ export class PaymentEventPublisher {
       attempt++;
       try {
         // Phát sự kiện với các routing keys tương thích với 2-booking-service
-        await this.rabbitMQService.publish('payment.confirmed', payload);
-        await this.rabbitMQService.publish('PaymentConfirmed', payload);
-        published = true;
-        this.logger.log(`[PaymentEventPublisher] ✅ Đã phát thành công sự kiện PaymentConfirmed (Lần thử ${attempt})`);
+        const okPrimary = await this.rabbitMQService.publish('payment.confirmed', payload);
+        const okAlias = await this.rabbitMQService.publish('PaymentConfirmed', payload);
+        if (okPrimary || okAlias) {
+          published = true;
+          this.logger.log(`[PaymentEventPublisher] ✅ Đã phát thành công sự kiện PaymentConfirmed (Lần thử ${attempt})`);
+        } else {
+          this.logger.warn(`[PaymentEventPublisher] Lần thử ${attempt}/${this.maxRetries}: RabbitMQ chưa kết nối`);
+          if (attempt < this.maxRetries) {
+            await new Promise((resolve) => setTimeout(resolve, attempt * 300));
+          }
+        }
       } catch (err: any) {
         this.logger.warn(`[PaymentEventPublisher] Lần thử ${attempt}/${this.maxRetries} thất bại khi phát qua RabbitMQ: ${err.message}`);
         if (attempt < this.maxRetries) {
-          const delay = attempt * 1000;
+          const delay = attempt * 300;
           await new Promise((resolve) => setTimeout(resolve, delay));
         }
       }
@@ -101,14 +108,18 @@ export class PaymentEventPublisher {
     while (attempt < this.maxRetries && !published) {
       attempt++;
       try {
-        await this.rabbitMQService.publish('payment.failed', payload);
-        await this.rabbitMQService.publish('PaymentFailed', payload);
-        published = true;
-        this.logger.log(`[PaymentEventPublisher] ✅ Đã phát thành công sự kiện PaymentFailed (Lần thử ${attempt})`);
+        const okPrimary = await this.rabbitMQService.publish('payment.failed', payload);
+        const okAlias = await this.rabbitMQService.publish('PaymentFailed', payload);
+        if (okPrimary || okAlias) {
+          published = true;
+          this.logger.log(`[PaymentEventPublisher] ✅ Đã phát thành công sự kiện PaymentFailed (Lần thử ${attempt})`);
+        } else if (attempt < this.maxRetries) {
+          await new Promise((resolve) => setTimeout(resolve, attempt * 300));
+        }
       } catch (err: any) {
         this.logger.warn(`[PaymentEventPublisher] Lần thử ${attempt}/${this.maxRetries} thất bại: ${err.message}`);
         if (attempt < this.maxRetries) {
-          await new Promise((resolve) => setTimeout(resolve, attempt * 1000));
+          await new Promise((resolve) => setTimeout(resolve, attempt * 300));
         }
       }
     }
@@ -185,10 +196,20 @@ export class PaymentEventPublisher {
   private async fallbackRestSync(type: 'confirmed' | 'failed', payload: any) {
     try {
       this.logger.log(`[Fallback REST] Đang gọi trực tiếp sang ${this.bookingServiceUrl}/api/internal/bookings/sync-payment`);
-      await axios.post(`${this.bookingServiceUrl}/api/internal/bookings/sync-payment`, {
-        type,
-        ...payload,
-      }, { timeout: 5000 });
+      await axios.post(
+        `${this.bookingServiceUrl}/api/internal/bookings/sync-payment`,
+        {
+          type,
+          ...payload,
+        },
+        {
+          timeout: 5000,
+          headers: {
+            'Content-Type': 'application/json',
+            'x-internal-secret': this.internalServiceSecret,
+          },
+        },
+      );
       this.logger.log(`[Fallback REST] ✅ Đã đồng bộ sự kiện qua REST`);
     } catch (err: any) {
       this.logger.error(`[Fallback REST] Lỗi khi gọi REST sang Booking Service: ${err.message}`);

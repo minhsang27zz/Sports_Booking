@@ -1,10 +1,11 @@
 import { requireChatCustomer } from './chat-booking-auth';
-import { Controller, Get, Post, Delete, Body, Param, Query, Headers, HttpCode } from '@nestjs/common';
+import { Controller, Get, Post, Put, Delete, Body, Param, Query, Headers, HttpCode, BadRequestException } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiResponse } from '@nestjs/swagger';
 import { BookingsService } from './bookings.service';
 import { BookingHoldsService } from '../booking-holds/booking-holds.service';
 import { PaymentEventConsumer } from '../messaging/payment-event.consumer';
-import { assertValidInternalSecret, resolveAuthenticatedUserOptional } from '../common/internal-auth';
+import { CourtStatusGateway } from '../gateways/court-status.gateway';
+import { assertAuthenticatedUser, assertValidInternalSecret, resolveAuthenticatedUserOptional } from '../common/internal-auth';
 
 @ApiTags('Bookings')
 @Controller('api')
@@ -13,6 +14,7 @@ export class BookingsController {
     private readonly bookingsService: BookingsService,
     private readonly bookingHoldsService: BookingHoldsService,
     private readonly paymentEventConsumer: PaymentEventConsumer,
+    private readonly courtStatusGateway: CourtStatusGateway,
   ) {}
 
   private assertValidInternalSecret(provided?: string): void {
@@ -78,11 +80,20 @@ export class BookingsController {
   @ApiOperation({ summary: 'Giữ sân tạm thời trong 5-10 phút & khóa giá động (/api/booking/holds)' })
   @ApiResponse({ status: 200, description: 'Giữ sân & khóa giá thành công, trả về holdToken, lockToken, lockedPrice và expiresAt' })
   @ApiResponse({ status: 409, description: 'Khung giờ này đang có người khác giữ hoặc đã đặt' })
-  async holdSlotBooking(@Body() body: any, @Headers('x-user-id') headerUserId?: string) {
-    const payload =
-      body && !body.userId && !body.user_id && headerUserId && Number.isFinite(Number(headerUserId))
-        ? { ...body, userId: Number(headerUserId) }
-        : body;
+  async holdSlotBooking(
+    @Body() body: any,
+    @Headers('authorization') authorization?: string,
+    @Headers('x-user-id') headerUserId?: string,
+    @Headers('x-user-role') headerUserRole?: string,
+  ) {
+    const authUser = resolveAuthenticatedUserOptional(authorization, headerUserId, headerUserRole);
+    let payload = body;
+    if (authUser?.userId) {
+      payload =
+        authUser.isStaff && (body?.userId || body?.user_id)
+          ? body
+          : { ...(body || {}), userId: authUser.userId };
+    }
     return this.bookingHoldsService.holdSlot(payload);
   }
 
@@ -104,13 +115,17 @@ export class BookingsController {
   async confirmBooking(
     @Body() body: any,
     @Headers('x-user-id') headerUserId?: string,
+    @Headers('x-user-role') headerUserRole?: string,
     @Headers('authorization') authorization?: string,
   ) {
-    const authUser = resolveAuthenticatedUserOptional(authorization, headerUserId);
-    const payload =
-      body && !body.userId && !body.user_id && authUser?.userId
-        ? { ...body, userId: authUser.userId }
-        : body;
+    const authUser = resolveAuthenticatedUserOptional(authorization, headerUserId, headerUserRole);
+    let payload = body;
+    if (authUser?.userId) {
+      payload =
+        authUser.isStaff && (body?.userId || body?.user_id)
+          ? body
+          : { ...(body || {}), userId: authUser.userId };
+    }
     return this.bookingsService.confirmBooking(payload);
   }
 
@@ -127,11 +142,51 @@ export class BookingsController {
     return this.bookingsService.getBookedSlots(parseInt(fieldId, 10), date);
   }
 
-  @Get('auth/bookings')
-  @ApiOperation({ summary: 'Lấy lịch sử đặt sân của người dùng (Profile.jsx)' })
+  @Get('bookings/me')
+  @ApiOperation({ summary: 'Lấy lịch sử đặt sân của chính tài khoản đang đăng nhập (JWT verified, lọc theo user_id)' })
   @ApiResponse({ status: 200, description: 'Trả về { success: true, data: [...] }' })
-  async getUserBookings(@Query('username') username?: string, @Query('name') name?: string) {
-    return this.bookingsService.getUserBookings(username, name);
+  async getMyBookings(
+    @Query('status') status?: string,
+    @Query('page') page?: string,
+    @Query('limit') limit?: string,
+    @Headers('authorization') authorization?: string,
+    @Headers('x-user-id') headerUserId?: string,
+    @Headers('x-user-role') headerUserRole?: string,
+  ) {
+    const caller = assertAuthenticatedUser(authorization, headerUserId, headerUserRole);
+    return this.bookingsService.getMyBookings(caller.userId, { status, page, limit });
+  }
+
+  @Get('auth/bookings')
+  @ApiOperation({ summary: 'Lấy lịch sử đặt sân của người dùng đang đăng nhập (tương thích Profile.jsx)' })
+  @ApiResponse({ status: 200, description: 'Trả về { success: true, data: [...] }' })
+  async getUserBookings(
+    @Query('status') status?: string,
+    @Headers('authorization') authorization?: string,
+    @Headers('x-user-id') headerUserId?: string,
+    @Headers('x-user-role') headerUserRole?: string,
+  ) {
+    const caller = assertAuthenticatedUser(authorization, headerUserId, headerUserRole);
+    return this.bookingsService.getMyBookings(caller.userId, { status });
+  }
+
+  @Get('bookings/:id')
+  @ApiOperation({ summary: 'Xem chi tiết đơn đặt sân theo ID (bắt buộc đúng chủ đơn hoặc Staff/Admin)' })
+  async getBookingDetail(
+    @Param('id') id: string,
+    @Headers('authorization') authorization?: string,
+    @Headers('x-user-id') headerUserId?: string,
+    @Headers('x-user-role') headerUserRole?: string,
+  ) {
+    const bookingId = Number(id);
+    if (!Number.isSafeInteger(bookingId) || bookingId <= 0) {
+      throw new BadRequestException('Mã đơn đặt sân không hợp lệ');
+    }
+    const caller = assertAuthenticatedUser(authorization, headerUserId, headerUserRole);
+    return this.bookingsService.getBookingDetailForUser(bookingId, {
+      userId: caller.userId,
+      isStaff: caller.isStaff,
+    });
   }
 
   @Get('admin/bookings')
@@ -172,6 +227,18 @@ export class BookingsController {
   @ApiOperation({ summary: 'Hủy đơn đặt sân khi khách hàng bấm Hủy trên trang Payment' })
   async cancelBookingFromPayment(@Param('id') id: string, @Headers('authorization') authorization?: string) {
     return this.bookingsService.cancelBooking(Number(id), requireChatCustomer(authorization));
+  }
+
+  @Put('admin/bookings/:id')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'Cập nhật nhanh trạng thái đơn đặt sân (Admin)' })
+  async updateBookingStatusAdmin(@Param('id') id: string, @Body() body: { status?: string; booking_status?: string }) {
+    const bookingId = parseInt(id, 10);
+    const rawStatus = String(body?.status || body?.booking_status || '').toLowerCase();
+    if (rawStatus.includes('huỷ') || rawStatus.includes('hủy') || rawStatus.includes('cancel')) {
+      return this.bookingsService.cancelBooking(bookingId);
+    }
+    return this.bookingsService.approveBooking(bookingId);
   }
 
   @Post('admin/bookings/:id/approve')
@@ -249,6 +316,25 @@ export class BookingsController {
       await this.paymentEventConsumer.handlePaymentConfirmed(body);
       return { success: true, message: 'Đã cập nhật trạng thái thanh toán thành công' };
     }
+  }
+
+  @Post('internal/bookings/emit-slot-released')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'API nội bộ cho AI Service phát sự kiện slot_released khi hủy giữ chỗ AI' })
+  async emitSlotReleasedInternal(
+    @Body() body: { fieldId: number; date: string; startTime: string; endTime: string },
+    @Headers('x-internal-secret') internalSecret?: string,
+  ) {
+    this.assertValidInternalSecret(internalSecret);
+    if (body?.fieldId && body?.date && body?.startTime && body?.endTime) {
+      this.courtStatusGateway.broadcastSlotReleased({
+        fieldId: Number(body.fieldId),
+        date: String(body.date).slice(0, 10),
+        startTime: String(body.startTime).slice(0, 5),
+        endTime: String(body.endTime).slice(0, 5),
+      });
+    }
+    return { success: true };
   }
 
   @Post('internal/bookings/sync-dynamic-prices')

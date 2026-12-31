@@ -9,7 +9,7 @@ import * as fs from 'fs';
 // Ưu tiên nạp .env của riêng 2-booking-service
 const localEnvPath = path.resolve(__dirname, '../.env');
 if (fs.existsSync(localEnvPath)) {
-  dotenv.config({ path: localEnvPath, override: true });
+  dotenv.config({ path: localEnvPath, override: process.env.SPORTY_PRESERVE_ENV !== '1' });
 } else {
   dotenv.config();
 }

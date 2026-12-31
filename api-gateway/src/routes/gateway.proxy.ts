@@ -184,10 +184,21 @@ function isPublicBookingGetRoute(method: string, path: string): boolean {
 }
 
 function isAuthenticatedBookingActionRoute(method: string, path: string): boolean {
+  if (method === 'GET') {
+    return (
+      path === '/api/bookings/me' ||
+      path === '/api/auth/bookings' ||
+      /^\/api\/check-ins\/booking\/\d+$/.test(path)
+    );
+  }
   if (method !== 'POST') {
     return false;
   }
-  return path === '/api/promotions/validate' || path === '/api/booking-holds/hold';
+  return (
+    path === '/api/promotions/validate' ||
+    path === '/api/booking-holds/hold' ||
+    /^\/api\/check-ins\/generate\/\d+$/.test(path)
+  );
 }
 
 function isStaffOrAdminCheckInRoute(method: string, path: string): boolean {
@@ -415,7 +426,10 @@ export const paymentProxy = createProxyMiddleware({
   target: PAYMENT_URL,
   changeOrigin: true,
   logLevel: 'warn',
-  onProxyReq: safeFixRequestBody,
+  onProxyReq: (proxyReq: any, req: any) => {
+    forwardVerifiedUserHeaders(proxyReq, req);
+    safeFixRequestBody(proxyReq, req);
+  },
   onError: proxyErrorHandler,
 });
 

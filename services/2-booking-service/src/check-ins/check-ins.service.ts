@@ -1,8 +1,9 @@
-import { Injectable, BadRequestException, NotFoundException, Logger } from '@nestjs/common';
+import { Injectable, BadRequestException, ForbiddenException, NotFoundException, Logger, Optional } from '@nestjs/common';
 import { executeQuery, sql } from '../database/ormconfig';
 import * as crypto from 'crypto';
 import { formatDbDate, formatDbTime } from '../bookings/slot-pricing.helper';
 import { displaySqlDateTime } from '../common/date-display';
+import { CourtStatusGateway } from '../gateways/court-status.gateway';
 
 export interface StaffHeaderContext {
   userId?: number | string | null;
@@ -13,6 +14,9 @@ export interface StaffHeaderContext {
 @Injectable()
 export class CheckInsService {
   private readonly logger = new Logger(CheckInsService.name);
+  constructor(
+    @Optional() private readonly courtStatusGateway?: CourtStatusGateway,
+  ) {}
   private monthlyChallengeEvaluator:
     | ((userId: number) => Promise<{
         challenge_completed: boolean;
@@ -111,10 +115,13 @@ export class CheckInsService {
   /**
    * Tự động sinh mã Check-in QR một lần cho đơn đặt sân (kế thừa campaign & bonus perks từ bookings)
    */
-  async generateCheckInToken(bookingId: number) {
+  async generateCheckInToken(bookingId: number, caller?: { userId: number; isStaff: boolean }) {
+    if (!Number.isSafeInteger(bookingId) || bookingId <= 0) {
+      throw new BadRequestException('Mã đơn đặt sân không hợp lệ!');
+    }
     const bookingRows = await executeQuery(
       `
-      SELECT id, booking_code, field_id, field_name, booking_date, start_time, end_time,
+      SELECT id, user_id, booking_code, field_id, field_name, booking_date, start_time, end_time,
              total_price, payment_status, booking_status,
              hold_token, lock_token, promotion_id, promo_code,
              applied_voucher_code, applied_campaign_code, bonus_perks_json
@@ -129,6 +136,14 @@ export class CheckInsService {
     }
 
     const booking = bookingRows[0];
+    if (caller) {
+      if (!caller.isStaff && Number(booking.user_id) !== caller.userId) {
+        throw new ForbiddenException('Bạn không có quyền truy cập mã QR của đơn đặt sân này.');
+      }
+      if (!caller.isStaff && String(booking.payment_status || '').toLowerCase() !== 'paid') {
+        throw new BadRequestException('Đơn đặt sân chưa hoàn tất thanh toán nên chưa thể cấp mã QR check-in.');
+      }
+    }
     let campaignCode: string | null = booking.applied_campaign_code || null;
     let bonusPerksJson: string | null = booking.bonus_perks_json || null;
     const voucherCode: string | null = booking.applied_voucher_code || booking.promo_code || null;
@@ -465,6 +480,21 @@ export class CheckInsService {
       `[CheckIn] Quét mã QR thành công cho đơn ${checkIn.booking_code} (Perks=${hasBonusPerks ? bonusPerks.join(', ') : 'none'}, MonthlyCheckins=${challengeResult?.monthly_checkins ?? 'n/a'})`,
     );
 
+    try {
+      this.courtStatusGateway?.broadcastCheckInCompleted({
+        bookingId: Number(checkIn.booking_id),
+        bookingCode: checkIn.booking_code,
+        checkInId: Number(checkIn.id),
+        userId: Number(checkIn.user_id || 0) || null,
+        fieldId: Number(checkIn.field_id || 0) || null,
+        fieldName: checkIn.field_name || null,
+        checkInTime,
+        perksDelivered: hasBonusPerks,
+      });
+    } catch (sockErr: any) {
+      this.logger.warn(`[CheckIn] Socket checkin:completed warning: ${sockErr.message}`);
+    }
+
     const baseMsg = hasBonusPerks
       ? `Điểm danh vào sân thành công! ${campaignReward.staffAlertMessage}`
       : 'Điểm danh vào sân thành công! Chúc quý khách có trận đấu tuyệt vời.';
@@ -630,10 +660,13 @@ export class CheckInsService {
   /**
    * Lấy thông tin Check-in theo ID đơn đặt sân
    */
-  async getCheckInByBooking(bookingId: number) {
+  async getCheckInByBooking(bookingId: number, caller?: { userId: number; isStaff: boolean }) {
+    if (!Number.isSafeInteger(bookingId) || bookingId <= 0) {
+      throw new BadRequestException('Mã đơn đặt sân không hợp lệ!');
+    }
     const list = await executeQuery(
       `
-      SELECT c.*, b.booking_code, b.field_name, b.booking_date, b.start_time, b.end_time,
+      SELECT c.*, b.user_id, b.field_id, b.payment_status, b.booking_code, b.field_name, b.booking_date, b.start_time, b.end_time,
              b.applied_campaign_code AS booking_applied_campaign_code,
              b.bonus_perks_json AS booking_bonus_perks_json
       FROM check_ins c
@@ -644,11 +677,19 @@ export class CheckInsService {
     );
 
     if (!list.length) {
-      // Nếu chưa có mà booking đã paid thì tự tạo luôn
-      return this.generateCheckInToken(bookingId);
+      // Nếu chưa có mà booking đã paid thì tự tạo luôn (kèm kiểm tra quyền sở hữu)
+      return this.generateCheckInToken(bookingId, caller);
     }
 
     const c = list[0];
+    if (caller) {
+      if (!caller.isStaff && Number(c.user_id) !== caller.userId) {
+        throw new ForbiddenException('Bạn không có quyền truy cập mã QR của đơn đặt sân này.');
+      }
+      if (!caller.isStaff && String(c.payment_status || '').toLowerCase() !== 'paid') {
+        throw new BadRequestException('Đơn đặt sân chưa hoàn tất thanh toán nên chưa thể xem mã QR check-in.');
+      }
+    }
     const bonusPerks = this.parseBonusPerks(c.bonus_perks_json || c.booking_bonus_perks_json);
     return {
       success: true,

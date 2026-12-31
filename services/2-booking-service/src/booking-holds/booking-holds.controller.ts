@@ -1,6 +1,7 @@
 import { Controller, Post, Get, Body, Param, Query, Headers, HttpCode } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiResponse } from '@nestjs/swagger';
 import { BookingHoldsService } from './booking-holds.service';
+import { resolveAuthenticatedUserOptional } from '../common/internal-auth';
 
 @ApiTags('Booking Holds')
 @Controller('api/booking-holds')
@@ -13,11 +14,20 @@ export class BookingHoldsController {
   @ApiResponse({ status: 200, description: 'Giữ sân & khóa giá thành công, trả về holdToken, lockToken, lockedPrice, slotBreakdown, bonusPerks' })
   @ApiResponse({ status: 400, description: 'Voucher không hợp lệ, hết hạn hoặc không khớp điều kiện khung giờ' })
   @ApiResponse({ status: 409, description: 'Khung giờ này đang có người khác giữ hoặc đã đặt' })
-  async holdSlot(@Body() body: any, @Headers('x-user-id') headerUserId?: string) {
-    const payload =
-      body && !body.userId && !body.user_id && headerUserId && Number.isFinite(Number(headerUserId))
-        ? { ...body, userId: Number(headerUserId) }
-        : body;
+  async holdSlot(
+    @Body() body: any,
+    @Headers('authorization') authorization?: string,
+    @Headers('x-user-id') headerUserId?: string,
+    @Headers('x-user-role') headerUserRole?: string,
+  ) {
+    const authUser = resolveAuthenticatedUserOptional(authorization, headerUserId, headerUserRole);
+    let payload = body;
+    if (authUser?.userId) {
+      payload =
+        authUser.isStaff && (body?.userId || body?.user_id)
+          ? body
+          : { ...(body || {}), userId: authUser.userId };
+    }
     return this.holdsService.holdSlot(payload);
   }
 

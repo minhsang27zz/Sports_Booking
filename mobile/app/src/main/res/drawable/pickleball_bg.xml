@@ -1,0 +1,47 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="400dp"
+    android:height="240dp"
+    android:viewportWidth="400"
+    android:viewportHeight="240">
+    <!-- Background vibrant teal/emerald pickleball court -->
+    <path
+        android:fillColor="#0B3D2E"
+        android:pathData="M0,0H400V240H0Z" />
+    <!-- Outer apron accent -->
+    <path
+        android:fillColor="#0E5A44"
+        android:pathData="M24,20H376V220H24Z" />
+    <!-- Inner playing court -->
+    <path
+        android:fillColor="#168A5F"
+        android:pathData="M48,36H352V204H48Z" />
+    <!-- Non-volley zone (Kitchen) left & right -->
+    <path
+        android:fillColor="#1F9E6E"
+        android:pathData="M148,36H252V204H148Z" />
+    <!-- White crisp court lines -->
+    <path
+        android:strokeColor="#F4FFF9"
+        android:strokeWidth="3"
+        android:pathData="M48,36H352V204H48Z" />
+    <path
+        android:strokeColor="#F4FFF9"
+        android:strokeWidth="2.5"
+        android:pathData="M148,36V204M252,36V204M48,120H148M252,120H352" />
+    <!-- Center net line -->
+    <path
+        android:strokeColor="#E8FAF0"
+        android:strokeWidth="4"
+        android:pathData="M200,28V212" />
+    <!-- Subtle perforated pickleball + paddle emblem in corner -->
+    <path
+        android:fillColor="#2ECC71"
+        android:fillAlpha="0.28"
+        android:pathData="M316,66m-22,0a22,22 0,1 1,44 0a22,22 0,1 1,-44 0" />
+    <path
+        android:fillColor="#2ECC71"
+        android:pathData="M300,82L284,98L289,103L305,87Z" />
+    <path
+        android:fillColor="#F59E0B"
+        android:pathData="M332,96m-8,0a8,8 0,1 1,16 0a8,8 0,1 1,-16 0" />
+</vector>

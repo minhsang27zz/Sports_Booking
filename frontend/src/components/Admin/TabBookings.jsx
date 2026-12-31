@@ -23,6 +23,8 @@ import {
 import { API_BASE_URL } from '../../utils/apiConfig';
 import {
   subscribePricingUpdates,
+  subscribeSlotUpdates,
+  subscribeBookingUpdates,
   getLocalDateString,
   formatVND,
   normalizeSlotEntry,
@@ -336,9 +338,22 @@ export default function TabBookings({ bookings = [], setBookings, fields = [], b
       timer = setTimeout(() => setLivePricingToast(null), 6500);
     });
 
+    let slotSyncTimer = null;
+    const triggerScheduleSync = () => {
+      if (slotSyncTimer) clearTimeout(slotSyncTimer);
+      slotSyncTimer = setTimeout(() => {
+        fetchLiveSchedulePricing({ silent: true });
+      }, 280);
+    };
+    const unsubSlots = subscribeSlotUpdates(triggerScheduleSync);
+    const unsubBookings = subscribeBookingUpdates(triggerScheduleSync);
+
     return () => {
       if (timer) clearTimeout(timer);
+      if (slotSyncTimer) clearTimeout(slotSyncTimer);
       unsubscribe();
+      unsubSlots();
+      unsubBookings();
     };
   }, [
     scheduleDate,
@@ -446,19 +461,35 @@ export default function TabBookings({ bookings = [], setBookings, fields = [], b
   );
 
   const updateStatus = async (id, status) => {
+    const jwt = getStaffAuthToken();
     const r = await fetch(`${API_BASE_URL}/api/admin/bookings/${id}`, {
       method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        ...(jwt ? { Authorization: `Bearer ${jwt}` } : {}),
+      },
       body: JSON.stringify({ status }),
     });
     if (r.ok) {
-      setBookings(bookings.map((b) => (b.id === id ? { ...b, status } : b)));
+      const lower = String(status || '').toLowerCase();
+      const isCancel = lower.includes('huỷ') || lower.includes('hủy') || lower.includes('cancel');
+      setBookings(
+        bookings.map((b) =>
+          b.id === id
+            ? { ...b, status, booking_status: status, payment_status: isCancel ? 'cancelled' : 'paid' }
+            : b
+        )
+      );
     }
   };
 
   const del = async (id) => {
     if (!window.confirm('Xóa lịch đặt sân này?')) return;
-    const r = await fetch(`${API_BASE_URL}/api/admin/bookings/${id}`, { method: 'DELETE' });
+    const jwt = getStaffAuthToken();
+    const r = await fetch(`${API_BASE_URL}/api/admin/bookings/${id}`, {
+      method: 'DELETE',
+      headers: jwt ? { Authorization: `Bearer ${jwt}` } : {},
+    });
     if (r.ok) setBookings(bookings.filter((b) => b.id !== id));
   };
 
@@ -481,38 +512,56 @@ export default function TabBookings({ bookings = [], setBookings, fields = [], b
   const handleCreateWalkIn = async (e) => {
     e.preventDefault();
     const chosenField = fields.find((f) => String(f.id) === String(walkInForm.field_id)) || fields[0];
-    const startHour = (walkInForm.time_slot || '18:00').split('-')[0].trim();
-    const isoDate = `${walkInForm.booking_date}T${startHour}:00`;
+    const startHour = (walkInForm.time_slot || '18:00').split('-')[0].trim().slice(0, 5);
+    const endHour = nextHourKey(startHour);
+    const dateStr = String(walkInForm.booking_date || scheduleDate).slice(0, 10);
     const finalTotal = Number(walkInForm.total_price || selectedWalkInSlotInfo?.effectivePrice || chosenField?.price_per_hour || 200000);
+    const jwt = getStaffAuthToken();
 
     try {
-      const r = await fetch(`${API_BASE_URL}/api/bookings`, {
+      const r = await fetch(`${API_BASE_URL}/api/booking/confirm`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...(jwt ? { Authorization: `Bearer ${jwt}` } : {}),
+        },
         body: JSON.stringify({
-          user_id: 1,
-          field_id: chosenField?.id || 1,
-          booking_date: isoDate,
-          time_slot: walkInForm.time_slot,
-          total_price: finalTotal,
-          CustomerPhone: walkInForm.phone || '0900000000',
-          Note: `Khách tại quầy: ${walkInForm.username}`,
+          fieldId: chosenField?.id || 1,
+          date: dateStr,
+          startTime: startHour,
+          endTime: endHour,
+          slots: [startHour],
+          customerName: walkInForm.username || 'Khách tại quầy',
+          customerPhone: walkInForm.phone || '0900000000',
+          notes: `Khách đặt tại quầy: ${walkInForm.username || 'Walk-in'}`,
         }),
       });
       const d = await r.json().catch(() => ({}));
+      if (!r.ok || d?.success === false) {
+        alert(d?.message || 'Không thể tạo đơn đặt sân tại quầy (khung giờ có thể vừa được giữ/đặt).');
+        return;
+      }
       const newBk = {
-        id: d?.booking?.id || d?.id || Date.now(),
+        id: d?.booking?.id || d?.bookingId || Date.now(),
+        booking_code: d?.bookingCode || d?.booking?.booking_code,
         username: walkInForm.username || 'Khách tại quầy',
-        fieldName: chosenField?.name || 'Sân bóng tiêu chuẩn',
+        customer_phone: walkInForm.phone || '0900000000',
+        fieldName: chosenField?.name || 'Sân thể thao',
         field_id: chosenField?.id || 1,
-        booking_date: isoDate,
-        total_price: finalTotal,
-        status: 'Đã xác nhận',
+        booking_date: dateStr,
+        start_time: startHour,
+        end_time: endHour,
+        time_slots: `${startHour}`,
+        total_price: d?.finalPrice ?? finalTotal,
+        status: d?.booking?.booking_status || 'Chờ thanh toán',
+        booking_status: d?.booking?.booking_status || 'Chờ thanh toán',
+        payment_status: d?.booking?.payment_status || 'pending_payment',
       };
       setBookings([newBk, ...bookings]);
       setShowWalkInModal(false);
     } catch (err) {
       console.error(err);
+      alert('Lỗi kết nối khi tạo đơn đặt sân tại quầy.');
     }
   };
 

@@ -40,6 +40,7 @@ import { useBannerImpression } from '../hooks/useBannerImpression';
 import {
   subscribePricingUpdates,
   subscribeMarketingUpdates,
+  subscribeSlotUpdates,
   getLocalDateString,
   formatVNDate,
   formatVND,
@@ -817,9 +818,21 @@ const FieldList = () => {
       dismissTimer = setTimeout(() => setLivePricingNotice(null), 6500);
     });
 
+    let slotTimer = null;
+    const unsubscribeSlots = subscribeSlotUpdates((payload) => {
+      const affectsCurrentDate = !payload?.date || payload.date === selectedDate;
+      if (!affectsCurrentDate) return;
+      if (slotTimer) clearTimeout(slotTimer);
+      slotTimer = setTimeout(() => {
+        fetchFieldsAndPricing({ silent: true });
+      }, 350);
+    });
+
     return () => {
       if (dismissTimer) clearTimeout(dismissTimer);
+      if (slotTimer) clearTimeout(slotTimer);
       unsubscribe();
+      unsubscribeSlots();
     };
   }, [selectedDate, fetchFieldsAndPricing]);
 

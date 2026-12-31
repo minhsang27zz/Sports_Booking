@@ -1,0 +1,12 @@
+.gradle/
+build/
+app/build/
+**/test-results/
+**/reports/tests/
+**/reports/androidTests/
+**/androidTest-results/
+local.properties
+.idea/
+*.iml
+*.log
+.kotlin/

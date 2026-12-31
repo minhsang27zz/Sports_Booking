@@ -10,7 +10,7 @@ if (fs.existsSync(rootEnvPath)) {
 }
 const localEnvPath = path.resolve(__dirname, '../.env');
 if (fs.existsSync(localEnvPath)) {
-  dotenv.config({ path: localEnvPath, override: true });
+  dotenv.config({ path: localEnvPath, override: process.env.SPORTY_PRESERVE_ENV !== '1' });
 } else {
   dotenv.config();
 }
@@ -58,6 +58,34 @@ async function bootstrap() {
 
   // Tích hợp Swagger / OpenAPI tập trung
   setupSwagger(app);
+
+  // Phục vụ tĩnh ảnh sân công khai (ví dụ /soccer_bg.png) cho Mobile/Web dùng trực tiếp API Gateway
+  const publicAssetsDir = [
+    path.resolve(__dirname, '../../frontend/public'),
+    path.resolve(__dirname, '../../../frontend/public'),
+  ].find((dir) => fs.existsSync(dir));
+
+  if (publicAssetsDir) {
+    const resolvedPublicRoot = path.resolve(publicAssetsDir);
+    const allowedAssetExt = /\.(png|jpe?g|webp|svg|ico)$/i;
+    app.use((req: express.Request, res: express.Response, next: express.NextFunction) => {
+      if (req.method !== 'GET' && req.method !== 'HEAD') return next();
+      const reqPath = String(req.path || '');
+      if (reqPath.startsWith('/api') || reqPath.startsWith('/socket.io') || !allowedAssetExt.test(reqPath)) {
+        return next();
+      }
+      const relative = reqPath.replace(/^\/+/, '');
+      if (!relative || relative.includes('..') || relative.includes('\0')) {
+        return next();
+      }
+      const candidate = path.resolve(resolvedPublicRoot, relative);
+      if (!candidate.startsWith(resolvedPublicRoot + path.sep) || !fs.existsSync(candidate) || !fs.statSync(candidate).isFile()) {
+        return next();
+      }
+      res.setHeader('Cache-Control', 'public, max-age=86400');
+      return res.sendFile(candidate);
+    });
+  }
 
   // Đăng ký Smart Reverse Proxy Dispatcher ở tầng Express để tiếp nhận mọi request
   app.use(gatewayProxyDispatcher);

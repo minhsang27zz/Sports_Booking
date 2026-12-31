@@ -1591,6 +1591,28 @@ class BookingChat:
                         )
                 except Exception:
                     pass
+            elif released_count > 0:
+                prop_info = hold.get("proposal") or {}
+                emit_field_id = prop_info.get("fieldId")
+                emit_date = prop_info.get("date")
+                emit_start = prop_info.get("startTime")
+                emit_end = prop_info.get("endTime")
+                if emit_field_id and emit_date and emit_start and emit_end:
+                    try:
+                        internal_secret = os.getenv("INTERNAL_SERVICE_SECRET", "sporty_internal_secret_2026").strip()
+                        async with httpx.AsyncClient(timeout=4, trust_env=False) as client:
+                            await client.post(
+                                f"{self.booking_url}/api/internal/bookings/emit-slot-released",
+                                json={
+                                    "fieldId": int(emit_field_id),
+                                    "date": str(emit_date)[:10],
+                                    "startTime": str(emit_start)[:5],
+                                    "endTime": str(emit_end)[:5],
+                                },
+                                headers={"x-internal-secret": internal_secret},
+                            )
+                    except Exception:
+                        pass
         else:
             try:
                 async with httpx.AsyncClient(timeout=10, trust_env=False) as client:
